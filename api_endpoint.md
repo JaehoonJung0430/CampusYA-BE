@@ -1,5 +1,3 @@
----
-
 ## 1️⃣ 회원가입 (Multi-step)
 
 | 화면/기능 | 엔드포인트 | Method | 요청(Request) | 응답(Response) | 설명 |
@@ -86,9 +84,3 @@
 | 신고 등록 | `/reports` | POST | {target_type, target_id, reason_id, description?} | {success: true} | 글, 댓글, AI 답변, 유저 신고 |
 
 ---
-
-이 설계는 **화면 흐름, 다단계 회원가입, JWT 기반 인증, AI/커뮤니티/공지사항, 신고 처리**까지 모두 포함했습니다.
-
-원하시면 제가 **Mermaid 기반의 API Flow Diagram**으로 시각화해서 **화면 → 엔드포인트 흐름**까지 바로 볼 수 있게 만들어 드릴 수도 있습니다.
-
-혹시 그거까지 해드릴까요?
