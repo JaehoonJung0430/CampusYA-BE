@@ -1,3 +1,5 @@
+.env 파일 추가하기
+
 # CampusYA-BE
 
 # 📘 CampusYa MVP 기획서
