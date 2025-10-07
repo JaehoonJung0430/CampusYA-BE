@@ -1,0 +1,63 @@
+package com.campusya.domain.board.comment;
+
+import com.campusya.domain.board.post.Post;
+import com.campusya.domain.common.BaseEntity;
+import com.campusya.domain.user.User;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 댓글 정보를 나타내는 엔티티입니다. 대댓글 기능을 위해 자기 자신을 참조하는 관계를 가집니다.
+ */
+@Entity
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Comment extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "comment_id")
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "post_id", nullable = false)
+    private Post post;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
+    private User user;
+
+    // 대댓글 기능을 위한 부모 댓글 참조. 최상위 댓글은 null.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_comment_id")
+    private Comment parent;
+
+    // 부모 댓글 입장에서 가질 자식 댓글 목록
+    @OneToMany(mappedBy = "parent", orphanRemoval = true)
+    private List<Comment> children = new ArrayList<>();
+
+    @Lob
+    @Column(nullable = false)
+    private String content;
+
+    private Integer likeCount = 0;
+    private Boolean isDeleted = false;
+    private Boolean isAnonymous = true;
+    private Boolean isReported = false;
+    private Integer reportCount = 0;
+
+    @Builder
+    public Comment(Post post, User user, Comment parent, String content, boolean isAnonymous) {
+        this.post = post;
+        this.user = user;
+        this.parent = parent;
+        this.content = content;
+        this.isAnonymous = isAnonymous;
+    }
+}
