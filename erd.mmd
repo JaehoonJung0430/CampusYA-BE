@@ -1,35 +1,34 @@
 erDiagram
     SCHOOL ||--o{ CAMPUS : has
-    CAMPUS ||--o{ DEPARTMENT : has
-    CAMPUS ||--o{ BOARD : has
-    CAMPUS ||--o{ CHARACTER : has
-    CHARACTER ||--o{ CHARACTER_IMAGE : has
-    CHARACTER ||--o{ AI_GREETING : has
     CAMPUS ||--o{ SCHOOL_EMAIL_DOMAIN : has
+    CAMPUS ||--o{ DEPARTMENT : has
     CAMPUS ||--o{ NOTICE : has
-
-    USER ||--o{ AI_HISTORY : has
-    AI_HISTORY ||--|| AI_USAGE_LOG : logs
+    
+    USER ||--o{ AI_HISTORY : asks
     USER ||--o{ POST : writes
-    USER ||--o{ COMMENT : writes
+    USER ||--o{ COMMENT : comments
     USER ||--o{ POST_LIKE : likes
     USER ||--o{ COMMENT_LIKE : likes
     USER ||--o{ REPORT : files
-
-    BOARD ||--o{ POST : has
-    POST ||--o{ COMMENT : has
-    POST ||--o{ POST_LIKE : has
-
-    COMMENT ||--o{ COMMENT_LIKE : has
-
-    REPORT_REASON ||--o{ REPORT : uses
-
-    NOTICE {
-        BIGSERIAL id PK
-        BIGINT campus_id FK
-        VARCHAR title
-        TEXT content
-    }
+    
+    DEPARTMENT ||--o{ USER_DEPARTMENT : major_link
+    USER ||--o{ USER_DEPARTMENT : enrollment_link
+    
+    BOARD ||--o{ POST : contains
+    
+    POST ||--o{ COMMENT : has_comment
+    POST ||--o{ POST_LIKE : has_like
+    
+    COMMENT ||--o{ COMMENT_LIKE : has_like
+    COMMENT ||--o{ COMMENT : reply_to
+    
+    REPORT_REASON ||--o{ REPORT : used_in
+    
+    AI_HISTORY ||--o{ AI_USAGE_LOG : logs_usage
+    
+    CAMPUS ||--o{ CHARACTER : has_mascot
+    CHARACTER ||--o{ CHARACTER_IMAGE : has_images
+    CHARACTER ||--o{ AI_GREETING : has_greetings
 
     SCHOOL {
         BIGSERIAL school_id PK
@@ -37,7 +36,7 @@ erDiagram
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
-
+    
     CAMPUS {
         BIGSERIAL campus_id PK
         BIGINT school_id FK
@@ -45,36 +44,12 @@ erDiagram
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
-
+    
     DEPARTMENT {
         BIGSERIAL department_id PK
         BIGINT campus_id FK
         VARCHAR name
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-    }
-
-    SCHOOL_EMAIL_DOMAIN {
-        BIGSERIAL domain_id PK
-        BIGINT campus_id FK
-        VARCHAR domain
-    }
-
-    CHARACTER {
-        BIGSERIAL character_id PK
-        BIGINT campus_id FK
-        VARCHAR name
-        VARCHAR personality
-        VARCHAR tone
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-    }
-
-    CHARACTER_IMAGE {
-        BIGSERIAL character_image_id PK
-        BIGINT character_id FK
-        ENUM type
-        VARCHAR image_url
+        BOOLEAN is_primary_available "주전공 선택 가능 여부"
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
@@ -82,54 +57,23 @@ erDiagram
     USER {
         BIGSERIAL user_id PK
         BIGINT campus_id FK
-        BIGINT department_id FK
-        VARCHAR email
+        VARCHAR email "UNIQUE"
         VARCHAR password
-        VARCHAR nickname
+        VARCHAR nickname "UNIQUE"
         INT entrance_year
-        INT grade
-        ENUM user_type
-        ENUM enrollment_status
-        VARCHAR profile_image_url
-        ENUM role
-        BOOLEAN is_active
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP last_login_at
-        BOOLEAN email_verified
+        ENUM user_type "UNDERGRAD/GRAD/PROFESSOR/STAFF/ETC"
+        ENUM enrollment_status "ENROLLED/LEAVE_OF_ABSENCE/MILITARY_LEAVE/GRADUATED/DROPPED_OUT"
+        ENUM role "USER/ADMIN"
+        ENUM accountStatus "ACTIVE/DORMANT/WITHDRAWN/SUSPENDED"
         INT report_count
         INT penalty_point
-        BOOLEAN is_suspend
         TIMESTAMP suspended_until
     }
 
-    AI_HISTORY {
-        BIGSERIAL ai_history_id PK
-        BIGINT user_id FK
-        TEXT question
-        TEXT answer
-        TIMESTAMP created_at
-    }
-
-    AI_USAGE_LOG {
-        BIGSERIAL usage_id PK
-        BIGINT ai_history_id FK
-        BIGINT user_id FK
-        INT prompt_tokens
-        INT completion_tokens
-        INT total_tokens
-        DATE usage_date
-        TIMESTAMP created_at
-    }
-
-    AI_GREETING {
-        BIGSERIAL greeting_id PK
-        BIGINT character_id FK
-        VARCHAR message
-        INT priority
-        BOOLEAN is_active
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
+    USER_DEPARTMENT {
+        BIGINT user_id PK, FK
+        BIGINT department_id PK, FK
+        ENUM major_type PK "PRIMARY/SECONDARY/MINOR/INTERDISCIPLINARY"
     }
 
     BOARD {
@@ -140,7 +84,7 @@ erDiagram
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
-
+    
     POST {
         BIGSERIAL post_id PK
         BIGINT board_id FK
@@ -149,32 +93,79 @@ erDiagram
         TEXT content
         INT view_count
         INT like_count
-        BOOLEAN is_anonymous
         BOOLEAN is_deleted
-        BOOLEAN is_edited
+        BOOLEAN is_anonymous
         BOOLEAN is_reported
-        BOOLEAN is_hidden
         INT report_count
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
-
+    
     COMMENT {
         BIGSERIAL comment_id PK
         BIGINT post_id FK
-        BIGINT parent_comment_id
+        BIGINT parent_comment_id FK
         BIGINT user_id FK
         TEXT content
         INT like_count
-        BOOLEAN is_anonymous
         BOOLEAN is_deleted
+        BOOLEAN is_anonymous
         BOOLEAN is_reported
-        BOOLEAN is_hidden
         INT report_count
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
+    
+    NOTICE {
+        BIGSERIAL notice_id PK
+        BIGINT campus_id FK
+        VARCHAR title
+        TEXT content
+        VARCHAR original_url
+        TIMESTAMP created_at
+        TIMESTAMP updated_at
+    }
+    
+    AI_HISTORY {
+        BIGSERIAL ai_history_id PK
+        BIGINT user_id FK
+        TEXT question
+        TEXT answer
+        TIMESTAMP created_at
+    }
 
+    AI_USAGE_LOG {
+        BIGSERIAL usage_id PK
+        BIGINT user_id FK
+        BIGINT ai_history_id FK
+        INT prompt_tokens
+        INT completion_tokens
+        INT total_tokens
+        DATE usage_date
+        TIMESTAMP created_at
+    }
+
+    REPORT {
+        BIGSERIAL report_id PK
+        BIGINT user_id FK
+        BIGINT reason_id FK
+        ENUM target_type "POST/COMMENT/AI_RESPONSE/USER"
+        BIGINT target_id
+        TEXT description
+        ENUM status "PENDING/REVIEWED/RESOLVED/REJECTED"
+        TIMESTAMP created_at
+    }
+    
+    REPORT_REASON {
+        BIGSERIAL reason_id PK
+        ENUM target_type "POST/COMMENT/AI_RESPONSE/USER"
+        VARCHAR reason_name
+        VARCHAR description
+        BOOLEAN is_active
+        TIMESTAMP created_at
+        TIMESTAMP updated_at
+    }
+    
     POST_LIKE {
         BIGSERIAL like_id PK
         BIGINT post_id FK
@@ -188,26 +179,38 @@ erDiagram
         BIGINT user_id FK
         TIMESTAMP created_at
     }
-
-    REPORT_REASON {
-        BIGSERIAL reason_id PK
-        ENUM target_type
-        VARCHAR reason_name
-        VARCHAR description
+    
+    CHARACTER {
+        BIGSERIAL character_id PK
+        BIGINT campus_id FK
+        VARCHAR name
+        VARCHAR personality
+        VARCHAR tone
+        TIMESTAMP created_at
+        TIMESTAMP updated_at
+    }
+    
+    CHARACTER_IMAGE {
+        BIGSERIAL character_image_id PK
+        BIGINT character_id FK
+        ENUM type "HOME/AI"
+        VARCHAR image_url
+        TIMESTAMP created_at
+        TIMESTAMP updated_at
+    }
+    
+    AI_GREETING {
+        BIGSERIAL greeting_id PK
+        BIGINT character_id FK
+        VARCHAR message
+        INT priority
         BOOLEAN is_active
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
-
-    REPORT {
-        BIGSERIAL report_id PK
-        BIGINT user_id FK
-        BIGINT reason_id FK
-        ENUM target_type
-        BIGINT target_id
-        TEXT description
-        ENUM status
-        TEXT admin_note
-        TIMESTAMP created_at
-        TIMESTAMP resolved_at
+    
+    SCHOOL_EMAIL_DOMAIN {
+        BIGSERIAL domain_id PK
+        BIGINT campus_id FK
+        VARCHAR domain "UNIQUE"
     }
