@@ -2,8 +2,14 @@ package com.campusya.service;
 
 import com.campusya.dto.auth.EmailSendRequestDto;
 import com.campusya.dto.auth.EmailVerifyRequestDto;
+import com.campusya.dto.auth.EmailVerifyResponseDto;
+import com.campusya.dto.auth.AdditionalInfoRequestDto;
+import com.campusya.dto.auth.AuthResponseDto;
+import com.campusya.dto.auth.ProfileSetupRequestDto;
 
 public interface AuthService {
     void sendVerificationEmail(EmailSendRequestDto dto);
-    void verifyEmail(EmailVerifyRequestDto dto);
+    EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto);
+    void setupProfile(String token, ProfileSetupRequestDto dto);
+    AuthResponseDto completeRegistration(String token, AdditionalInfoRequestDto dto);
 }

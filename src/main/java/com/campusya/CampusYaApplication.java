@@ -21,6 +21,7 @@ public class CampusYaApplication {
 		System.setProperty("REDIS_HOST", dotenv.get("REDIS_HOST"));
 		System.setProperty("REDIS_PORT", dotenv.get("REDIS_PORT"));
 		System.setProperty("REDIS_PASSWORD", dotenv.get("REDIS_PASSWORD"));
+		System.setProperty("JWT_SECRET_KEY", dotenv.get("JWT_SECRET_KEY"));
 		
 		SpringApplication.run(CampusYaApplication.class, args);
 	}
