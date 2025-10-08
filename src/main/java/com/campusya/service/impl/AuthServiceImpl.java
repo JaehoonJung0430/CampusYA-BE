@@ -64,10 +64,26 @@ public class AuthServiceImpl implements AuthService {
         redisUtil.setData(AUTH_CODE_PREFIX + email, authCode, 3);
     }
 
-
     @Override
     public void verifyEmail(EmailVerifyRequestDto dto) {
-        // TODO: 인증번호 일치 여부 확인 로직 구현 (다음 단계)
+        String email = dto.email();
+        String providedCode = dto.code();
+
+        // 1. Redis에서 이메일을 키로 저장된 인증번호를 조회합니다.
+        String savedCode = redisUtil.getData(AUTH_CODE_PREFIX + email);
+
+        // 2. Redis에 인증번호가 존재하지 않는 경우 (만료되었거나, 요청한 적 없음)
+        if (savedCode == null) {
+            throw new IllegalArgumentException("인증번호가 만료되었거나 유효하지 않습니다.");
+        }
+
+        // 3. 사용자가 입력한 인증번호와 저장된 인증번호를 비교합니다.
+        if (!savedCode.equals(providedCode)) {
+            throw new IllegalArgumentException("인증번호가 일치하지 않습니다.");
+        }
+
+        // 4. 인증에 성공했으므로, 재사용을 막기 위해 Redis에서 인증번호를 삭제합니다.
+        redisUtil.deleteData(AUTH_CODE_PREFIX + email);
     }
 
     // 6자리 랜덤 인증번호 생성 메소드
