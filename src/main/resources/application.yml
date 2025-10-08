@@ -17,3 +17,6 @@ spring:
       hibernate:
         show_sql: true
         format_sql: true
+
+app:
+  url: https://${CODESPACE_NAME}-8080.app.github.dev
