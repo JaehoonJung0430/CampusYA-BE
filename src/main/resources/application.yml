@@ -5,7 +5,7 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
-  # 🚨 추가/수정할 내용: Spring Security 임시 비활성화
+  # 🚨 추가/수정할 내용: Spring Security 임시 비활성화 - dependencies도 주석처리해둔 상황임!
   security:
     enabled: false
 
