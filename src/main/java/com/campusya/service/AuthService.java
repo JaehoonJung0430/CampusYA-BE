@@ -6,10 +6,11 @@ import com.campusya.dto.auth.EmailVerifyResponseDto;
 import com.campusya.dto.auth.AdditionalInfoRequestDto;
 import com.campusya.dto.auth.AuthResponseDto;
 import com.campusya.dto.auth.ProfileSetupRequestDto;
+import com.campusya.dto.auth.ProfileSetupResponseDto;
 
 public interface AuthService {
     void sendVerificationEmail(EmailSendRequestDto dto);
     EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto);
-    void setupProfile(String token, ProfileSetupRequestDto dto);
+    ProfileSetupResponseDto setupProfile(String token, ProfileSetupRequestDto dto);
     AuthResponseDto completeRegistration(String token, AdditionalInfoRequestDto dto);
 }

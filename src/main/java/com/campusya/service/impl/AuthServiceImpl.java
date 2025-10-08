@@ -21,6 +21,13 @@ import com.campusya.dto.auth.AuthResponseDto;
 import com.campusya.dto.auth.ProfileSetupRequestDto;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.campusya.domain.character.Character;
+import com.campusya.domain.character.CharacterImage;
+import com.campusya.domain.enums.CharacterImageType;
+import com.campusya.dto.auth.ProfileSetupResponseDto;
+import com.campusya.repository.character.CharacterImageRepository;
+import com.campusya.repository.character.CharacterRepository;
+
 
 @Service
 @RequiredArgsConstructor
@@ -28,15 +35,17 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
-    private final SchoolEmailDomainRepository schoolEmailDomainRepository; // 의존성 주입 추가
+    private final SchoolEmailDomainRepository schoolEmailDomainRepository;
     private final PasswordEncoder passwordEncoder;
     private final JavaMailSender mailSender;
     private final RedisUtil redisUtil;
     private final JwtUtil jwtUtil;
+    private final CharacterRepository characterRepository;
+    private final CharacterImageRepository characterImageRepository;
 
     private static final String AUTH_CODE_PREFIX = "AuthCode_";
     private static final String REG_PROFILE_PREFIX = "RegProfile_";
-
+    
     @Override
     public void sendVerificationEmail(EmailSendRequestDto dto) {
         String email = dto.email();
@@ -60,37 +69,43 @@ public class AuthServiceImpl implements AuthService {
             throw new IllegalArgumentException("이미 가입된 이메일 ID입니다.");
         }
 
-        // 3. 인증번호 생성
+        // 3. Redis에 인증번호와 캠퍼스 ID를 함께 저장 (예: "123456:1")
         String authCode = createAuthCode();
+        String redisValue = authCode + ":" + dto.campusId();
+        redisUtil.setData(AUTH_CODE_PREFIX + dto.email(), redisValue, 3);
 
         // 4. 이메일 발송
         SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(email);
+        message.setTo(dto.email());
         message.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
         message.setText("인증번호: " + authCode);
         mailSender.send(message);
-
-        // 5. Redis에 인증번호 저장 (유효시간 3분)
-        redisUtil.setData(AUTH_CODE_PREFIX + email, authCode, 3);
     }
 
     @Override
-    public EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto) { // 반환 타입 변경
+    public EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto) {
         String email = dto.email();
         String providedCode = dto.code();
-        String savedCode = redisUtil.getData(AUTH_CODE_PREFIX + email);
+        
+        // Redis에서 "인증번호:캠퍼스ID" 값을 조회
+        String redisValue = redisUtil.getData(AUTH_CODE_PREFIX + email);
 
-        if (savedCode == null) {
+        if (redisValue == null) {
             throw new IllegalArgumentException("인증번호가 만료되었거나 유효하지 않습니다.");
         }
+
+        String[] parts = redisValue.split(":");
+        String savedCode = parts[0];
+        Long campusId = Long.parseLong(parts[1]);
+
         if (!savedCode.equals(providedCode)) {
             throw new IllegalArgumentException("인증번호가 일치하지 않습니다.");
         }
 
         redisUtil.deleteData(AUTH_CODE_PREFIX + email);
 
-        // 인증 성공 시, 회원가입 진행용 토큰 생성
-        String registrationToken = jwtUtil.createRegistrationToken(email);
+        // 토큰 생성 시 email과 campusId를 함께 전달
+        String registrationToken = jwtUtil.createRegistrationToken(email, campusId);
 
         return EmailVerifyResponseDto.builder()
                 .registrationToken(registrationToken)
@@ -108,29 +123,40 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    @Override
-    public void setupProfile(String bearerToken, ProfileSetupRequestDto dto) {
-        // 1. "Bearer " 접두사 제거
+     @Override
+    public ProfileSetupResponseDto setupProfile(String bearerToken, ProfileSetupRequestDto dto) {
         String token = jwtUtil.resolveToken(bearerToken);
         if (token == null || !jwtUtil.validateToken(token)) {
             throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
         }
 
-        // 2. 토큰에서 이메일 추출
+        // 1. 토큰에서 이메일과 캠퍼스 ID 추출 (JwtUtil도 함께 수정 필요)
         String email = jwtUtil.getEmailFromToken(token);
+        Long campusId = jwtUtil.getCampusIdFromToken(token); // 👈 이런 메소드를 추가할 예정
 
-        // 3. 닉네임 중복 확인
+        // 2. 닉네임 중복 확인
         if (userRepository.existsByNickname(dto.nickname())) {
             throw new IllegalArgumentException("이미 사용 중인 닉네임입니다.");
         }
 
-        // 4. 비밀번호 암호화
+        // 3. 비밀번호 암호화 및 Redis에 임시 저장
         String encodedPassword = passwordEncoder.encode(dto.password());
-
-        // 5. Redis에 프로필 정보 임시 저장 (유효 시간 10분)
-        // 나중에 최종 회원가입 시 이 정보를 사용합니다.
-        String profileData = dto.nickname() + ":" + encodedPassword; // 닉네임과 비밀번호를 ":"로 구분하여 저장
+        String profileData = dto.nickname() + ":" + encodedPassword;
         redisUtil.setData(REG_PROFILE_PREFIX + email, profileData, 10);
+        
+        // 4. 캠퍼스 ID로 캐릭터 이미지 조회
+        // 캠퍼스에 캐릭터가 없거나, AI 타입 이미지가 없는 예외상황은 일단 생략
+        Character character = characterRepository.findByCampusId(campusId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 캠퍼스의 캐릭터를 찾을 수 없습니다."));
+        
+        CharacterImage characterImage = characterImageRepository.findByCharacterAndType(character, CharacterImageType.HOME)
+                .orElseThrow(() -> new IllegalArgumentException("캐릭터 이미지를 찾을 수 없습니다."));
+
+        // 5. DTO에 담아 반환
+        return ProfileSetupResponseDto.builder()
+                .nickname(dto.nickname())
+                .characterImageUrl(characterImage.getImageUrl())
+                .build();
     }
 
     @Override

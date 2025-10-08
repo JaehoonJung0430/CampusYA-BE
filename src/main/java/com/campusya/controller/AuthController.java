@@ -15,6 +15,7 @@ import com.campusya.dto.auth.AdditionalInfoRequestDto;
 import com.campusya.dto.auth.AuthResponseDto;
 import com.campusya.dto.auth.ProfileSetupRequestDto;
 import org.springframework.web.bind.annotation.RequestHeader;
+import com.campusya.dto.auth.ProfileSetupResponseDto;
 
 @RestController
 @RequiredArgsConstructor
@@ -36,12 +37,12 @@ public class AuthController {
     }
 
     @PostMapping("/register/profile")
-    public ResponseEntity<Void> setupProfile(
+    public ResponseEntity<ProfileSetupResponseDto> setupProfile(
             @RequestHeader("Authorization") String token,
             @RequestBody @Validated ProfileSetupRequestDto dto) {
         
-        authService.setupProfile(token, dto);
-        return ResponseEntity.ok().build();
+        ProfileSetupResponseDto response = authService.setupProfile(token, dto); // 👈 서비스 호출 및 결과 받기
+        return ResponseEntity.ok(response); // 👈 결과 반환
     }
 
     @PostMapping("/register/info")
