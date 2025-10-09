@@ -1,0 +1,28 @@
+package com.campusya.controller;
+
+import com.campusya.dto.board.PostListResponseDto;
+import com.campusya.service.PostService;
+import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+public class PostController {
+
+    private final PostService postService;
+
+    @GetMapping("/boards/{boardId}/posts")
+    public ResponseEntity<Page<PostListResponseDto>> getPostsByBoard(
+            @PathVariable Long boardId,
+            @ParameterObject Pageable pageable) { // 👈 Spring이 페이지 정보를 자동으로 처리해줍니다.
+        
+        Page<PostListResponseDto> posts = postService.getPostsByBoard(boardId, pageable);
+        return ResponseEntity.ok(posts);
+    }
+}
