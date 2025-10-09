@@ -10,6 +10,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -21,6 +23,7 @@ import java.util.Collections;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
+    private final UserDetailsService userDetailsService;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -33,10 +36,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null && jwtUtil.validateToken(token)) {
             // 토큰에서 사용자 이메일(ID)을 추출
             String email = jwtUtil.getEmailFromToken(token);
+            UserDetails userDetails;
             
-            // (주의) 실제로는 DB에서 사용자 정보를 가져와야 하지만, 
-            // 아직 DB에 User가 없는 회원가입 단계이므로 임시 UserDetails를 생성합니다.
-            UserDetails userDetails = new User(email, "", Collections.emptyList());
+            try {
+                // 👇 [수정] 먼저 DB에서 실제 사용자를 찾아봅니다.
+                userDetails = userDetailsService.loadUserByUsername(email);
+            } catch (UsernameNotFoundException e) {
+                // 👇 [추가] 만약 DB에 사용자가 없다면, 회원가입 중인 사용자로 간주하고 임시 인증 객체를 만듭니다.
+                userDetails = new User(email, "", Collections.emptyList());
+            }
 
             // Spring Security 컨텍스트에 인증 정보 설정
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(

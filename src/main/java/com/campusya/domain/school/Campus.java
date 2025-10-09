@@ -28,6 +28,10 @@ public class Campus extends BaseEntity {
     @Column(nullable = false)
     private String name;
 
+    private String noticeBoardUrl;
+
+    private Boolean isCrawlingAllowed;
+
     @Builder
     public Campus(School school, String name) {
         this.school = school;
