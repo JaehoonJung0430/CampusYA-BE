@@ -14,11 +14,15 @@ import java.util.Date;
 public class JwtUtil {
 
     private final Key key;
+    // 유효기간 설정
     private static final long REGISTRATION_TOKEN_EXPIRATION_TIME = 1000 * 60 * 10; // 10분
+    private static final long ACCESS_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60; // 1시간
+    private static final long REFRESH_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60 * 24 * 14; // 2주
 
     public JwtUtil(@Value("${JWT_SECRET_KEY}") String secretKey) {
         this.key = Keys.hmacShaKeyFor(secretKey.getBytes());
     }
+    
 
     // 회원가입 진행용 임시 토큰 생성 (campusId 추가)
     public String createRegistrationToken(String email, Long campusId) {
@@ -29,6 +33,26 @@ public class JwtUtil {
                 .setClaims(claims) // claims 설정
                 .setIssuedAt(new Date(System.currentTimeMillis()))
                 .setExpiration(new Date(System.currentTimeMillis() + REGISTRATION_TOKEN_EXPIRATION_TIME))
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    // Access Token 생성
+    public String createAccessToken(String email) {
+        return createToken(email, ACCESS_TOKEN_EXPIRATION_TIME);
+    }
+
+    // Refresh Token 생성
+    public String createRefreshToken(String email) {
+        return createToken(email, REFRESH_TOKEN_EXPIRATION_TIME);
+    }
+
+    // 토큰 생성 로직 (공통)
+    private String createToken(String subject, long expirationTime) {
+        return Jwts.builder()
+                .setSubject(subject)
+                .setIssuedAt(new Date(System.currentTimeMillis()))
+                .setExpiration(new Date(System.currentTimeMillis() + expirationTime))
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
     }

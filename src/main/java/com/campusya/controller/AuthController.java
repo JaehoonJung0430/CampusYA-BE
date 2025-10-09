@@ -45,13 +45,12 @@ public class AuthController {
         return ResponseEntity.ok(response); // 👈 결과 반환
     }
 
-    @PostMapping("/register/info")
+     @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
             @RequestHeader("Authorization") String token,
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
-        // TODO: AuthResponseDto response = authService.completeRegistration(token, dto);
-        // return ResponseEntity.ok(response);
-        return null;
+        AuthResponseDto response = authService.completeRegistration(token, dto); // 👈 주석 해제 및 연결
+        return ResponseEntity.ok(response);
     }
 }

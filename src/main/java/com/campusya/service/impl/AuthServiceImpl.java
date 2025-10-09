@@ -27,7 +27,14 @@ import com.campusya.domain.enums.CharacterImageType;
 import com.campusya.dto.auth.ProfileSetupResponseDto;
 import com.campusya.repository.character.CharacterImageRepository;
 import com.campusya.repository.character.CharacterRepository;
-
+import com.campusya.domain.user.User;
+import com.campusya.domain.user.UserDepartment;
+import com.campusya.domain.user.UserDepartmentId;
+import com.campusya.dto.auth.AuthResponseDto;
+import com.campusya.repository.school.DepartmentRepository;
+import com.campusya.repository.user.UserDepartmentRepository;
+import com.campusya.domain.school.Department;
+import com.campusya.repository.school.CampusRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +42,9 @@ import com.campusya.repository.character.CharacterRepository;
 public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
+    private final DepartmentRepository departmentRepository;
+    private final UserDepartmentRepository userDepartmentRepository;
+    private final CampusRepository campusRepository;
     private final SchoolEmailDomainRepository schoolEmailDomainRepository;
     private final PasswordEncoder passwordEncoder;
     private final JavaMailSender mailSender;
@@ -159,9 +169,62 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
-    @Override
-    public AuthResponseDto completeRegistration(String token, AdditionalInfoRequestDto dto) {
-        // TODO: 토큰 검증, 이메일 추출, Redis에서 프로필 정보 가져오기, DB에 최종 저장, JWT 발급
-        return null;
+     @Override
+    public AuthResponseDto completeRegistration(String bearerToken, AdditionalInfoRequestDto dto) {
+        // 1. 토큰 검증 및 이메일, 캠퍼스 ID 추출
+        String token = jwtUtil.resolveToken(bearerToken);
+        if (token == null || !jwtUtil.validateToken(token)) {
+            throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
+        }
+        String email = jwtUtil.getEmailFromToken(token);
+        Long campusId = jwtUtil.getCampusIdFromToken(token);
+
+        // 2. Redis에서 임시 프로필 정보(닉네임, 암호화된 비밀번호) 가져오기
+        String profileData = redisUtil.getData(REG_PROFILE_PREFIX + email);
+        if (profileData == null) {
+            throw new IllegalArgumentException("프로필 정보가 만료되었거나 유효하지 않습니다. 프로필 설정부터 다시 진행해주세요.");
+        }
+        String[] parts = profileData.split(":");
+        String nickname = parts[0];
+        String encodedPassword = parts[1];
+
+        // 3. User 엔티티 생성
+        User user = User.builder()
+                .email(email)
+                .nickname(nickname)
+                .password(encodedPassword)
+                .campus(campusRepository.findById(campusId).orElseThrow()) // campusId로 Campus 엔티티 조회
+                .userType(dto.userType())
+                .entranceYear(dto.entranceYear())
+                .enrollmentStatus(dto.enrollmentStatus())
+                .build();
+
+        // 4. DB에 User 저장
+        User savedUser = userRepository.save(user);
+
+        // 5. 선택한 학과 정보(UserDepartment) 생성 및 저장
+        dto.departments().forEach(deptInfo -> {
+            Department department = departmentRepository.findById(deptInfo.departmentId()).orElseThrow();
+            UserDepartment userDepartment = UserDepartment.builder()
+                    .user(savedUser)
+                    .department(department)
+                    .id(new UserDepartmentId(savedUser.getId(), department.getId(), deptInfo.majorType()))
+                    .build();
+            userDepartmentRepository.save(userDepartment);
+        });
+
+        // 6. Redis에서 임시 프로필 정보 삭제
+        redisUtil.deleteData(REG_PROFILE_PREFIX + email);
+
+        // 7. 최종 로그인 토큰(Access, Refresh) 발급
+        String accessToken = jwtUtil.createAccessToken(email);
+        String refreshToken = jwtUtil.createRefreshToken(email);
+
+        // TODO: Refresh Token은 Redis에 저장하는 로직 추가 필요
+
+        return AuthResponseDto.builder()
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
+                .build();
     }
 }
