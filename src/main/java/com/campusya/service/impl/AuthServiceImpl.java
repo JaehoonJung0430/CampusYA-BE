@@ -35,6 +35,7 @@ import com.campusya.repository.school.DepartmentRepository;
 import com.campusya.repository.user.UserDepartmentRepository;
 import com.campusya.domain.school.Department;
 import com.campusya.repository.school.CampusRepository;
+import com.campusya.dto.auth.LoginRequestDto;
 
 @Service
 @RequiredArgsConstructor
@@ -219,6 +220,31 @@ public class AuthServiceImpl implements AuthService {
         // 7. 최종 로그인 토큰(Access, Refresh) 발급
         String accessToken = jwtUtil.createAccessToken(email);
         String refreshToken = jwtUtil.createRefreshToken(email);
+
+        // TODO: Refresh Token은 Redis에 저장하는 로직 추가 필요
+
+        return AuthResponseDto.builder()
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
+                .build();
+    }
+
+    @Override
+    public AuthResponseDto login(LoginRequestDto dto) {
+        // 1. 이메일로 사용자 조회
+        User user = userRepository.findByEmail(dto.email())
+                .orElseThrow(() -> new IllegalArgumentException("가입되지 않은 이메일입니다."));
+
+        // 2. 비밀번호 일치 여부 확인
+        // dto.password() : 사용자가 입력한 평문 비밀번호
+        // user.getPassword() : DB에 저장된 암호화된 비밀번호
+        if (!passwordEncoder.matches(dto.password(), user.getPassword())) {
+            throw new IllegalArgumentException("비밀번호가 일치하지 않습니다.");
+        }
+
+        // 3. 로그인 성공 시, 새로운 Access/Refresh Token 발급
+        String accessToken = jwtUtil.createAccessToken(user.getEmail());
+        String refreshToken = jwtUtil.createRefreshToken(user.getEmail());
 
         // TODO: Refresh Token은 Redis에 저장하는 로직 추가 필요
 

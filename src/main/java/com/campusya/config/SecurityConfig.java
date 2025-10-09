@@ -37,7 +37,8 @@ public class SecurityConfig {
                                 "/schools/**",
                                 "/auth/email/send",
                                 "/auth/email/verify",
-                                "/auth/register/**"
+                                "/auth/register/**",
+                                "/auth/login"
                         ).permitAll()
                         // 그 외 모든 경로는 일단 인증이 필요하도록 설정
                         .anyRequest().authenticated()

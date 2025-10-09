@@ -16,6 +16,7 @@ import com.campusya.dto.auth.AuthResponseDto;
 import com.campusya.dto.auth.ProfileSetupRequestDto;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.campusya.dto.auth.ProfileSetupResponseDto;
+import com.campusya.dto.auth.LoginRequestDto;
 
 @RestController
 @RequiredArgsConstructor
@@ -51,6 +52,12 @@ public class AuthController {
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
         AuthResponseDto response = authService.completeRegistration(token, dto); // 👈 주석 해제 및 연결
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<AuthResponseDto> login(@RequestBody @Validated LoginRequestDto dto) {
+        AuthResponseDto response = authService.login(dto);
         return ResponseEntity.ok(response);
     }
 }

@@ -33,3 +33,7 @@ spring:
 
 app:
   url: https://${CODESPACE_NAME}-8080.app.github.dev
+
+logging:
+  level:
+    org.springframework.security: DEBUG
