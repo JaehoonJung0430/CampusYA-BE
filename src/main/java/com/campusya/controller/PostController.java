@@ -10,6 +10,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import com.campusya.dto.post.PostCreateRequestDto;
+import com.campusya.dto.post.PostCreateResponseDto;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 
 @RestController
 @RequiredArgsConstructor
@@ -24,5 +30,14 @@ public class PostController {
         
         Page<PostListResponseDto> posts = postService.getPostsByBoard(boardId, pageable);
         return ResponseEntity.ok(posts);
+    }
+
+    @PostMapping("/boards/{boardId}/posts")
+    public ResponseEntity<PostCreateResponseDto> createPost(
+            @PathVariable Long boardId,
+            @RequestBody @Validated PostCreateRequestDto dto) {
+
+        PostCreateResponseDto response = postService.createPost(boardId, dto);
+        return ResponseEntity.ok(response);
     }
 }
