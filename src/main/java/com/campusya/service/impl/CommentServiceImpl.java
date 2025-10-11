@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.List;
+import java.util.ArrayList;
 
 @Service
 @RequiredArgsConstructor
@@ -25,31 +27,34 @@ public class CommentServiceImpl implements CommentService {
 
     @Override
     public CommentResponseDto createComment(Long postId, CommentCreateRequestDto dto) {
-        // 1. 현재 로그인한 사용자 정보 조회
+        // 1. Get current user and the post (no changes here)
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
-
-        // 2. 댓글을 작성할 게시글 정보 조회
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글 정보를 찾을 수 없습니다."));
 
-        // 3. DTO와 조회된 엔티티들을 사용하여 새로운 Comment 엔티티 생성
+        // 2. 👇 Check for a parent comment if a parentCommentId is provided
+        Comment parent = null;
+        if (dto.parentCommentId() != null) {
+            parent = commentRepository.findById(dto.parentCommentId())
+                    .orElseThrow(() -> new IllegalArgumentException("부모 댓글 정보를 찾을 수 없습니다."));
+        }
+
+        // 3. Create the new comment entity
         Comment newComment = Comment.builder()
                 .content(dto.content())
                 .isAnonymous(dto.isAnonymous())
                 .user(user)
                 .post(post)
+                .parent(parent) // Set the parent comment
                 .build();
 
-        // 4. DB에 Comment 저장
+        // 4. Save the comment and update the post's comment count (no changes here)
         Comment savedComment = commentRepository.save(newComment);
-
-        // 5. [중요] 원본 게시글의 댓글 수(commentCount)를 1 증가시킴
         post.increaseCommentCount();
-        // postRepository.save(post); // @Transactional 어노테이션 덕분에 명시적으로 save하지 않아도 변경사항이 자동 반영됩니다.
 
-        // 6. 생성된 댓글 정보를 DTO에 담아 반환
-        return CommentResponseDto.from(savedComment);
+        // 5. Return the response DTO
+        return CommentResponseDto.from(savedComment, new ArrayList<>());
     }
 }

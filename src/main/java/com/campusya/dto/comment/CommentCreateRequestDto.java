@@ -10,6 +10,8 @@ public record CommentCreateRequestDto(
         String content,
 
         @NotNull(message = "익명 여부는 필수 입력값입니다.")
-        Boolean isAnonymous
+        Boolean isAnonymous,
+
+        Long parentCommentId
 ) {
 }

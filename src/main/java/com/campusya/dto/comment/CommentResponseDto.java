@@ -5,6 +5,7 @@ import com.campusya.domain.user.User;
 import lombok.Builder;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Builder
 public record CommentResponseDto(
@@ -14,9 +15,10 @@ public record CommentResponseDto(
         String authorProfileImageUrl,
         int likeCount,
         boolean isAnonymous,
+        List<CommentResponseDto> children,
         LocalDateTime createdAt
 ) {
-    public static CommentResponseDto from(Comment comment) {
+    public static CommentResponseDto from(Comment comment, List<CommentResponseDto> children) {
         String nickname;
         String profileImageUrl;
 
@@ -36,6 +38,7 @@ public record CommentResponseDto(
                 .authorProfileImageUrl(profileImageUrl)
                 .likeCount(comment.getLikeCount())
                 .isAnonymous(comment.getIsAnonymous())
+                .children(children)
                 .createdAt(comment.getCreatedAt())
                 .build();
     }

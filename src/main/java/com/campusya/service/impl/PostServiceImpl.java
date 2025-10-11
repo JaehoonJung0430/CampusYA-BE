@@ -24,6 +24,9 @@ import com.campusya.repository.board.comment.CommentRepository;
 import java.util.List;
 import com.campusya.dto.post.PostUpdateRequestDto;
 import org.springframework.security.access.AccessDeniedException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -80,16 +83,44 @@ public class PostServiceImpl implements PostService {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 게시글을 찾을 수 없습니다."));
 
-        // 2. 해당 게시글의 댓글 목록 조회
-        List<Comment> comments = commentRepository.findAllByPostIdOrderByCreatedAtAsc(postId);
+        // 2. 해당 게시글의 모든 댓글을 가져와 계층 구조로 변환
+        List<CommentResponseDto> commentTree = buildCommentTree(postId);
 
-        // 3. 댓글 엔티티 목록을 DTO 목록으로 변환
-        List<CommentResponseDto> commentDtos = comments.stream()
-                .map(CommentResponseDto::from)
-                .toList();
+        // 3. 게시글 정보와 완성된 댓글 계층 구조를 함께 사용하여 최종 DTO 생성
+        return PostDetailResponseDto.from(post, commentTree);
+    }
 
-        // 4. 게시글 정보와 댓글 DTO 목록을 함께 사용하여 최종 DTO 생성
-        return PostDetailResponseDto.from(post, commentDtos);
+    private List<CommentResponseDto> buildCommentTree(Long postId) {
+        // 1. 게시글의 모든 댓글을 DB에서 조회 (생성 시간 오름차순)
+        List<Comment> allComments = commentRepository.findAllByPostIdOrderByCreatedAtAsc(postId);
+        
+        // 2. 댓글 ID를 키로, DTO를 값으로 갖는 맵을 만들어 빠른 조회를 돕습니다.
+        Map<Long, CommentResponseDto> commentDtoMap = new HashMap<>();
+        
+        // 3. 부모-자식 관계를 설정하기 위해 각 댓글을 DTO로 변환하여 맵에 저장합니다.
+        allComments.forEach(comment -> {
+            commentDtoMap.put(comment.getId(), CommentResponseDto.from(comment, new ArrayList<>()));
+        });
+
+        // 4. 최상위 댓글(부모가 없는 댓글)을 담을 리스트를 생성합니다.
+        List<CommentResponseDto> rootComments = new ArrayList<>();
+
+        // 5. 모든 댓글을 순회하며 부모-자식 관계를 설정합니다.
+        allComments.forEach(comment -> {
+            CommentResponseDto commentDto = commentDtoMap.get(comment.getId());
+            if (comment.getParent() != null) {
+                // 이 댓글이 대댓글이라면, 부모 댓글의 children 리스트에 추가합니다.
+                CommentResponseDto parentDto = commentDtoMap.get(comment.getParent().getId());
+                if (parentDto != null) {
+                    parentDto.children().add(commentDto);
+                }
+            } else {
+                // 이 댓글이 최상위 댓글이라면, rootComments 리스트에 추가합니다.
+                rootComments.add(commentDto);
+            }
+        });
+
+        return rootComments;
     }
 
     @Transactional
