@@ -15,10 +15,25 @@ public record CommentResponseDto(
         String authorProfileImageUrl,
         int likeCount,
         boolean isAnonymous,
+        boolean isEdited, // 👈 2. 수정 여부 필드 추가
         List<CommentResponseDto> children,
         LocalDateTime createdAt
 ) {
     public static CommentResponseDto from(Comment comment, List<CommentResponseDto> children) {
+        // 👇 3. '삭제된 댓글' 처리 로직 추가
+        if (comment.getIsDeleted()) {
+            return CommentResponseDto.builder()
+                    .commentId(comment.getId())
+                    .content("삭제된 댓글입니다.")
+                    .authorNickname("알 수 없음")
+                    .authorProfileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
+                    .isAnonymous(true)
+                    .children(children)
+                    .createdAt(comment.getCreatedAt())
+                    .build();
+        }
+
+        // --- 기존 로직 ---
         String nickname;
         String profileImageUrl;
 
@@ -38,6 +53,7 @@ public record CommentResponseDto(
                 .authorProfileImageUrl(profileImageUrl)
                 .likeCount(comment.getLikeCount())
                 .isAnonymous(comment.getIsAnonymous())
+                .isEdited(comment.getIsEdited())
                 .children(children)
                 .createdAt(comment.getCreatedAt())
                 .build();

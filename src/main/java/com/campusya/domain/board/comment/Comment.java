@@ -8,6 +8,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import com.campusya.dto.comment.CommentUpdateRequestDto;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +49,7 @@ public class Comment extends BaseEntity {
     private Integer likeCount = 0;
     private Boolean isDeleted = false;
     private Boolean isAnonymous = true;
+    private Boolean isEdited = false;
     private Boolean isReported = false;
     private Integer reportCount = 0;
 
@@ -58,5 +60,19 @@ public class Comment extends BaseEntity {
         this.parent = parent;
         this.content = content;
         this.isAnonymous = isAnonymous;
+    }
+
+    public void update(CommentUpdateRequestDto dto) {
+        if (dto.content() != null) {
+            this.content = dto.content();
+        }
+        if (dto.isAnonymous() != null) {
+            this.isAnonymous = dto.isAnonymous();
+        }
+        this.isEdited = true; // 수정되었음을 표시
+    }
+
+    public void delete() {
+        this.isDeleted = true;
     }
 }

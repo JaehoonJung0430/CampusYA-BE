@@ -2,7 +2,6 @@ package com.campusya.dto.post;
 
 import com.campusya.domain.board.post.Post;
 import com.campusya.dto.comment.CommentResponseDto;
-import com.campusya.domain.user.User;
 import lombok.Builder;
 
 import java.time.LocalDateTime;
@@ -16,12 +15,13 @@ public record PostDetailResponseDto(
         String authorNickname,
         String authorProfileImageUrl,
         int likeCount,
+        int commentCount,
         boolean isAnonymous,
-        List<CommentResponseDto> comments, // 👈 댓글 목록 필드 추가
+        boolean isEdited,
+        List<CommentResponseDto> comments,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
-    // from 메소드는 Service에서 로직을 처리할 것이므로 일단 그대로 둡니다.
     public static PostDetailResponseDto from(Post post, List<CommentResponseDto> comments) {
         String nickname;
         String profileImageUrl;
@@ -42,7 +42,9 @@ public record PostDetailResponseDto(
                 .authorNickname(nickname)
                 .authorProfileImageUrl(profileImageUrl)
                 .likeCount(post.getLikeCount())
+                .commentCount(post.getCommentCount())
                 .isAnonymous(post.getIsAnonymous())
+                .isEdited(post.getIsEdited())
                 .comments(comments)
                 .createdAt(post.getCreatedAt())
                 .updatedAt(post.getUpdatedAt())
