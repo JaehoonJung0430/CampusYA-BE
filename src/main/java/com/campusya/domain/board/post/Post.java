@@ -8,6 +8,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import com.campusya.dto.post.PostUpdateRequestDto;
 
 /**
  * 게시글 정보를 나타내는 엔티티입니다.
@@ -38,10 +39,26 @@ public class Post extends BaseEntity {
 
     private Integer viewCount = 0;
     private Integer likeCount = 0;
+    private Integer commentCount = 0;
     private Boolean isDeleted = false; // 논리적 삭제 여부
     private Boolean isAnonymous = true; // 익명 여부
     private Boolean isReported = false;
     private Integer reportCount = 0;
+    private Boolean isEdited = false;
+
+    public void increaseCommentCount() {
+        this.commentCount++;
+    }
+
+    public void decreaseCommentCount() {
+        if (this.commentCount > 0) {
+            this.commentCount--;
+        }
+    }
+
+    public void delete() {
+        this.isDeleted = true;
+    }
 
     @Builder
     public Post(Board board, User user, String title, String content, Boolean isAnonymous) {
@@ -50,5 +67,28 @@ public class Post extends BaseEntity {
         this.title = title;
         this.content = content;
         this.isAnonymous = isAnonymous;
+    }
+
+    public void update(PostUpdateRequestDto dto) {
+        if (dto.title() != null) {
+            this.title = dto.title();
+        }
+        if (dto.content() != null) {
+            this.content = dto.content();
+        }
+        if (dto.isAnonymous() != null) {
+            this.isAnonymous = dto.isAnonymous();
+        }
+        this.isEdited = true; // 수정되었음을 표시
+    }
+    
+    public void increaseLikeCount() {
+        this.likeCount++;
+    }
+
+    public void decreaseLikeCount() {
+        if (this.likeCount > 0) {
+            this.likeCount--;
+        }
     }
 }

@@ -26,6 +26,8 @@ import java.util.List;
 @Table(name = "users")
 public class User extends BaseEntity {
 
+    public static final String DEFAULT_PROFILE_IMAGE_URL = "https://your-server.com/default_profile.png";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "user_id")
@@ -47,6 +49,8 @@ public class User extends BaseEntity {
 
     @Column(nullable = false, unique = true)
     private String nickname;
+
+    private String profileImageUrl;
 
     @Column(nullable = false)
     private Integer entranceYear;
@@ -74,16 +78,17 @@ public class User extends BaseEntity {
     private LocalDateTime suspendedUntil;
 
     @Builder
-    public User(Campus campus, String email, String password, String nickname, Integer entranceYear,
-                UserType userType, EnrollmentStatus enrollmentStatus, Role role) {
+    public User(Campus campus, String email, String password, String nickname, String profileImageUrl, // 👈 빌더에 추가
+                Integer entranceYear, UserType userType, EnrollmentStatus enrollmentStatus, Role role) {
         this.campus = campus;
         this.email = email;
         this.password = password;
         this.nickname = nickname;
+        this.profileImageUrl = (profileImageUrl != null) ? profileImageUrl : DEFAULT_PROFILE_IMAGE_URL; // 👈 기본값 설정
         this.entranceYear = entranceYear;
         this.userType = userType;
         this.enrollmentStatus = enrollmentStatus;
-        this.role = (role != null) ? role : Role.USER; // 기본값은 USER
-        this.accountStatus = AccountStatus.ACTIVE; // 기본값은 ACTIVE
+        this.role = (role != null) ? role : Role.USER;
+        this.accountStatus = AccountStatus.ACTIVE;
     }
 }
