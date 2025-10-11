@@ -195,6 +195,7 @@ public class AuthServiceImpl implements AuthService {
                 .nickname(nickname)
                 .password(encodedPassword)
                 .campus(campusRepository.findById(campusId).orElseThrow()) // campusId로 Campus 엔티티 조회
+                .profileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
                 .userType(dto.userType())
                 .entranceYear(dto.entranceYear())
                 .enrollmentStatus(dto.enrollmentStatus())

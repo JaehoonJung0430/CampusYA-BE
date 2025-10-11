@@ -16,6 +16,16 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import com.campusya.dto.post.PostDetailResponseDto;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import com.campusya.dto.post.PostUpdateRequestDto;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 
 @RestController
 @RequiredArgsConstructor
@@ -39,5 +49,26 @@ public class PostController {
 
         PostCreateResponseDto response = postService.createPost(boardId, dto);
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/posts/{postId}")
+    public ResponseEntity<PostDetailResponseDto> getPostDetail(@PathVariable Long postId) {
+        PostDetailResponseDto response = postService.getPostDetail(postId);
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/posts/{postId}")
+    public ResponseEntity<Void> updatePost(
+            @PathVariable Long postId,
+            @RequestBody @Validated PostUpdateRequestDto dto) {
+        
+        postService.updatePost(postId, dto);
+        return ResponseEntity.ok().build();
+    }
+
+    @DeleteMapping("/posts/{postId}")
+    public ResponseEntity<Void> deletePost(@PathVariable Long postId) {
+        postService.deletePost(postId);
+        return ResponseEntity.ok().build();
     }
 }
