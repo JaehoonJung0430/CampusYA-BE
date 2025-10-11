@@ -81,4 +81,14 @@ public class Post extends BaseEntity {
         }
         this.isEdited = true; // 수정되었음을 표시
     }
+    
+    public void increaseLikeCount() {
+        this.likeCount++;
+    }
+
+    public void decreaseLikeCount() {
+        if (this.likeCount > 0) {
+            this.likeCount--;
+        }
+    }
 }
