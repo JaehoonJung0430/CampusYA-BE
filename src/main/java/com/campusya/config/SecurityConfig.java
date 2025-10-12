@@ -40,6 +40,7 @@ public class SecurityConfig {
                                 "/auth/register/**",
                                 "/auth/login"
                         ).permitAll()
+                        .requestMatchers("/users/**").authenticated()
                         // 그 외 모든 경로는 일단 인증이 필요하도록 설정
                         .anyRequest().authenticated()
                 ) // 👈 2. 올바른 체인 연결

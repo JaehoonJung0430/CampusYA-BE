@@ -11,6 +11,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import com.campusya.dto.user.UserUpdateRequestDto;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -90,5 +91,17 @@ public class User extends BaseEntity {
         this.enrollmentStatus = enrollmentStatus;
         this.role = (role != null) ? role : Role.USER;
         this.accountStatus = AccountStatus.ACTIVE;
+    }
+
+    public void update(UserUpdateRequestDto dto) {
+        if (dto.nickname() != null) {
+            this.nickname = dto.nickname();
+        }
+        if (dto.userType() != null) {
+            this.userType = dto.userType();
+        }
+        if (dto.enrollmentStatus() != null) {
+            this.enrollmentStatus = dto.enrollmentStatus();
+        }
     }
 }
