@@ -6,4 +6,6 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface SchoolEmailDomainRepository extends JpaRepository<SchoolEmailDomain, Long> {
+    boolean existsByCampusIdAndDomain(Long campusId, String domain);
+    
 }

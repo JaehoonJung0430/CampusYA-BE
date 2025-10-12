@@ -43,6 +43,8 @@ erDiagram
         VARCHAR name
         TIMESTAMP created_at
         TIMESTAMP updated_at
+        VARCHAR notice_board_url
+        BOOLEAN is_crawling_allowed
     }
     
     DEPARTMENT {
@@ -94,6 +96,7 @@ erDiagram
         INT view_count
         INT like_count
         BOOLEAN is_deleted
+        BOOLEAN is_edited
         BOOLEAN is_anonymous
         BOOLEAN is_reported
         INT report_count
@@ -109,6 +112,7 @@ erDiagram
         TEXT content
         INT like_count
         BOOLEAN is_deleted
+        BOOLEAN is_edited
         BOOLEAN is_anonymous
         BOOLEAN is_reported
         INT report_count
