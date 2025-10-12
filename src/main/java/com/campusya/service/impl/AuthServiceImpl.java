@@ -37,6 +37,7 @@ import com.campusya.repository.user.UserDepartmentRepository;
 import com.campusya.domain.school.Department;
 import com.campusya.repository.school.CampusRepository;
 import com.campusya.dto.auth.LoginRequestDto;
+import com.campusya.dto.auth.TokenRefreshRequestDto;
 
 @Service
 @RequiredArgsConstructor
@@ -264,5 +265,36 @@ public class AuthServiceImpl implements AuthService {
 
         // 2. Redis에서 해당 사용자의 RefreshToken 삭제
         redisUtil.deleteData(REFRESH_TOKEN_PREFIX + email);
+    }
+
+    @Override
+    public AuthResponseDto refreshAccessToken(TokenRefreshRequestDto dto) {
+        String refreshToken = dto.refreshToken();
+
+        // 1. RefreshToken 유효성 검증 (만료, 변조 등)
+        if (refreshToken == null || !jwtUtil.validateToken(refreshToken)) {
+            throw new IllegalArgumentException("유효하지 않은 RefreshToken 입니다.");
+        }
+
+        // 2. 토큰에서 사용자 이메일 추출
+        String email = jwtUtil.getEmailFromToken(refreshToken);
+
+        // 3. Redis에 저장된 RefreshToken과 일치하는지 확인
+        String savedRefreshToken = redisUtil.getData(REFRESH_TOKEN_PREFIX + email);
+        if (savedRefreshToken == null || !savedRefreshToken.equals(refreshToken)) {
+            throw new IllegalArgumentException("로그아웃되었거나 유효하지 않은 RefreshToken 입니다.");
+        }
+
+        // 4. 새로운 AccessToken과 RefreshToken 발급 (Refresh Token Rotation)
+        String newAccessToken = jwtUtil.createAccessToken(email);
+        String newRefreshToken = jwtUtil.createRefreshToken(email);
+
+        // 5. Redis에 새로운 RefreshToken 저장
+        redisUtil.setData(REFRESH_TOKEN_PREFIX + email, newRefreshToken, 60 * 24 * 14);
+
+        return AuthResponseDto.builder()
+                .accessToken(newAccessToken)
+                .refreshToken(newRefreshToken)
+                .build();
     }
 }
