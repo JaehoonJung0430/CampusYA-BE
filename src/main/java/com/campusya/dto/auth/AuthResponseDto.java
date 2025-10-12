@@ -5,6 +5,7 @@ import lombok.Builder;
 @Builder
 public record AuthResponseDto(
         String accessToken,
-        String refreshToken
+        String refreshToken,
+        Boolean isReactivated
 ) {
 }

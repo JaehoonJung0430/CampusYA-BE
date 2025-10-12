@@ -38,6 +38,10 @@ import com.campusya.domain.school.Department;
 import com.campusya.repository.school.CampusRepository;
 import com.campusya.dto.auth.LoginRequestDto;
 import com.campusya.dto.auth.TokenRefreshRequestDto;
+import com.campusya.domain.enums.AccountStatus;
+import java.util.Optional;
+import java.time.LocalDateTime;
+import com.campusya.domain.school.Campus;
 
 @Service
 @RequiredArgsConstructor
@@ -64,8 +68,7 @@ public class AuthServiceImpl implements AuthService {
     public void sendVerificationEmail(EmailSendRequestDto dto) {
         String email = dto.email();
         Long campusId = dto.campusId();
-        
-        // 이메일을 @ 기준으로 분리
+
         String[] parts = email.split("@");
         if (parts.length != 2) {
             throw new IllegalArgumentException("유효하지 않은 이메일 형식입니다.");
@@ -73,22 +76,23 @@ public class AuthServiceImpl implements AuthService {
         String localPart = parts[0];
         String domain = parts[1];
 
-        // 1. [추가] 선택한 캠퍼스에 유효한 이메일 도메인인지 확인
         if (!schoolEmailDomainRepository.existsByCampusIdAndDomain(campusId, domain)) {
             throw new IllegalArgumentException("선택한 캠퍼스에서 사용할 수 없는 이메일 도메인입니다.");
         }
 
-        // 2. [수정] 이메일 ID(@ 앞부분) 중복 확인
-        if (userRepository.existsByEmailStartsWith(localPart + "@")) {
-            throw new IllegalArgumentException("이미 가입된 이메일 ID입니다.");
+        // [최종 수정] 이메일로 사용자를 먼저 찾아봅니다.
+        Optional<User> userOpt = userRepository.findByEmail(email);
+
+        // 사용자가 존재하고, 그 상태가 '탈퇴'가 아니라면 (즉, 활성/휴면/정지 상태라면) 중복으로 간주합니다.
+        if (userOpt.isPresent() && userOpt.get().getAccountStatus() != AccountStatus.WITHDRAWN) {
+            throw new IllegalArgumentException("이미 가입되었거나 사용 중인 이메일입니다.");
         }
 
-        // 3. Redis에 인증번호와 캠퍼스 ID를 함께 저장 (예: "123456:1")
+        // 탈퇴한 사용자가 있거나, 아예 새로운 사용자라면 인증 메일 발송을 진행합니다.
         String authCode = createAuthCode();
         String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + dto.email(), redisValue, 3);
 
-        // 4. 이메일 발송
         SimpleMailMessage message = new SimpleMailMessage();
         message.setTo(dto.email());
         message.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
@@ -173,43 +177,81 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
-     @Override
+    @Transactional
+    @Override
     public AuthResponseDto completeRegistration(String bearerToken, AdditionalInfoRequestDto dto) {
-        // 1. 토큰 검증 및 이메일, 캠퍼스 ID 추출
+        // --- 1. 토큰 검증 및 정보 추출 ---
+        // 클라이언트가 보낸 임시 토큰('registrationToken')이 유효한지 확인합니다.
         String token = jwtUtil.resolveToken(bearerToken);
         if (token == null || !jwtUtil.validateToken(token)) {
             throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
         }
+        // 토큰에서 이메일과 캠퍼스 ID를 꺼냅니다.
         String email = jwtUtil.getEmailFromToken(token);
         Long campusId = jwtUtil.getCampusIdFromToken(token);
 
-        // 2. Redis에서 임시 프로필 정보(닉네임, 암호화된 비밀번호) 가져오기
+        // --- 2. 임시 프로필 정보 조회 ---
+        // 이전 단계에서 Redis에 저장해둔 사용자의 닉네임과 암호화된 비밀번호를 가져옵니다.
         String profileData = redisUtil.getData(REG_PROFILE_PREFIX + email);
         if (profileData == null) {
+            // 정보가 없으면 유효시간(10분)이 지났거나, 비정상적인 접근입니다.
             throw new IllegalArgumentException("프로필 정보가 만료되었거나 유효하지 않습니다. 프로필 설정부터 다시 진행해주세요.");
         }
         String[] parts = profileData.split(":");
         String nickname = parts[0];
         String encodedPassword = parts[1];
 
-        // 3. User 엔티티 생성
-        User user = User.builder()
-                .email(email)
-                .nickname(nickname)
-                .password(encodedPassword)
-                .campus(campusRepository.findById(campusId).orElseThrow()) // campusId로 Campus 엔티티 조회
-                .profileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
-                .userType(dto.userType())
-                .entranceYear(dto.entranceYear())
-                .enrollmentStatus(dto.enrollmentStatus())
-                .build();
+        // --- 3. 사용자 생성 또는 '부활' 처리 (핵심 로직) ---
+        // 데이터베이스에서 해당 이메일을 가진 사용자가 이미 존재하는지 확인합니다 (탈퇴 상태 포함).
+        Optional<User> existingUserOpt = userRepository.findByEmail(email);
 
-        // 4. DB에 User 저장
-        User savedUser = userRepository.save(user);
+        boolean isReactivated;
 
-        // 5. 선택한 학과 정보(UserDepartment) 생성 및 저장
+        User savedUser;
+        if (existingUserOpt.isPresent()) {
+            // [부활 로직]
+            // 이메일이 이미 존재한다면, 탈퇴했던 사용자가 재가입하는 경우입니다.
+            User userToRevive = existingUserOpt.get();
+
+            // 혹시 모를 예외상황: 탈퇴한 사용자가 아니라 활성 사용자라면 가입을 막습니다.
+            if (userToRevive.getAccountStatus() != AccountStatus.WITHDRAWN) {
+                throw new IllegalArgumentException("이미 가입된 활성 계정입니다.");
+            }
+            // User 엔티티에 만들어둔 reRegister 메소드를 호출하여
+            // 닉네임, 비밀번호, 계정 상태 등 모든 정보를 최신 상태로 업데이트합니다.
+            userToRevive.reRegister(nickname, encodedPassword, dto);
+            savedUser = userToRevive; // '부활'한 사용자를 savedUser 변수에 할당
+            isReactivated = true;
+
+        } else {
+            // [신규 가입 로직]
+            // 이메일이 존재하지 않는다면, 완전히 새로운 사용자입니다.
+            Campus campus = campusRepository.findById(campusId)
+                    .orElseThrow(() -> new IllegalArgumentException("캠퍼스 정보를 찾을 수 없습니다."));
+
+            // User.builder()를 사용해 새로운 User 객체를 생성합니다.
+            User newUser = User.builder()
+                    .email(email)
+                    .nickname(nickname)
+                    .password(encodedPassword)
+                    .campus(campus)
+                    .profileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
+                    .userType(dto.userType())
+                    .entranceYear(dto.entranceYear())
+                    .enrollmentStatus(dto.enrollmentStatus())
+                    .build();
+            // DB에 새로운 사용자를 저장(INSERT)하고, 그 결과를 savedUser 변수에 할당합니다.
+            savedUser = userRepository.save(newUser);
+            isReactivated = false;
+        }
+
+        // --- 4. 학과 정보 처리 ---
+        // 기존에 남아있을 수 있는 학과 정보를 모두 삭제합니다. (신규/부활 사용자 공통)
+        userDepartmentRepository.deleteAllByUser(savedUser);
+        // DTO에 담겨온 새로운 학과 정보들을 생성하여 저장합니다.
         dto.departments().forEach(deptInfo -> {
-            Department department = departmentRepository.findById(deptInfo.departmentId()).orElseThrow();
+            Department department = departmentRepository.findById(deptInfo.departmentId())
+                    .orElseThrow(() -> new IllegalArgumentException("학과 정보를 찾을 수 없습니다."));
             UserDepartment userDepartment = UserDepartment.builder()
                     .user(savedUser)
                     .department(department)
@@ -218,18 +260,22 @@ public class AuthServiceImpl implements AuthService {
             userDepartmentRepository.save(userDepartment);
         });
 
-        // 6. Redis에서 임시 프로필 정보 삭제
+        // --- 5. 임시 데이터 삭제 및 토큰 발급 ---
+        // 회원가입 과정에서 Redis에 저장했던 임시 프로필 정보를 삭제합니다.
         redisUtil.deleteData(REG_PROFILE_PREFIX + email);
 
-        // 7. 최종 로그인 토큰(Access, Refresh) 발급
+        // 최종 로그인 처리를 위한 AccessToken과 RefreshToken을 발급합니다.
         String accessToken = jwtUtil.createAccessToken(email);
         String refreshToken = jwtUtil.createRefreshToken(email);
 
-        redisUtil.setData(REFRESH_TOKEN_PREFIX + email, refreshToken, 60 * 24 * 14);
+        // 발급된 RefreshToken은 Redis에 저장하여 로그아웃/재발급 관리에 사용합니다.
+        redisUtil.setData("RT_" + email, refreshToken, 60 * 24 * 14);
 
+        // 최종 토큰들을 DTO에 담아 반환합니다.
         return AuthResponseDto.builder()
                 .accessToken(accessToken)
                 .refreshToken(refreshToken)
+                .isReactivated(isReactivated)
                 .build();
     }
 

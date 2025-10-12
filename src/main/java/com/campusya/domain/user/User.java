@@ -12,10 +12,13 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.domain.enums.AccountStatus;
+import com.campusya.dto.auth.AdditionalInfoRequestDto;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.LocalDateTime;
 
 /**
  * 서비스의 사용자 정보를 나타내는 핵심 엔티티입니다.
@@ -78,6 +81,8 @@ public class User extends BaseEntity {
 
     private LocalDateTime suspendedUntil;
 
+    private LocalDateTime deletedAt;
+
     @Builder
     public User(Campus campus, String email, String password, String nickname, String profileImageUrl, // 👈 빌더에 추가
                 Integer entranceYear, UserType userType, EnrollmentStatus enrollmentStatus, Role role) {
@@ -103,5 +108,23 @@ public class User extends BaseEntity {
         if (dto.enrollmentStatus() != null) {
             this.enrollmentStatus = dto.enrollmentStatus();
         }
+    }
+
+    public void withdraw() {
+        this.accountStatus = AccountStatus.WITHDRAWN;
+        this.nickname = "탈퇴한 사용자"; // 닉네임 익명화
+        this.profileImageUrl = DEFAULT_PROFILE_IMAGE_URL; // 프로필 이미지 기본값으로 변경
+        this.deletedAt = LocalDateTime.now();
+        // 필요하다면 email, password 등 다른 개인정보도 null이나 빈 값으로 초기화할 수 있습니다.
+    }
+
+    public void reRegister(String nickname, String password, AdditionalInfoRequestDto dto) {
+        this.nickname = nickname;
+        this.password = password;
+        this.userType = dto.userType();
+        this.entranceYear = dto.entranceYear();
+        this.enrollmentStatus = dto.enrollmentStatus();
+        this.accountStatus = AccountStatus.ACTIVE; // 계정 상태를 다시 '활성'으로 변경
+        // profileImageUrl은 기본값으로 다시 설정하거나 유지할 수 있음
     }
 }

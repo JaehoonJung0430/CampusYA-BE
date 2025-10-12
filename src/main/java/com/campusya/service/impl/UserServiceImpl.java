@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.stream.Collectors;
 import com.campusya.repository.user.UserDepartmentRepository;
+import com.campusya.domain.enums.AccountStatus;
+import com.campusya.util.RedisUtil;
 
 @Service
 @RequiredArgsConstructor
@@ -25,6 +27,7 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final UserDepartmentRepository userDepartmentRepository;
+    private final RedisUtil redisUtil;
 
     @Override
     public UserResponseDto getMyInfo() {
@@ -74,5 +77,19 @@ public class UserServiceImpl implements UserService {
                 userDepartmentRepository.save(userDepartment); // 직접 저장
             });
         }
+    }
+
+    @Transactional
+    @Override
+    public void deleteMyAccount() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+
+        // user.withdraw() 메소드를 호출하여 상태 변경
+        user.withdraw();
+
+        // 로그아웃 처리: Redis에 저장된 RefreshToken 삭제
+        redisUtil.deleteData("RT_" + email); // "RT_"는 AuthServiceImpl의 REFRESH_TOKEN_PREFIX와 동일해야 합니다.
     }
 }

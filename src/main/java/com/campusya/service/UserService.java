@@ -6,4 +6,5 @@ import com.campusya.dto.user.UserUpdateRequestDto;
 public interface UserService {
     UserResponseDto getMyInfo();
     void updateMyInfo(UserUpdateRequestDto dto);
+    void deleteMyAccount();
 }
