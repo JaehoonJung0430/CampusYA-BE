@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import lombok.AccessLevel;
 import lombok.Builder;
+import lombok.Getter;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
@@ -18,6 +19,7 @@ import java.io.Serializable;
  * Serializable: JPA 복합 키 클래스는 직렬화가 가능해야 합니다.
  */
 @Embeddable
+@Getter
 @EqualsAndHashCode
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserDepartmentId implements Serializable {

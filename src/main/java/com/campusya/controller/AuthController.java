@@ -17,6 +17,7 @@ import com.campusya.dto.auth.ProfileSetupRequestDto;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.campusya.dto.auth.ProfileSetupResponseDto;
 import com.campusya.dto.auth.LoginRequestDto;
+import com.campusya.dto.auth.TokenRefreshRequestDto;
 
 @RestController
 @RequiredArgsConstructor
@@ -58,6 +59,18 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponseDto> login(@RequestBody @Validated LoginRequestDto dto) {
         AuthResponseDto response = authService.login(dto);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        authService.logout();
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponseDto> refreshAccessToken(@RequestBody @Validated TokenRefreshRequestDto dto) {
+        AuthResponseDto response = authService.refreshAccessToken(dto);
         return ResponseEntity.ok(response);
     }
 }
