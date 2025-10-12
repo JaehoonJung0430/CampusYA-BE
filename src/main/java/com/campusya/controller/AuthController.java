@@ -60,4 +60,10 @@ public class AuthController {
         AuthResponseDto response = authService.login(dto);
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        authService.logout();
+        return ResponseEntity.ok().build();
+    }
 }

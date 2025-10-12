@@ -15,4 +15,5 @@ public interface AuthService {
     ProfileSetupResponseDto setupProfile(String token, ProfileSetupRequestDto dto);
     AuthResponseDto completeRegistration(String token, AdditionalInfoRequestDto dto);
     AuthResponseDto login(LoginRequestDto dto);
+    void logout();
 }

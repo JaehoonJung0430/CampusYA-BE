@@ -9,6 +9,7 @@ import com.campusya.util.RedisUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +57,7 @@ public class AuthServiceImpl implements AuthService {
 
     private static final String AUTH_CODE_PREFIX = "AuthCode_";
     private static final String REG_PROFILE_PREFIX = "RegProfile_";
+    private static final String REFRESH_TOKEN_PREFIX = "RT_";
     
     @Override
     public void sendVerificationEmail(EmailSendRequestDto dto) {
@@ -222,7 +224,7 @@ public class AuthServiceImpl implements AuthService {
         String accessToken = jwtUtil.createAccessToken(email);
         String refreshToken = jwtUtil.createRefreshToken(email);
 
-        // TODO: Refresh Token은 Redis에 저장하는 로직 추가 필요
+        redisUtil.setData(REFRESH_TOKEN_PREFIX + email, refreshToken, 60 * 24 * 14);
 
         return AuthResponseDto.builder()
                 .accessToken(accessToken)
@@ -247,11 +249,20 @@ public class AuthServiceImpl implements AuthService {
         String accessToken = jwtUtil.createAccessToken(user.getEmail());
         String refreshToken = jwtUtil.createRefreshToken(user.getEmail());
 
-        // TODO: Refresh Token은 Redis에 저장하는 로직 추가 필요
+        redisUtil.setData(REFRESH_TOKEN_PREFIX + user.getEmail(), refreshToken, 60 * 24 * 14);
 
         return AuthResponseDto.builder()
                 .accessToken(accessToken)
                 .refreshToken(refreshToken)
                 .build();
+    }
+
+    @Override
+    public void logout() {
+        // 1. 현재 로그인한 사용자의 이메일(ID) 가져오기
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+
+        // 2. Redis에서 해당 사용자의 RefreshToken 삭제
+        redisUtil.deleteData(REFRESH_TOKEN_PREFIX + email);
     }
 }
