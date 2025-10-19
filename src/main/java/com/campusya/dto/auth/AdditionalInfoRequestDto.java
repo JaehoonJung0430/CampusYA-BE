@@ -15,6 +15,9 @@ public record AdditionalInfoRequestDto(
 
         @NotNull(message = "입학년도는 필수입니다.")
         Integer entranceYear,
+
+        @NotNull(message = "학년은 필수입니다.")
+        Integer grade,
         
         @NotNull(message = "재학 상태는 필수입니다.")
         EnrollmentStatus enrollmentStatus,

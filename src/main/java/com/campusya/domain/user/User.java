@@ -55,6 +55,9 @@ public class User extends BaseEntity {
     @Column(nullable = false)
     private Integer entranceYear;
 
+    @Column(nullable = false)
+    private Integer grade;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private UserType userType;
@@ -79,13 +82,14 @@ public class User extends BaseEntity {
 
     @Builder
     public User(Campus campus, String email, String password, String nickname, String profileImageUrl,
-                Integer entranceYear, UserType userType, EnrollmentStatus enrollmentStatus, Role role) {
+                Integer entranceYear, Integer grade, UserType userType, EnrollmentStatus enrollmentStatus, Role role) {
         this.campus = campus;
         this.email = email;
         this.password = password;
         this.nickname = nickname;
         this.profileImageUrl = (profileImageUrl != null) ? profileImageUrl : DEFAULT_PROFILE_IMAGE_URL;
         this.entranceYear = entranceYear;
+        this.grade = grade;
         this.userType = userType;
         this.enrollmentStatus = enrollmentStatus;
         this.role = (role != null) ? role : Role.USER;
@@ -103,6 +107,9 @@ public class User extends BaseEntity {
         if (dto.enrollmentStatus() != null) {
             this.enrollmentStatus = dto.enrollmentStatus();
         }
+        if (dto.grade() != null) {
+            this.grade = dto.grade();
+        }
     }
 
     public void withdraw() {
@@ -117,6 +124,7 @@ public class User extends BaseEntity {
         this.password = password;
         this.userType = dto.userType();
         this.entranceYear = dto.entranceYear();
+        this.grade = dto.grade();
         this.enrollmentStatus = dto.enrollmentStatus();
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;

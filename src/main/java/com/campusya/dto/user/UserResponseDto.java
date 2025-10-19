@@ -18,6 +18,7 @@ public record UserResponseDto(
         String aiCharacterName,
         UserType userType,
         Integer entranceYear,
+        Integer grade,
         EnrollmentStatus enrollmentStatus,
         List<UserDepartmentResponseDto> departments
 ) {

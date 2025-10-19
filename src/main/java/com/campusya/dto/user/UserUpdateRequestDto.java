@@ -11,6 +11,7 @@ import java.util.List;
 public record UserUpdateRequestDto(
         String nickname,
         UserType userType,
+        Integer grade,
         EnrollmentStatus enrollmentStatus,
         List<DepartmentInfo> departments
 ) {

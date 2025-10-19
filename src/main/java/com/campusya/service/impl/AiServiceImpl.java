@@ -72,7 +72,6 @@ public class AiServiceImpl implements AiService {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
 
-        // 공식 문서와 블로그 글에서 본 요청 본문(body) 구조
         Map<String, Object> requestBody = Map.of(
             "contents", List.of(Map.of(
                 "parts", List.of(Map.of("text", finalPrompt))
@@ -146,7 +145,7 @@ public class AiServiceImpl implements AiService {
                 "항상 '%s'님을 존중하며 선배처럼 친절하게 답변해줘.",
                 character.getName(), character.getPersonality(), character.getTone(),
                 user.getNickname(), user.getNickname(), user.getCampus().getName(),
-                (LocalDate.now().getYear() - user.getEntranceYear() + 1), user.getNickname()
+                user.getGrade(), user.getNickname()
         );
         if (context.isEmpty()) {
             return personalInfo + "\n\n---\n\n" + question;
