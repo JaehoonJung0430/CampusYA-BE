@@ -150,7 +150,7 @@ public class AuthServiceImpl implements AuthService {
 
         // 1. 토큰에서 이메일과 캠퍼스 ID 추출 (JwtUtil도 함께 수정 필요)
         String email = jwtUtil.getEmailFromToken(token);
-        Long campusId = jwtUtil.getCampusIdFromToken(token); // 👈 이런 메소드를 추가할 예정
+        Long campusId = jwtUtil.getCampusIdFromToken(token);
 
         // 2. 닉네임 중복 확인
         if (userRepository.existsByNickname(dto.nickname())) {
@@ -164,10 +164,10 @@ public class AuthServiceImpl implements AuthService {
         
         // 4. 캠퍼스 ID로 캐릭터 이미지 조회
         // 캠퍼스에 캐릭터가 없거나, AI 타입 이미지가 없는 예외상황은 일단 생략
-        Character character = characterRepository.findByCampusId(campusId)
+        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(campusId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 캠퍼스의 캐릭터를 찾을 수 없습니다."));
         
-        CharacterImage characterImage = characterImageRepository.findByCharacterAndType(character, CharacterImageType.HOME)
+        CharacterImage characterImage = characterImageRepository.findFirstByCharacterAndTypeOrderByIdAsc(character, CharacterImageType.HOME)
                 .orElseThrow(() -> new IllegalArgumentException("캐릭터 이미지를 찾을 수 없습니다."));
 
         // 5. DTO에 담아 반환
