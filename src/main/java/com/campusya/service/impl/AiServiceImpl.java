@@ -15,20 +15,20 @@ import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AiService;
+import com.google.genai.Client;
+import com.google.genai.types.GenerateContentConfig;
+import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.GenerateContentResponseUsageMetadata; 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -43,10 +43,7 @@ public class AiServiceImpl implements AiService {
     private final AiHistoryRepository aiHistoryRepository;
     private final AiUsageLogRepository aiUsageLogRepository;
     private final CharacterRepository characterRepository;
-    private final RestTemplate restTemplate; // 👈 RestTemplate 주입
-
-    @Value("${ai.google.api-key}")
-    private String apiKey;
+    private final Client geminiClient;
 
     @Value("${ai.google.chat.model-name}")
     private String modelName;
@@ -66,27 +63,17 @@ public class AiServiceImpl implements AiService {
 
         String finalPrompt = buildFinalPrompt(user, character, context, dto.question());
 
-        // --- 👇 RestTemplate을 사용한 직접 HTTP 요청 로직 ---
-        String apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + apiKey;
+        GenerateContentConfig generationConfig = GenerateContentConfig.builder()
+                .maxOutputTokens(4096)
+                .build();
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-
-        Map<String, Object> requestBody = Map.of(
-            "contents", List.of(Map.of(
-                "parts", List.of(Map.of("text", finalPrompt))
-            ))
-        );
-
-        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
-
-        // Map 타입으로 JSON 응답을 받음
-        Map<String, Object> responseBody = restTemplate.postForObject(apiUrl, entity, Map.class);
-        String answer = extractAnswerFromResponse(responseBody);
-        // --- 로직 종료 ---
+        GenerateContentResponse response = geminiClient.models.generateContent(modelName, finalPrompt, generationConfig);
+        String answer = response.text();
 
         AiHistory savedHistory = saveAiHistory(user, dto.question(), answer);
-        logTokenUsage(user, savedHistory, finalPrompt, answer);
+
+        // Optional에서 내용물을 꺼내서 전달합니다. 없으면 null을 전달합니다.
+        logTokenUsage(user, savedHistory, response.usageMetadata().orElse(null));
 
         return AiAskResponseDto.builder()
                 .aiHistoryId(savedHistory.getId())
@@ -94,23 +81,26 @@ public class AiServiceImpl implements AiService {
                 .build();
     }
 
-    // JSON 응답에서 안전하게 텍스트를 추출하는 헬퍼 메소드
-    private String extractAnswerFromResponse(Map<String, Object> responseBody) {
-        if (responseBody == null) {
-            return "AI 응답을 받지 못했습니다.";
+    // --- (Helper Methods) ---
+
+    // logTokenUsage 메소드의 파라미터 타입을 정확한 클래스 이름으로 맞춥니다.
+    private void logTokenUsage(User user, AiHistory history, GenerateContentResponseUsageMetadata usageMetadata) {
+        int promptTokens = 0;
+        int completionTokens = 0;
+        int totalTokens = 0;
+
+        if (usageMetadata != null) {
+            // 👇 [최종 수정] Optional<Integer>에서 값을 꺼내고, 없으면 0을 사용합니다.
+            // get...() 접두사가 없는 올바른 메소드 이름을 사용합니다.
+            promptTokens = usageMetadata.promptTokenCount().orElse(0);
+            completionTokens = usageMetadata.candidatesTokenCount().orElse(0);
+            totalTokens = usageMetadata.totalTokenCount().orElse(0);
         }
-        try {
-            List<Map<String, Object>> candidates = (List<Map<String, Object>>) responseBody.get("candidates");
-            if (candidates == null || candidates.isEmpty()) {
-                // 안전 모드 등에 의해 답변이 거부된 경우
-                return "AI가 답변 생성을 거부했습니다. 질문을 수정하여 다시 시도해주세요. (Safety Block)";
-            }
-            Map<String, Object> content = (Map<String, Object>) candidates.get(0).get("content");
-            List<Map<String, Object>> parts = (List<Map<String, Object>>) content.get("parts");
-            return (String) parts.get(0).get("text");
-        } catch (Exception e) {
-            return "AI 응답을 처리하는 중 오류가 발생했습니다: " + responseBody;
-        }
+
+        AiUsageLog usageLog = AiUsageLog.builder()
+                .user(user).aiHistory(history).promptTokens(promptTokens)
+                .completionTokens(completionTokens).totalTokens(totalTokens).build();
+        aiUsageLogRepository.save(usageLog);
     }
     
     // --- (이하 다른 Helper Methods는 이전과 동일) ---
@@ -142,7 +132,7 @@ public class AiServiceImpl implements AiService {
         String personalInfo = String.format(
                 "너의 이름은 '%s'이고, %s. 말투는 '%s'를 사용해야 해. " +
                 "너는 지금 '%s'님과 대화하고 있어. '%s'님은 %s %d학년 학생이야. " +
-                "항상 '%s'님을 존중하며 선배처럼 친절하게 답변해줘.",
+                "항상 '%s'님을 존중하며 대학 동기처럼 친절하게 답변해줘.",
                 character.getName(), character.getPersonality(), character.getTone(),
                 user.getNickname(), user.getNickname(), user.getCampus().getName(),
                 user.getGrade(), user.getNickname()
@@ -152,18 +142,11 @@ public class AiServiceImpl implements AiService {
         }
         return personalInfo + "\n\n" +
                 "반드시 아래 [참고 자료]에 있는 내용만을 바탕으로, 자료에 근거하여 답변해야 해. " +
-                "자료에 없는 내용은 모른다고 솔직하게 말해줘.\n\n" +
+                "자료에 없는 내용은 모른다고 솔직하게 말해줘.필요한 범위나 자료는 직접 요청해도 돼.\n\n" +
                 "[참고 자료]\n" + context + "\n\n---\n\n[질문]\n" + question;
     }
     private AiHistory saveAiHistory(User user, String question, String answer) {
         AiHistory history = AiHistory.builder().user(user).question(question).answer(answer).build();
         return aiHistoryRepository.save(history);
-    }
-    private void logTokenUsage(User user, AiHistory history, String prompt, String answer) {
-        int promptTokens = prompt.length() / 2;
-        int completionTokens = answer.length() / 2;
-        AiUsageLog usageLog = AiUsageLog.builder().user(user).aiHistory(history).promptTokens(promptTokens)
-                .completionTokens(completionTokens).totalTokens(promptTokens + completionTokens).build();
-        aiUsageLogRepository.save(usageLog);
     }
 }

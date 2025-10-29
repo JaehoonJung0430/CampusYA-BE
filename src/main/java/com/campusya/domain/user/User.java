@@ -27,7 +27,7 @@ import java.util.List;
 public class User extends BaseEntity {
 
     public static final String DEFAULT_PROFILE_IMAGE_URL = "https://example.com/default_profile.png";
-    private static final int DEFAULT_DAILY_TOKEN_LIMIT = 5000;
+    private static final int DEFAULT_DAILY_TOKEN_LIMIT = 50000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
