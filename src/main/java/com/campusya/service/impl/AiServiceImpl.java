@@ -24,6 +24,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.dto.ai.AiHistoryResponseDto;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -34,7 +37,7 @@ import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
+@Transactional(readOnly = true)
 public class AiServiceImpl implements AiService {
 
     private final UserRepository userRepository;
@@ -49,6 +52,7 @@ public class AiServiceImpl implements AiService {
     private String modelName;
 
     @Override
+    @Transactional
     public AiAskResponseDto askAi(AiAskRequestDto dto) {
         User user = getCurrentUser();
         Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
@@ -79,6 +83,16 @@ public class AiServiceImpl implements AiService {
                 .aiHistoryId(savedHistory.getId())
                 .answer(answer)
                 .build();
+    }
+
+    @Override
+    public Page<AiHistoryResponseDto> getAiHistory(Pageable pageable) {
+        // 1. 현재 로그인한 사용자 정보 조회
+        User user = getCurrentUser();
+
+        // 2. Repository를 사용해 DB에서 AI 대화 이력 페이지를 조회
+        return aiHistoryRepository.findAllByUserOrderByCreatedAtDesc(user, pageable)
+                .map(AiHistoryResponseDto::from); // 각 AiHistory를 AiHistoryResponseDto로 변환
     }
 
     // --- (Helper Methods) ---
