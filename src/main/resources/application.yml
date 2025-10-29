@@ -37,3 +37,10 @@ app:
 logging:
   level:
     org.springframework.security: DEBUG
+
+
+ai:
+  google:
+    api-key: ${GEMINI_API_KEY}
+    chat:
+      model-name: gemini-2.5-flash

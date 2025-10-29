@@ -9,5 +9,6 @@ import java.util.Optional;
 
 @Repository
 public interface CharacterImageRepository extends JpaRepository<CharacterImage, Long> {
-    Optional<CharacterImage> findByCharacterAndType(Character character, CharacterImageType type);
+    // 특정 캐릭터와 타입에 맞는 이미지 중 가장 먼저 생성된(ID가 가장 낮은) 이미지 하나만 찾음
+    Optional<CharacterImage> findFirstByCharacterAndTypeOrderByIdAsc(Character character, CharacterImageType type);
 }
