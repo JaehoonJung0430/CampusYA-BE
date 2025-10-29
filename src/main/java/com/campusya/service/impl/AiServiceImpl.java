@@ -8,6 +8,7 @@ import com.campusya.domain.notice.Notice;
 import com.campusya.domain.user.User;
 import com.campusya.dto.ai.AiAskRequestDto;
 import com.campusya.dto.ai.AiAskResponseDto;
+import com.campusya.dto.ai.AiHistoryResponseDto;
 import com.campusya.repository.ai.AiHistoryRepository;
 import com.campusya.repository.ai.AiUsageLogRepository;
 import com.campusya.repository.board.post.PostRepository;
@@ -18,17 +19,18 @@ import com.campusya.service.AiService;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
-import com.google.genai.types.GenerateContentResponseUsageMetadata; 
+import com.google.genai.types.GenerateContentResponseUsageMetadata;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.campusya.dto.ai.AiHistoryResponseDto;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -51,8 +53,8 @@ public class AiServiceImpl implements AiService {
     @Value("${ai.google.chat.model-name}")
     private String modelName;
 
-    @Override
     @Transactional
+    @Override
     public AiAskResponseDto askAi(AiAskRequestDto dto) {
         User user = getCurrentUser();
         Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
@@ -60,23 +62,23 @@ public class AiServiceImpl implements AiService {
 
         checkTokenLimit(user);
 
+        String recentHistory = getRecentHistory(user);
         String context = "";
         if (dto.searchInternalData() != null && dto.searchInternalData()) {
             context = retrieveAndRankContext(dto.question());
         }
 
-        String finalPrompt = buildFinalPrompt(user, character, context, dto.question());
+        String finalPrompt = buildFinalPrompt(user, character, recentHistory, context, dto.question());
 
         GenerateContentConfig generationConfig = GenerateContentConfig.builder()
-                .maxOutputTokens(4096)
+                .maxOutputTokens(4096) // 넉넉하게 수정
                 .build();
 
         GenerateContentResponse response = geminiClient.models.generateContent(modelName, finalPrompt, generationConfig);
         String answer = response.text();
 
         AiHistory savedHistory = saveAiHistory(user, dto.question(), answer);
-
-        // Optional에서 내용물을 꺼내서 전달합니다. 없으면 null을 전달합니다.
+        
         logTokenUsage(user, savedHistory, response.usageMetadata().orElse(null));
 
         return AiAskResponseDto.builder()
@@ -87,41 +89,18 @@ public class AiServiceImpl implements AiService {
 
     @Override
     public Page<AiHistoryResponseDto> getAiHistory(Pageable pageable) {
-        // 1. 현재 로그인한 사용자 정보 조회
         User user = getCurrentUser();
-
-        // 2. Repository를 사용해 DB에서 AI 대화 이력 페이지를 조회
         return aiHistoryRepository.findAllByUserOrderByCreatedAtDesc(user, pageable)
-                .map(AiHistoryResponseDto::from); // 각 AiHistory를 AiHistoryResponseDto로 변환
-    }
-
-    // --- (Helper Methods) ---
-
-    // logTokenUsage 메소드의 파라미터 타입을 정확한 클래스 이름으로 맞춥니다.
-    private void logTokenUsage(User user, AiHistory history, GenerateContentResponseUsageMetadata usageMetadata) {
-        int promptTokens = 0;
-        int completionTokens = 0;
-        int totalTokens = 0;
-
-        if (usageMetadata != null) {
-            // 👇 [최종 수정] Optional<Integer>에서 값을 꺼내고, 없으면 0을 사용합니다.
-            // get...() 접두사가 없는 올바른 메소드 이름을 사용합니다.
-            promptTokens = usageMetadata.promptTokenCount().orElse(0);
-            completionTokens = usageMetadata.candidatesTokenCount().orElse(0);
-            totalTokens = usageMetadata.totalTokenCount().orElse(0);
-        }
-
-        AiUsageLog usageLog = AiUsageLog.builder()
-                .user(user).aiHistory(history).promptTokens(promptTokens)
-                .completionTokens(completionTokens).totalTokens(totalTokens).build();
-        aiUsageLogRepository.save(usageLog);
+                .map(AiHistoryResponseDto::from);
     }
     
-    // --- (이하 다른 Helper Methods는 이전과 동일) ---
+    // --- (Helper Methods) ---
+
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email).orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
+
     private void checkTokenLimit(User user) {
         Integer usedTokens = aiUsageLogRepository.findTotalTokensUsedTodayByUser(user, LocalDate.now());
         usedTokens = (usedTokens == null) ? 0 : usedTokens;
@@ -129,6 +108,7 @@ public class AiServiceImpl implements AiService {
             throw new IllegalStateException("일일 토큰 사용량을 모두 소진했습니다. 내일 다시 시도해주세요.");
         }
     }
+
     private String retrieveAndRankContext(String question) {
         List<Post> posts = postRepository.findByKeyword(question);
         List<Notice> notices = noticeRepository.findByKeyword(question);
@@ -142,25 +122,72 @@ public class AiServiceImpl implements AiService {
                 .collect(Collectors.joining("\n\n"));
         return Stream.of(postContext, noticeContext).filter(s -> !s.isEmpty()).collect(Collectors.joining("\n\n---\n\n"));
     }
-    private String buildFinalPrompt(User user, Character character, String context, String question) {
+
+    private String getRecentHistory(User user) {
+        List<AiHistory> historyList = aiHistoryRepository.findTop3ByUserOrderByIdDesc(user);
+        Collections.reverse(historyList);
+        
+        StringBuilder historyBuilder = new StringBuilder();
+        historyList.forEach(history -> {
+            historyBuilder.append("사용자: ").append(history.getQuestion()).append("\n");
+            historyBuilder.append("AI: ").append(history.getAnswer()).append("\n");
+        });
+        return historyBuilder.toString();
+    }
+
+    private String buildFinalPrompt(User user, Character character, String recentHistory, String context, String question) {
         String personalInfo = String.format(
                 "너의 이름은 '%s'이고, %s. 말투는 '%s'를 사용해야 해. " +
-                "너는 지금 '%s'님과 대화하고 있어. '%s'님은 %s %d학년 학생이야. " +
-                "항상 '%s'님을 존중하며 대학 동기처럼 친절하게 답변해줘.",
+                "너는 지금 '%s'님과 대화하고 있어. '%s'님은 %s %s %d학년 학생이야. " +
+                "항상 '%s'님을 존중하며 대학교 동기처럼 친절하게 답변해줘.", // 👈 사용자님께서 수정한 페르소나
                 character.getName(), character.getPersonality(), character.getTone(),
-                user.getNickname(), user.getNickname(), user.getCampus().getName(),
-                user.getGrade(), user.getNickname()
+                user.getNickname(),
+                user.getNickname(),
+                user.getCampus().getSchool().getName(), 
+                user.getCampus().getName(),
+                user.getGrade(), 
+                user.getNickname()
         );
-        if (context.isEmpty()) {
-            return personalInfo + "\n\n---\n\n" + question;
+
+        String historyContext = "";
+        if (!recentHistory.isEmpty()) {
+            historyContext = "[이전 대화 기록]\n" + recentHistory + "\n\n";
         }
+
+        String ragContext = "";
+        if (!context.isEmpty()) {
+            ragContext = "반드시 아래 [참고 자료]에 있는 내용만을 바탕으로, 자료에 근거하여 답변해야 해. " +
+                         "자료에 없는 내용은 모른다고 솔직하게 말해줘. 필요한 자료가 있으면 직접 요청해줘.\n\n" + // 👈 사용자님께서 수정한 프롬프트
+                         "[참고 자료]\n" + context + "\n\n";
+        }
+
         return personalInfo + "\n\n" +
-                "반드시 아래 [참고 자료]에 있는 내용만을 바탕으로, 자료에 근거하여 답변해야 해. " +
-                "자료에 없는 내용은 모른다고 솔직하게 말해줘.필요한 범위나 자료는 직접 요청해도 돼.\n\n" +
-                "[참고 자료]\n" + context + "\n\n---\n\n[질문]\n" + question;
+               historyContext +
+               ragContext +
+               "---\n\n" +
+               "[질문]\n" + question;
     }
+
     private AiHistory saveAiHistory(User user, String question, String answer) {
         AiHistory history = AiHistory.builder().user(user).question(question).answer(answer).build();
         return aiHistoryRepository.save(history);
+    }
+
+    // logTokenUsage 메소드의 로직을 올바르게 수정합니다.
+    private void logTokenUsage(User user, AiHistory history, GenerateContentResponseUsageMetadata usageMetadata) {
+        int promptTokens = 0;
+        int completionTokens = 0;
+        int totalTokens = 0;
+
+        if (usageMetadata != null) {
+            promptTokens = usageMetadata.promptTokenCount().orElse(0);
+            completionTokens = usageMetadata.candidatesTokenCount().orElse(0);
+            totalTokens = usageMetadata.totalTokenCount().orElse(0);
+        }
+
+        AiUsageLog usageLog = AiUsageLog.builder()
+                .user(user).aiHistory(history).promptTokens(promptTokens)
+                .completionTokens(completionTokens).totalTokens(totalTokens).build();
+        aiUsageLogRepository.save(usageLog);
     }
 }
