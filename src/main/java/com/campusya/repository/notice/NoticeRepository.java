@@ -15,4 +15,6 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
 
     @Query("SELECT n FROM Notice n WHERE n.title LIKE %:keyword% OR n.content LIKE %:keyword%")
     List<Notice> findByKeyword(@Param("keyword") String keyword);
+
+    List<Notice> findTop5ByCampusIdOrderByCreatedAtDesc(Long campusId);
 }
