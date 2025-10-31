@@ -47,18 +47,26 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     public void createReport(ReportCreateRequestDto dto) {
+        // 1. 현재 로그인한 사용자(신고자) 정보 조회
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         User reporter = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
 
+        // 👇 [추가] 2. 중복 신고 확인
+        if (reportRepository.existsByReporterAndTargetIdAndTargetType(reporter, dto.targetId(), dto.targetType())) {
+            throw new IllegalArgumentException("이미 신고한 콘텐츠입니다.");
+        }
+        
+        // 3. 신고 사유 정보 조회
         ReportReason reason = reportReasonRepository.findById(dto.reasonId())
                 .orElseThrow(() -> new IllegalArgumentException("신고 사유를 찾을 수 없습니다."));
 
+        // 4. 신고 대상 타입과 사유가 일치하는지 확인
         if (reason.getTargetType() != dto.targetType()) {
             throw new IllegalArgumentException("신고 사유가 대상 타입과 일치하지 않습니다.");
         }
 
-        // --- 👇 [추가] 원본 콘텐츠의 reportCount 증가 로직 ---
+        // 5. 원본 콘텐츠의 reportCount 증가 로직
         if (dto.targetType() == ReportTargetType.POST) {
             Post post = postRepository.findById(dto.targetId())
                     .orElseThrow(() -> new IllegalArgumentException("신고할 게시글을 찾을 수 없습니다."));
@@ -71,6 +79,7 @@ public class ReportServiceImpl implements ReportService {
         // AI_RESPONSE는 reportCount가 없으므로 별도 처리 없음
         // --- [로직 종료] ---
 
+        // 6. Report 엔티티 생성
         Report report = Report.builder()
                 .reporter(reporter)
                 .reason(reason)
