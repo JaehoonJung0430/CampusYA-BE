@@ -63,7 +63,9 @@ public class HomeServiceImpl implements HomeService {
         List<BoardHomeDto> boards = boardRepository.findAllByCampusIdOrderByIdAsc(user.getCampus().getId())
                 .stream()
                 .map(board -> {
-                    Post latestPost = postRepository.findTopByBoardOrderByCreatedAtDesc(board).orElse(null);
+                    // 숨김/삭제되지 않은 최신 글을 조회하도록 
+                    Post latestPost = postRepository.findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(board)
+                            .orElse(null);
                     return BoardHomeDto.from(board, latestPost);
                 })
                 .collect(Collectors.toList());
