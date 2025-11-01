@@ -1,19 +1,21 @@
 package com.campusya.controller;
 
+import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.user.UserResponseDto;
+import com.campusya.dto.user.UserUpdateRequestDto;
 import com.campusya.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import com.campusya.dto.user.UserUpdateRequestDto;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.*;
 
-
+@Tag(name = "User", description = "내 정보 (마이페이지) 관련 API")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/users")
@@ -21,18 +23,41 @@ public class UserController {
 
     private final UserService userService;
 
+    @Operation(
+            summary = "내 정보 조회 (마이페이지)",
+            description = """
+                    현재 로그인한 사용자의 모든 정보를 조회합니다. (GET /home의 'userInfo'와 동일한 응답)
+                    
+                    앱의 '전역 상태(지갑)'에 저장된 사용자 정보가 오래되었거나,
+                    프로필 수정 직후처럼 **정보 갱신**이 필요할 때 호출합니다.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "내 정보 조회 성공"),
+            @ApiResponse(responseCode = "400", description = "사용자 정보를 찾을 수 없는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @GetMapping("/me")
     public ResponseEntity<UserResponseDto> getMyInfo() {
         UserResponseDto response = userService.getMyInfo();
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "내 정보 수정", description = "현재 로그인한 사용자의 정보를 수정합니다. (닉네임, 사용자 타입, 학년, 재학상태, 학과 목록 등)")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "정보 수정 성공"),
+            @ApiResponse(responseCode = "400", description = "닉네임 중복, 학과 ID 오류 등 잘못된 요청 값", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PatchMapping("/me")
     public ResponseEntity<Void> updateMyInfo(@RequestBody @Validated UserUpdateRequestDto dto) {
         userService.updateMyInfo(dto);
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "회원 탈퇴 (논리 삭제)", description = "현재 로그인한 사용자의 계정을 탈퇴(비활성화) 처리합니다. 계정 정보는 즉시 익명화되고 RefreshToken은 삭제됩니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "회원 탈퇴 성공"),
+            @ApiResponse(responseCode = "400", description = "사용자 정보를 찾을 수 없는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @DeleteMapping("/me")
     public ResponseEntity<Void> deleteMyAccount() {
         userService.deleteMyAccount();
