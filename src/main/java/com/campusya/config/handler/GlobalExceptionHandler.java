@@ -1,57 +1,118 @@
 package com.campusya.config.handler;
 
-import com.google.genai.errors.ClientException; // 👈 Google API 에러 임포트
-import com.google.genai.errors.ServerException; // 👈 Google API 에러 임포트
+import com.campusya.dto.ErrorResponseDto; // 👈 ErrorResponseDto 임포트
+import com.google.genai.errors.ClientException;
+import com.google.genai.errors.ServerException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     /**
-     * AI 토큰 한도 초과 시 발생하는 예외 (429)
+     * 400 Bad Request: @Validated 유효성 검사 실패
      */
-    @ExceptionHandler(IllegalStateException.class)
-    public ResponseEntity<Map<String, String>> handleIllegalStateException(IllegalStateException e) {
-        if (e.getMessage().contains("토큰")) {
-            return new ResponseEntity<>(
-                    Map.of("error", e.getMessage()),
-                    HttpStatus.TOO_MANY_REQUESTS // 429
-            );
-        }
-        return new ResponseEntity<>(
-                Map.of("error", e.getMessage()),
-                HttpStatus.BAD_REQUEST // 400
-        );
-    }
-    
-    /**
-     * [추가] Google Gemini 서버 측 에러 (503)
-     * (예: 모델 과부하, "Please try again later.")
-     */
-    @ExceptionHandler(ServerException.class)
-    public ResponseEntity<Map<String, String>> handleGeminiServerException(ServerException e) {
-        return new ResponseEntity<>(
-                Map.of("error", "AI 서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해주세요."),
-                HttpStatus.SERVICE_UNAVAILABLE // 503
-        );
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponseDto> handleValidationExceptions(MethodArgumentNotValidException e) {
+        String firstErrorMessage = e.getBindingResult().getFieldErrors().stream()
+                .map(fieldError -> fieldError.getField() + ": " + fieldError.getDefaultMessage())
+                .findFirst()
+                .orElse("알 수 없는 유효성 검사 오류입니다.");
+
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("VALIDATION_FAILED")
+                .message(firstErrorMessage)
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
 
     /**
-     * [추가] Google Gemini 클라이언트 측 에러 (4xx)
-     * (예: 잘못된 모델 이름, 인증 실패 등)
+     * 400 Bad Request: 서비스 로직 상의 잘못된 요청 값
      */
-    @ExceptionHandler(ClientException.class)
-    public ResponseEntity<Map<String, String>> handleGeminiClientException(ClientException e) {
-        return new ResponseEntity<>(
-                Map.of("error", "AI 요청 처리 중 오류가 발생했습니다: " + e.getMessage()),
-                HttpStatus.BAD_REQUEST // 400
-        );
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponseDto> handleIllegalArgumentException(IllegalArgumentException e) {
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("ILLEGAL_ARGUMENT")
+                .message(e.getMessage())
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * 403 Forbidden: 접근 권한이 없는 경우
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponseDto> handleAccessDeniedException(AccessDeniedException e) {
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("ACCESS_DENIED")
+                .message(e.getMessage())
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.FORBIDDEN);
+    }
+
+    /**
+     * 429 Too Many Requests: AI 토큰 한도 초과
+     */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponseDto> handleIllegalStateException(IllegalStateException e) {
+        if (e.getMessage().contains("토큰")) {
+            ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                    .errorCode("TOKEN_LIMIT_EXCEEDED")
+                    .message(e.getMessage())
+                    .build();
+            return new ResponseEntity<>(errorResponse, HttpStatus.TOO_MANY_REQUESTS);
+        }
+        
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("ILLEGAL_STATE")
+                .message(e.getMessage())
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
     
-    // TODO: IllegalArgumentException(400), AccessDeniedException(403) 등 추가
+    /**
+     * 503 Service Unavailable: AI 서버 과부하
+     */
+    @ExceptionHandler(ServerException.class)
+    public ResponseEntity<ErrorResponseDto> handleGeminiServerException(ServerException e) {
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("AI_SERVER_ERROR")
+                .message("AI 서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해주세요.")
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    /**
+     * 400 Bad Request: AI 클라이언트 에러 (예: 잘못된 모델)
+     */
+    @ExceptionHandler(ClientException.class)
+    public ResponseEntity<ErrorResponseDto> handleGeminiClientException(ClientException e) {
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("AI_CLIENT_ERROR")
+                .message("AI 요청 처리 중 오류가 발생했습니다: " + e.getMessage())
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * 500 Internal Server Error: 위에서 잡지 못한 모든 예상치 못한 에러
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponseDto> handleGeneralException(Exception e) {
+        log.error("예상치 못한 에러가 발생했습니다: {}", e.getMessage(), e);
+        
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("INTERNAL_SERVER_ERROR")
+                .message("알 수 없는 오류가 발생했습니다. 관리자에게 문의하세요.")
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
 }
