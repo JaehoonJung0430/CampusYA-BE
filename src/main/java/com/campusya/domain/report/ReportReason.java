@@ -7,6 +7,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Getter;
 
 /**
  * 신고 사유를 미리 정의해두는 엔티티입니다. (예: "욕설/비방", "스팸", "기타")

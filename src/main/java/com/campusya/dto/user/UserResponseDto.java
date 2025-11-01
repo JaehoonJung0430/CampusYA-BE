@@ -1,38 +1,39 @@
 package com.campusya.dto.user;
 
-import com.campusya.domain.user.User;
 import com.campusya.domain.enums.EnrollmentStatus;
 import com.campusya.domain.enums.UserType;
 import lombok.Builder;
 
 import java.util.List;
-import java.util.stream.Collectors;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 @Builder
 public record UserResponseDto(
+        @Schema(description = "사용자 닉네임", example = "캠비")
         String nickname,
+        @Schema(description = "사용자 이메일 (로그인 ID)", example = "test@campusya.com")
         String email,
+        @Schema(description = "사용자 프로필 이미지 URL", example = "https://example.com/profile.png")
         String profileImageUrl,
+        @Schema(description = "학교 이름", example = "홍익대학교")
         String schoolName,
+        @Schema(description = "캠퍼스 이름", example = "서울캠퍼스")
         String campusName,
+        @Schema(description = "홈 화면 캐릭터 이미지 URL")
+        String homeCharacterImageUrl,
+        @Schema(description = "AI 채팅 화면 캐릭터 이미지 URL")
+        String aiCharacterImageUrl,
+        @Schema(description = "AI 캐릭터 이름", example = "와우")
+        String aiCharacterName,
+        @Schema(description = "사용자 구분", example = "UNDERGRAD")
         UserType userType,
+        @Schema(description = "입학년도", example = "2023")
         Integer entranceYear,
+        @Schema(description = "현재 학년", example = "2")
+        Integer grade,
+        @Schema(description = "재학 상태", example = "ENROLLED")
         EnrollmentStatus enrollmentStatus,
+        @Schema(description = "등록된 학과 목록")
         List<UserDepartmentResponseDto> departments
 ) {
-    public static UserResponseDto from(User user) {
-        return UserResponseDto.builder()
-                .nickname(user.getNickname())
-                .email(user.getEmail())
-                .profileImageUrl(user.getProfileImageUrl())
-                .schoolName(user.getCampus().getSchool().getName())
-                .campusName(user.getCampus().getName())
-                .userType(user.getUserType())
-                .entranceYear(user.getEntranceYear())
-                .enrollmentStatus(user.getEnrollmentStatus())
-                .departments(user.getDepartments().stream()
-                        .map(UserDepartmentResponseDto::from)
-                        .collect(Collectors.toList()))
-                .build();
-    }
 }

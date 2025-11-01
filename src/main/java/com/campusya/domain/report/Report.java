@@ -44,7 +44,7 @@ public class Report {
     @Column(nullable = false)
     private Long targetId;
 
-    @Lob
+    @Column(columnDefinition = "TEXT")
     private String description; // 사용자가 직접 작성한 상세 신고 내용
 
     // 신고 처리 상태 (PENDING, RESOLVED 등)
@@ -52,7 +52,7 @@ public class Report {
     @Column(nullable = false)
     private ReportStatus status;
 
-    @Lob
+    @Column(columnDefinition = "TEXT")
     private String adminNote; // 관리자가 남기는 처리 메모
 
     @CreatedDate
