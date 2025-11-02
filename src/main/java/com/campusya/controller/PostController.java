@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import io.swagger.v3.oas.annotations.Parameter;
 
 @Tag(name = "Post", description = "게시글(커뮤니티) API")
 @RestController
@@ -86,5 +87,15 @@ public class PostController {
     public ResponseEntity<Void> deletePost(@PathVariable Long postId) {
         postService.deletePost(postId);
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "인기글 목록 조회", description = "좋아요가 10개 이상인 게시글을 최신순으로 페이지네이션하여 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "인기글 목록 조회 성공")
+    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
+    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+    @GetMapping("/posts/hot")
+    public ResponseEntity<Page<PostListResponseDto>> getHotPosts(@ParameterObject Pageable pageable) {
+        Page<PostListResponseDto> posts = postService.getHotPosts(pageable);
+        return ResponseEntity.ok(posts);
     }
 }

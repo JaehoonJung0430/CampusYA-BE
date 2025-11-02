@@ -22,4 +22,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query("SELECT p FROM Post p WHERE (p.title LIKE %:keyword% OR p.content LIKE %:keyword%) AND p.isDeleted = false AND p.isHidden = false")
     List<Post> findByKeyword(@Param("keyword") String keyword);
+
+    // 👇 [추가] 인기글 조회 (좋아요 10개 이상, 숨김/삭제 X, 최신순)
+    Page<Post> findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(int likeCount, Pageable pageable);
 }
