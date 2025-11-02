@@ -2,6 +2,8 @@ package com.campusya.dto.post;
 
 import com.campusya.domain.board.post.Post;
 import com.campusya.dto.comment.CommentResponseDto;
+import com.campusya.domain.enums.AccountStatus;
+import com.campusya.domain.user.User; 
 import lombok.Builder;
 
 import java.time.LocalDateTime;
@@ -25,12 +27,15 @@ public record PostDetailResponseDto(
     public static PostDetailResponseDto from(Post post, List<CommentResponseDto> comments) {
         String nickname;
         String profileImageUrl;
+        User author = post.getUser();
 
-        if (post.getIsAnonymous()) {
+        if (author.getAccountStatus() == AccountStatus.WITHDRAWN) {
+            nickname = "탈퇴한 사용자";
+            profileImageUrl = User.DEFAULT_PROFILE_IMAGE_URL;
+        } else if (post.getIsAnonymous()) {
             nickname = "익명";
-            profileImageUrl = com.campusya.domain.user.User.DEFAULT_PROFILE_IMAGE_URL;
+            profileImageUrl = User.DEFAULT_PROFILE_IMAGE_URL;
         } else {
-            com.campusya.domain.user.User author = post.getUser();
             nickname = author.getNickname();
             profileImageUrl = author.getProfileImageUrl();
         }

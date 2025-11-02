@@ -20,15 +20,16 @@ public record CommentResponseDto(
         LocalDateTime createdAt
 ) {
     public static CommentResponseDto from(Comment comment, List<CommentResponseDto> children) {
-        // 👇 3. '삭제된 댓글' 처리 로직 추가
-        if (comment.getIsDeleted()) {
+        // 사용자가 삭제했거나(isDeleted) 신고로 숨김처리(isHidden)된 경우 모두 동일하게 처리
+        if (comment.getIsDeleted() || comment.getIsHidden()) {
             return CommentResponseDto.builder()
                     .commentId(comment.getId())
-                    .content("삭제된 댓글입니다.")
+                    .content("삭제되거나 숨김 처리된 댓글입니다.") // 👈 문구 변경
                     .authorNickname("알 수 없음")
                     .authorProfileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
                     .isAnonymous(true)
-                    .children(children)
+                    .isEdited(false) // 👈 isEdited 필드 추가
+                    .children(children) // 👈 대댓글은 그대로 유지
                     .createdAt(comment.getCreatedAt())
                     .build();
         }

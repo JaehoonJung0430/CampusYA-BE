@@ -9,21 +9,13 @@ import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 @EnableJpaAuditing
 public class CampusYaApplication {
 
-	public static void main(String[] args) {
-		// .env 파일을 못읽어오는 문제 해결을 위해 명시적으로 처리.
+    public static void main(String[] args) {
         Dotenv dotenv = Dotenv.load();
-        // .env 파일의 모든 변수들을 시스템 속성으로 설정합니다.
-		System.setProperty("DB_URL", dotenv.get("DB_URL"));
-		System.setProperty("DB_USER", dotenv.get("DB_USER"));
-		System.setProperty("DB_PASSWORD", dotenv.get("DB_PASSWORD"));
-		System.setProperty("GMAIL_USER", dotenv.get("GMAIL_USER"));
-		System.setProperty("GMAIL_PASSWORD", dotenv.get("GMAIL_PASSWORD"));
-		System.setProperty("REDIS_HOST", dotenv.get("REDIS_HOST"));
-		System.setProperty("REDIS_PORT", dotenv.get("REDIS_PORT"));
-		System.setProperty("REDIS_PASSWORD", dotenv.get("REDIS_PASSWORD"));
-		System.setProperty("JWT_SECRET_KEY", dotenv.get("JWT_SECRET_KEY"));
-		
-		SpringApplication.run(CampusYaApplication.class, args);
-	}
 
+        // 👇 .env 파일의 모든 변수들을 시스템 속성으로 설정합니다.
+        // 이 중에서 GOOGLE_APPLICATION_CREDENTIALS가 가장 중요합니다.
+        dotenv.entries().forEach(entry -> System.setProperty(entry.getKey(), entry.getValue()));
+        
+        SpringApplication.run(CampusYaApplication.class, args);
+    }
 }

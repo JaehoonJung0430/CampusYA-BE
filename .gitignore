@@ -46,3 +46,6 @@ out/
 
 ### 환경변수 ###
 .env
+
+# Google Cloud Credentials
+gcp-credentials.json

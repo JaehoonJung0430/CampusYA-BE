@@ -1,5 +1,6 @@
 package com.campusya.repository.user;
 
+import com.campusya.domain.enums.AccountStatus;
 import com.campusya.domain.user.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 닉네임이 일치하는 데이터가 있는지 확인 (회원가입 시 중복 확인)
     boolean existsByNickname(String nickname);
 
-    // 이메일이 특정 문자열(@ 앞부분)로 시작하는지 확인 (회원가입 시 중복 확인)
-    boolean existsByEmailStartsWith(String prefix);
+    // 특정 이메일로 시작하고, 계정 상태가 '탈퇴'가 아닌 사용자가 있는지 확인
+    boolean existsByEmailStartsWithAndAccountStatusIsNot(String prefix, AccountStatus accountStatus);
 }

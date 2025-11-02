@@ -1,23 +1,20 @@
 package com.campusya.controller;
 
-import com.campusya.dto.auth.EmailSendRequestDto;
-import com.campusya.dto.auth.EmailVerifyRequestDto;
+import com.campusya.dto.ErrorResponseDto;
+import com.campusya.dto.auth.*;
 import com.campusya.service.AuthService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import com.campusya.dto.auth.EmailVerifyResponseDto;
-import com.campusya.dto.auth.AdditionalInfoRequestDto;
-import com.campusya.dto.auth.AuthResponseDto;
-import com.campusya.dto.auth.ProfileSetupRequestDto;
-import org.springframework.web.bind.annotation.RequestHeader;
-import com.campusya.dto.auth.ProfileSetupResponseDto;
-import com.campusya.dto.auth.LoginRequestDto;
+import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Auth", description = "회원가입, 로그인, 인증 등 계정 관리 API")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/auth")
@@ -25,39 +22,83 @@ public class AuthController {
 
     private final AuthService authService;
 
+    @Operation(summary = "학교 이메일 인증번호 발송", description = "회원가입 1단계: 학교 이메일로 6자리 인증번호를 발송합니다. (유효시간 3분)")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "인증번호 발송 성공"),
+            @ApiResponse(responseCode = "400", description = "이미 가입된 활성 계정이거나, 사용할 수 없는 이메일 도메인인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PostMapping("/email/send")
     public ResponseEntity<Void> sendVerificationEmail(@RequestBody @Validated EmailSendRequestDto dto) {
         authService.sendVerificationEmail(dto);
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "이메일 인증번호 확인", description = "회원가입 2단계: 사용자가 입력한 인증번호가 유효한지 확인합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "인증 성공. 응답 body에 다음 단계를 위한 'registrationToken'이 포함됩니다."),
+            @ApiResponse(responseCode = "400", description = "인증번호가 만료되었거나 일치하지 않는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PostMapping("/email/verify")
-    public ResponseEntity<EmailVerifyResponseDto> verifyEmail(@RequestBody @Validated EmailVerifyRequestDto dto) { // 반환 타입 변경
+    public ResponseEntity<EmailVerifyResponseDto> verifyEmail(@RequestBody @Validated EmailVerifyRequestDto dto) {
         EmailVerifyResponseDto response = authService.verifyEmail(dto);
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "회원가입 3단계: 프로필 설정", description = "닉네임, 비밀번호를 설정합니다. Authorization 헤더에 2단계에서 받은 'registrationToken'을 Bearer 토큰으로 포함해야 합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "프로필 설정 성공. 응답 body에 다음 단계를 위한 캐릭터 정보가 포함됩니다."),
+            @ApiResponse(responseCode = "400", description = "닉네임 중복 또는 유효하지 않은 토큰", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PostMapping("/register/profile")
     public ResponseEntity<ProfileSetupResponseDto> setupProfile(
             @RequestHeader("Authorization") String token,
             @RequestBody @Validated ProfileSetupRequestDto dto) {
         
-        ProfileSetupResponseDto response = authService.setupProfile(token, dto); // 👈 서비스 호출 및 결과 받기
-        return ResponseEntity.ok(response); // 👈 결과 반환
+        ProfileSetupResponseDto response = authService.setupProfile(token, dto);
+        return ResponseEntity.ok(response);
     }
 
-     @PostMapping("/register/info")
+    @Operation(summary = "회원가입 4단계: 추가 정보 입력 (최종)", description = "학년, 재학 상태, 학과 등 추가 정보를 입력하여 회원가입을 완료합니다. Authorization 헤더에 'registrationToken'을 Bearer 토큰으로 포함해야 합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "회원가입 최종 성공. 응답 body에 즉시 로그인 가능한 'accessToken'과 'refreshToken', 그리고 재가입 여부('isReactivated')가 포함됩니다."),
+            @ApiResponse(responseCode = "400", description = "프로필 정보가 만료(10분)되었거나, 잘못된 학과 ID를 보낸 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
             @RequestHeader("Authorization") String token,
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
-        AuthResponseDto response = authService.completeRegistration(token, dto); // 👈 주석 해제 및 연결
+        AuthResponseDto response = authService.completeRegistration(token, dto);
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "로그인", description = "이메일과 비밀번호로 로그인하여 토큰을 발급받습니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "로그인 성공. 'accessToken'과 'refreshToken' 반환"),
+            @ApiResponse(responseCode = "400", description = "가입되지 않은 이메일이거나 비밀번호가 틀린 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PostMapping("/login")
     public ResponseEntity<AuthResponseDto> login(@RequestBody @Validated LoginRequestDto dto) {
         AuthResponseDto response = authService.login(dto);
+        return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "로그아웃", description = "서버(Redis)에 저장된 사용자의 RefreshToken을 삭제합니다. (AccessToken은 만료 시점까지 유효할 수 있음)")
+    @ApiResponse(responseCode = "200", description = "로그아웃 성공")
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        authService.logout();
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "토큰 재발급", description = "유효한 RefreshToken을 사용하여 만료된 AccessToken을 재발급받습니다. (Refresh Token Rotation 적용)")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "토큰 재발급 성공. 새로운 'accessToken'과 'refreshToken' 반환"),
+            @ApiResponse(responseCode = "400", description = "유효하지 않거나 만료/로그아웃 처리된 RefreshToken인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponseDto> refreshAccessToken(@RequestBody @Validated TokenRefreshRequestDto dto) {
+        AuthResponseDto response = authService.refreshAccessToken(dto);
         return ResponseEntity.ok(response);
     }
 }
