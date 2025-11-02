@@ -8,6 +8,6 @@ public class TestController {
 
     @GetMapping("/")
     public String healthCheck() {
-        return "CampusYa Backend is Running! Swagger is at /swagger-ui.html";
+        return "CampusYa Backend is Running! Swagger is at /swagger-ui/index.html";
     }
 }

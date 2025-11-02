@@ -38,6 +38,8 @@ public class PostServiceImpl implements PostService {
     private final UserRepository userRepository;
     private final BoardRepository boardRepository;
 
+    private static final int HOT_POST_LIKE_THRESHOLD = 10;
+
     @Override
     public Page<PostListResponseDto> getPostsByBoard(Long boardId, Pageable pageable) {
         //  숨김/삭제되지 않은 게시글만 조회
@@ -167,5 +169,14 @@ public class PostServiceImpl implements PostService {
 
         // 4. 게시글 논리 삭제
         post.delete();
+    }
+
+    @Override
+    public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
+        // Repository를 사용해 DB에서 인기글 목록을 조회
+        return postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(
+                HOT_POST_LIKE_THRESHOLD, // 👈 좋아요 10개 기준
+                pageable
+        ).map(PostListResponseDto::from); // DTO로 변환하여 반환
     }
 }
