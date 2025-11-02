@@ -1,7 +1,6 @@
 package com.campusya.controller;
 
 import com.campusya.dto.ErrorResponseDto;
-import com.campusya.dto.notice.NoticeDetailResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
 import com.campusya.service.NoticeService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,14 +44,4 @@ public class NoticeController {
         return ResponseEntity.ok(notices);
     }
 
-    @Operation(summary = "공지사항 상세 조회", description = "특정 공지사항(`noticeId`)의 상세 내용을 조회합니다.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "공지사항 상세 조회 성공"),
-            @ApiResponse(responseCode = "400", description = "해당 ID의 공지사항이 없는 경우 (ILLEGAL_ARGUMENT)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
-    })
-    @GetMapping("/{noticeId}")
-    public ResponseEntity<NoticeDetailResponseDto> getNoticeDetail(@PathVariable Long noticeId) {
-        NoticeDetailResponseDto noticeDetail = noticeService.getNoticeDetail(noticeId);
-        return ResponseEntity.ok(noticeDetail);
-    }
 }
