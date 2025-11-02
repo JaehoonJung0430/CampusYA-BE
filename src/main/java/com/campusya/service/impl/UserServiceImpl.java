@@ -7,17 +7,23 @@ import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
 import com.campusya.domain.user.UserDepartmentId;
+import com.campusya.dto.board.PostListResponseDto;
+import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
-import com.campusya.repository.character.CharacterImageRepository; // 👈 import 추가
-import com.campusya.repository.character.CharacterRepository; // 👈 import 추가
+import com.campusya.repository.board.comment.CommentRepository;
+import com.campusya.repository.board.post.PostRepository;
+import com.campusya.repository.character.CharacterImageRepository;
+import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.school.DepartmentRepository;
 import com.campusya.repository.user.UserDepartmentRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.UserService;
 import com.campusya.util.RedisUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +42,15 @@ public class UserServiceImpl implements UserService {
     private final CharacterRepository characterRepository; // 👈 필드 추가
     private final CharacterImageRepository characterImageRepository; // 👈 필드 추가
     private final RedisUtil redisUtil;
+    private final PostRepository postRepository;
+    private final CommentRepository commentRepository;
+
+    // 👇 [추가] getCurrentUser 헬퍼 메소드 (AiServiceImpl에서 가져옴)
+    private User getCurrentUser() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+    }
 
     @Override
     public UserResponseDto getMyInfo() {
@@ -115,5 +130,23 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
         user.withdraw();
         redisUtil.deleteData("RT_" + email);
+    }
+
+    // 👇 [수정] 내가 쓴 글 조회 로직 구현
+    @Override
+    public Page<PostListResponseDto> getMyPosts(Pageable pageable) {
+        User user = getCurrentUser(); // 현재 사용자 조회
+        
+        return postRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable)
+                .map(PostListResponseDto::from); // DTO로 변환
+    }
+
+    // 👇 [수정] 내가 쓴 댓글 조회 로직 구현
+    @Override
+    public Page<CommentResponseDto> getMyComments(Pageable pageable) {
+        User user = getCurrentUser(); // 현재 사용자 조회
+
+        return commentRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable)
+                .map(CommentResponseDto::from); // DTO로 변환 (새로 추가한 from 메소드 사용)
     }
 }

@@ -14,6 +14,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import com.campusya.dto.board.PostListResponseDto;
+import com.campusya.dto.comment.CommentResponseDto;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import io.swagger.v3.oas.annotations.Parameter;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 관련 API")
 @RestController
@@ -62,5 +68,25 @@ public class UserController {
     public ResponseEntity<Void> deleteMyAccount() {
         userService.deleteMyAccount();
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "내가 쓴 게시글 목록 조회", description = "현재 로그인한 사용자가 작성한 게시글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
+    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+    @GetMapping("/me/posts")
+    public ResponseEntity<Page<PostListResponseDto>> getMyPosts(@ParameterObject Pageable pageable) {
+        Page<PostListResponseDto> posts = userService.getMyPosts(pageable);
+        return ResponseEntity.ok(posts);
+    }
+
+    @Operation(summary = "내가 쓴 댓글 목록 조회", description = "현재 로그인한 사용자가 작성한 댓글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
+    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+    @GetMapping("/me/comments")
+    public ResponseEntity<Page<CommentResponseDto>> getMyComments(@ParameterObject Pageable pageable) {
+        Page<CommentResponseDto> comments = userService.getMyComments(pageable);
+        return ResponseEntity.ok(comments);
     }
 }
