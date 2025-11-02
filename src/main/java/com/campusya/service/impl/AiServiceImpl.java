@@ -135,16 +135,16 @@ public class AiServiceImpl implements AiService {
 
     private RetrievedContext retrieveAndRankContext(String question) {
         
-        // 1. [수정] 질문을 공백 기준으로 "키워드 리스트"로 만듭니다.
-        // "교환학생 가려면 학점" -> ["교환학생", "가려면", "학점"]
+        // 1. [추가] 현재 사용자의 캠퍼스 ID를 가져옵니다.
+        User user = getCurrentUser();
+        Long campusId = user.getCampus().getId();
+
         List<String> keywords = Arrays.asList(question.toLowerCase().split("\\s+"));
-        
-        // [수정] FTS 쿼리는 "OR" 검색을 수행하도록 '|'로 결합합니다.
         String ftsQuery = String.join(" | ", keywords); 
 
-        // 2. FTS 쿼리 메소드 호출 (모든 후보군 검색)
-        List<Post> posts = postRepository.findByKeywordFTS(ftsQuery);
-        List<Notice> notices = noticeRepository.findByKeywordFTS(ftsQuery);
+        // 2. [수정] FTS 쿼리 시 'campusId'를 함께 전달합니다.
+        List<Post> posts = postRepository.findByKeywordFTS(ftsQuery, campusId);
+        List<Notice> notices = noticeRepository.findByKeywordFTS(ftsQuery, campusId);
 
         // 3. [수정] "관련도 점수"를 '총 키워드 등장 횟수'로 변경
         List<Post> rankedPosts = posts.stream()

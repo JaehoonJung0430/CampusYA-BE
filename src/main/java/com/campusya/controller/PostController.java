@@ -21,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.Parameter;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @Tag(name = "Post", description = "게시글(커뮤니티) API")
 @RestController
@@ -30,18 +31,21 @@ public class PostController {
     private final PostService postService;
 
     @Operation(summary = "게시판별 게시글 목록 조회",
-               description = "특정 게시판(boardId)의 게시글 목록을 조회합니다.\n\n" +
-                             "**[규칙]**\n" +
+               description = "특정 게시판(boardId)의 게시글 목록을 조회합니다. `query` 파라미터로 제목 검색이 가능합니다.\n\n" + // 👈 설명 수정
+                             "[규칙]\n" +
                              "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
-                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다. (현재 `sort` 파라미터는 지원하지 않습니다.)")
+                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다.")
     @ApiResponse(responseCode = "200", description = "게시글 목록 조회 성공")
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+    @Parameter(name = "query", description = "검색할 게시글 제목 키워드 (선택 사항)", example = "교환학생") // 👈 [추가]
     @GetMapping("/boards/{boardId}/posts")
     public ResponseEntity<Page<PostListResponseDto>> getPostsByBoard(
             @PathVariable Long boardId,
+            @RequestParam(required = false) String query, // 👈 [추가]
             @ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = postService.getPostsByBoard(boardId, pageable);
+        
+        Page<PostListResponseDto> posts = postService.getPostsByBoard(boardId, query, pageable); // 👈 query 전달
         return ResponseEntity.ok(posts);
     }
 
