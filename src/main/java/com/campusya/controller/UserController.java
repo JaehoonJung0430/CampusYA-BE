@@ -70,7 +70,11 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "내가 쓴 게시글 목록 조회", description = "현재 로그인한 사용자가 작성한 게시글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @Operation(summary = "내가 쓴 게시글 목록 조회",
+               description = "현재 로그인한 사용자가 작성한 게시글 목록을 조회합니다.\n\n" +
+                             "**[규칙]**\n" +
+                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
+                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다.")
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
@@ -80,7 +84,11 @@ public class UserController {
         return ResponseEntity.ok(posts);
     }
 
-    @Operation(summary = "내가 쓴 댓글 목록 조회", description = "현재 로그인한 사용자가 작성한 댓글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @Operation(summary = "내가 쓴 댓글 목록 조회",
+               description = "현재 로그인한 사용자가 작성한 댓글 목록을 조회합니다.\n\n" +
+                             "**[규칙]**\n" +
+                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
+                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다.")
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
@@ -90,7 +98,11 @@ public class UserController {
         return ResponseEntity.ok(comments);
     }
 
-    @Operation(summary = "내가 좋아요 한 게시글 목록", description = "현재 로그인한 사용자가 '좋아요'를 누른 게시글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @Operation(summary = "내가 좋아요 한 게시글 목록",
+               description = "현재 로그인한 사용자가 '좋아요'를 누른 게시글 목록을 조회합니다.\n\n" +
+                             "**[규칙]**\n" +
+                             "1. 원본 글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.\n" +
+                             "2. **정렬: 항상 '좋아요 누른 시간'(`createdAt DESC`) 순**으로 고정됩니다.")
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
@@ -100,7 +112,11 @@ public class UserController {
         return ResponseEntity.ok(posts);
     }
 
-    @Operation(summary = "내가 좋아요 한 댓글 목록", description = "현재 로그인한 사용자가 '좋아요'를 누른 댓글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @Operation(summary = "내가 좋아요 한 댓글 목록",
+               description = "현재 로그인한 사용자가 '좋아요'를 누른 댓글 목록을 조회합니다.\n\n" +
+                             "**[규칙]**\n" +
+                             "1. 원본 댓글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.\n" +
+                             "2. **정렬: 항상 '좋아요 누른 시간'(`createdAt DESC`) 순**으로 고정됩니다.")
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")

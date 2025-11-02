@@ -29,8 +29,14 @@ public class PostController {
 
     private final PostService postService;
 
-    @Operation(summary = "게시판별 게시글 목록 조회", description = "특정 게시판(boardId)의 게시글 목록을 페이지네이션하여 최신순으로 조회합니다. (삭제/숨김된 글 제외)")
+    @Operation(summary = "게시판별 게시글 목록 조회",
+               description = "특정 게시판(boardId)의 게시글 목록을 조회합니다.\n\n" +
+                             "**[규칙]**\n" +
+                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
+                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다. (현재 `sort` 파라미터는 지원하지 않습니다.)")
     @ApiResponse(responseCode = "200", description = "게시글 목록 조회 성공")
+    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
+    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
     @GetMapping("/boards/{boardId}/posts")
     public ResponseEntity<Page<PostListResponseDto>> getPostsByBoard(
             @PathVariable Long boardId,
@@ -39,10 +45,10 @@ public class PostController {
         return ResponseEntity.ok(posts);
     }
 
-    @Operation(summary = "게시글 상세 조회", description = "특정 게시글(postId)의 상세 내용과 댓글 목록(대댓글 포함 계층 구조)을 조회합니다.")
+    @Operation(summary = "게시글 상세 조회", description = "특정 게시글(postId)의 상세 내용을 조회합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "게시글 상세 조회 성공"),
-            @ApiResponse(responseCode = "400", description = "삭제되었거나 접근할 수 없는 게시글", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+            @ApiResponse(responseCode = "400", description = "삭제되었거나 접근할 수 없는 게시글 (ILLEGAL_ARGUMENT)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @GetMapping("/posts/{postId}")
     public ResponseEntity<PostDetailResponseDto> getPostDetail(@PathVariable Long postId) {
@@ -89,7 +95,11 @@ public class PostController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "인기글 목록 조회", description = "좋아요가 10개 이상인 게시글을 최신순으로 페이지네이션하여 조회합니다.")
+    @Operation(summary = "인기글 목록 조회",
+               description = "좋아요가 10개 이상인 게시글을 조회합니다.\n\n" +
+                             "**[규칙]**\n" +
+                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
+                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다. (현재 `sort` 파라미터는 지원하지 않습니다.)")
     @ApiResponse(responseCode = "200", description = "인기글 목록 조회 성공")
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
