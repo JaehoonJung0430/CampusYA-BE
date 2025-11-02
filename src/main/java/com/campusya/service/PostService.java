@@ -16,4 +16,6 @@ public interface PostService {
     void updatePost(Long postId, PostUpdateRequestDto dto);
 
     void deletePost(Long postId);
+
+    Page<PostListResponseDto> getHotPosts(Pageable pageable);
 }
