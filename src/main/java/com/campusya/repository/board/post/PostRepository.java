@@ -18,6 +18,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     // 1. 게시글 목록 조회 (PostService)
     Page<Post> findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Long boardId, Pageable pageable);
 
+    // 👇 [추가] '게시판 내 검색'용 (제목으로 검색, 최신순)
+    Page<Post> findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Long boardId, String title, Pageable pageable);
+
     // 2. 홈 화면용 최신 글 조회 (HomeService) 
     //    👇 [추가] 이 메소드가 누락되었습니다.
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
