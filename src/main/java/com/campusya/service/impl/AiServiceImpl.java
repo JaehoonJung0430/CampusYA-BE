@@ -168,7 +168,7 @@ public class AiServiceImpl implements AiService {
         // (Notice 로직도 동일하게 수정)
         List<Notice> rankedNotices = notices.stream()
                 .map(notice -> {
-                    String fullText = (notice.getTitle() + " " + notice.getContent()).toLowerCase();
+                    String fullText = (notice.getTitle() + " " + notice.getSummary()).toLowerCase();
                     long score = keywords.stream()
                                     .mapToLong(keyword -> countOccurrences(fullText, keyword))
                                     .sum();
@@ -188,7 +188,7 @@ public class AiServiceImpl implements AiService {
                 .map(p -> "게시글 제목: " + p.getTitle() + "\n내용: " + p.getContent())
                 .collect(Collectors.joining("\n\n"));
         String noticeContext = rankedNotices.stream()
-                .map(n -> "공지사항 제목: " + n.getTitle() + "\n내용: " + n.getContent())
+                .map(n -> "공지사항 제목: " + n.getTitle() + "\n내용: " + n.getSummary())
                 .collect(Collectors.joining("\n\n"));
 
         String contextString = Stream.of(postContext, noticeContext)

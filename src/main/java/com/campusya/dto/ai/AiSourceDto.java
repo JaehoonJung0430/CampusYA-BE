@@ -15,23 +15,26 @@ public record AiSourceDto(
         Long targetId,
 
         @Schema(description = "원본 콘텐츠의 제목", example = "교환학생 후기입니다.")
-        String title
+        String title,
+
+        @Schema(description = "원본 콘텐츠로 바로 이동할 수 있는 URL") // 👈 [추가]
+        String originalUrl
 ) {
-    // Post 객체를 AiSourceDto로 변환
     public static AiSourceDto from(Post post) {
         return AiSourceDto.builder()
-                .sourceType(AiSourceType.POST) // 👈 [수정]
+                .sourceType(AiSourceType.POST)
                 .targetId(post.getId())
                 .title(post.getTitle())
+                .originalUrl(null) // 👈 [추가] (게시글은 원본 URL이 없음)
                 .build();
     }
 
-    // Notice 객체를 AiSourceDto로 변환
     public static AiSourceDto from(Notice notice) {
         return AiSourceDto.builder()
-                .sourceType(AiSourceType.NOTICE) // 👈 [수정]
+                .sourceType(AiSourceType.NOTICE)
                 .targetId(notice.getId())
                 .title(notice.getTitle())
+                .originalUrl(notice.getOriginalUrl()) // 👈 [추가]
                 .build();
     }
 }

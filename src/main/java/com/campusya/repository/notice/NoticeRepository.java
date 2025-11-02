@@ -19,8 +19,8 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
 
     // [기존] AI Service에서 사용
     @Query(value = "SELECT * FROM notice " +
-                   "WHERE (to_tsvector('simple', coalesce(title,'')) || ' ' || to_tsvector('simple', coalesce(content,''))) " +
-                   "@@ plainto_tsquery('simple', :keyword) " +
+                   "WHERE (to_tsvector('simple', coalesce(title,'')) || ' ' || to_tsvector('simple', coalesce(summary,''))) " +
+                   "@@ to_tsquery('simple', :keyword) " +
                    "AND campus_id = :campusId",
            nativeQuery = true)
     List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusId") Long campusId);
