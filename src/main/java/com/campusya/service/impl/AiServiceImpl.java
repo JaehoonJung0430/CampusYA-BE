@@ -1,5 +1,6 @@
 package com.campusya.service.impl;
 
+// 👇 --- 모든 필수 import 구문 --- 👇
 import com.campusya.domain.ai.AiHistory;
 import com.campusya.domain.ai.AiUsageLog;
 import com.campusya.domain.board.post.Post;
@@ -9,6 +10,7 @@ import com.campusya.domain.user.User;
 import com.campusya.dto.ai.AiAskRequestDto;
 import com.campusya.dto.ai.AiAskResponseDto;
 import com.campusya.dto.ai.AiHistoryResponseDto;
+import com.campusya.dto.ai.AiSourceDto;
 import com.campusya.repository.ai.AiHistoryRepository;
 import com.campusya.repository.ai.AiUsageLogRepository;
 import com.campusya.repository.board.post.PostRepository;
@@ -20,6 +22,7 @@ import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.GenerateContentResponseUsageMetadata;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -30,17 +33,34 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+// 👆 --- 모든 필수 import 구문 --- 👆
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AiServiceImpl implements AiService {
+
+    // [추가] 관련도 점수 최소 기준
+    private static final int RELEVANCE_SCORE_THRESHOLD = 3; // 👈 사용자님이 요청하신 3점으로 설정
+
+    // [추가] RAG 검색 결과를 담을 내부 레코드
+    @Builder
+    private record RetrievedContext(String contextString, List<AiSourceDto> sources) {
+        public RetrievedContext {
+            if (contextString == null) contextString = "";
+            if (sources == null) sources = new ArrayList<>();
+        }
+    }
+
+    // [추가] 관련도 점수를 매기기 위한 임시 내부 레코드
+    private record ScoredContent<T>(T content, long score) {}
 
     private final UserRepository userRepository;
     private final PostRepository postRepository;
@@ -63,15 +83,18 @@ public class AiServiceImpl implements AiService {
         checkTokenLimit(user);
 
         String recentHistory = getRecentHistory(user);
-        String context = "";
+        
+        // [수정] new가 아닌 builder()를 사용하도록 수정
+        RetrievedContext ragResult = RetrievedContext.builder().build(); // 빈 객체로 초기화
+
         if (dto.searchInternalData() != null && dto.searchInternalData()) {
-            context = retrieveAndRankContext(dto.question());
+            ragResult = retrieveAndRankContext(dto.question());
         }
 
-        String finalPrompt = buildFinalPrompt(user, character, recentHistory, context, dto.question());
+        String finalPrompt = buildFinalPrompt(user, character, recentHistory, ragResult.contextString(), dto.question());
 
         GenerateContentConfig generationConfig = GenerateContentConfig.builder()
-                .maxOutputTokens(4096) // 넉넉하게 수정
+                .maxOutputTokens(4096)
                 .build();
 
         GenerateContentResponse response = geminiClient.models.generateContent(modelName, finalPrompt, generationConfig);
@@ -84,6 +107,7 @@ public class AiServiceImpl implements AiService {
         return AiAskResponseDto.builder()
                 .aiHistoryId(savedHistory.getId())
                 .answer(answer)
+                .sources(ragResult.sources())
                 .build();
     }
 
@@ -109,18 +133,88 @@ public class AiServiceImpl implements AiService {
         }
     }
 
-    private String retrieveAndRankContext(String question) {
-        List<Post> posts = postRepository.findByKeyword(question);
-        List<Notice> notices = noticeRepository.findByKeyword(question);
-        String postContext = posts.stream()
-                .sorted(Comparator.comparing(Post::getLikeCount).thenComparing(Post::getCreatedAt).reversed())
-                .limit(3).map(p -> "게시글 제목: " + p.getTitle() + "\n내용: " + p.getContent())
+    private RetrievedContext retrieveAndRankContext(String question) {
+        
+        // 1. [수정] 질문을 공백 기준으로 "키워드 리스트"로 만듭니다.
+        // "교환학생 가려면 학점" -> ["교환학생", "가려면", "학점"]
+        List<String> keywords = Arrays.asList(question.toLowerCase().split("\\s+"));
+        
+        // [수정] FTS 쿼리는 "OR" 검색을 수행하도록 '|'로 결합합니다.
+        String ftsQuery = String.join(" | ", keywords); 
+
+        // 2. FTS 쿼리 메소드 호출 (모든 후보군 검색)
+        List<Post> posts = postRepository.findByKeywordFTS(ftsQuery);
+        List<Notice> notices = noticeRepository.findByKeywordFTS(ftsQuery);
+
+        // 3. [수정] "관련도 점수"를 '총 키워드 등장 횟수'로 변경
+        List<Post> rankedPosts = posts.stream()
+                .map(post -> {
+                    String fullText = (post.getTitle() + " " + post.getContent()).toLowerCase();
+                    // 👇 [수정] "총 등장 횟수"를 계산합니다.
+                    long score = keywords.stream()
+                                    .mapToLong(keyword -> countOccurrences(fullText, keyword))
+                                    .sum();
+                    return new ScoredContent<>(post, score);
+                })
+                .filter(scored -> scored.score() >= RELEVANCE_SCORE_THRESHOLD) // 1. 최소 관련도 1점 이상 필터링
+                .sorted(
+                    Comparator.comparing((ScoredContent<Post> p) -> p.content().getLikeCount()).reversed() // 2. 좋아요 순서가 1순위
+                              .thenComparingLong(ScoredContent::score).reversed() // 3. 관련도 점수가 2순위
+                )
+                .limit(3)
+                .map(ScoredContent::content)
+                .toList();
+
+        // (Notice 로직도 동일하게 수정)
+        List<Notice> rankedNotices = notices.stream()
+                .map(notice -> {
+                    String fullText = (notice.getTitle() + " " + notice.getContent()).toLowerCase();
+                    long score = keywords.stream()
+                                    .mapToLong(keyword -> countOccurrences(fullText, keyword))
+                                    .sum();
+                    return new ScoredContent<>(notice, score);
+                })
+                .filter(scored -> scored.score() >= RELEVANCE_SCORE_THRESHOLD)
+                .sorted(
+                    Comparator.comparingLong((ScoredContent<Notice> n) -> n.score()).reversed() // 공지사항은 관련도 1순위
+                              .thenComparing(n -> n.content().getCreatedAt()).reversed() // 최신순 2순위
+                )
+                .limit(2)
+                .map(ScoredContent::content)
+                .toList();
+
+        // 4. 프롬프트에 넣을 텍스트 생성 (이하 동일)
+        String postContext = rankedPosts.stream()
+                .map(p -> "게시글 제목: " + p.getTitle() + "\n내용: " + p.getContent())
                 .collect(Collectors.joining("\n\n"));
-        String noticeContext = notices.stream()
-                .sorted(Comparator.comparing(Notice::getCreatedAt).reversed())
-                .limit(2).map(n -> "공지사항 제목: " + n.getTitle() + "\n내용: " + n.getContent())
+        String noticeContext = rankedNotices.stream()
+                .map(n -> "공지사항 제목: " + n.getTitle() + "\n내용: " + n.getContent())
                 .collect(Collectors.joining("\n\n"));
-        return Stream.of(postContext, noticeContext).filter(s -> !s.isEmpty()).collect(Collectors.joining("\n\n---\n\n"));
+
+        String contextString = Stream.of(postContext, noticeContext)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.joining("\n\n---\n\n"));
+
+        // 5. DTO로 변환할 출처 목록 생성 (이하 동일)
+        List<AiSourceDto> sources = new ArrayList<>();
+        rankedPosts.forEach(post -> sources.add(AiSourceDto.from(post)));
+        rankedNotices.forEach(notice -> sources.add(AiSourceDto.from(notice)));
+        
+        return new RetrievedContext(contextString, sources);
+    }
+
+    // 👇 [추가] 텍스트에서 키워드 등장 횟수를 세는 헬퍼 메소드
+    private long countOccurrences(String text, String keyword) {
+        long count = 0;
+        if (keyword == null || keyword.isEmpty() || text == null || text.isEmpty()) {
+            return 0;
+        }
+        int index = text.indexOf(keyword);
+        while (index != -1) {
+            count++;
+            index = text.indexOf(keyword, index + keyword.length());
+        }
+        return count;
     }
 
     private String getRecentHistory(User user) {
@@ -139,7 +233,7 @@ public class AiServiceImpl implements AiService {
         String personalInfo = String.format(
                 "너의 이름은 '%s'이고, %s. 말투는 '%s'를 사용해야 해. " +
                 "너는 지금 '%s'님과 대화하고 있어. '%s'님은 %s %s %d학년 학생이야. " +
-                "항상 '%s'님을 존중하며 대학교 동기처럼 친절하게 답변해줘.", // 👈 사용자님께서 수정한 페르소나
+                "항상 '%s'님을 존중하며 대학교 동기처럼 친절하게 답변해줘.",
                 character.getName(), character.getPersonality(), character.getTone(),
                 user.getNickname(),
                 user.getNickname(),
@@ -156,8 +250,8 @@ public class AiServiceImpl implements AiService {
 
         String ragContext = "";
         if (!context.isEmpty()) {
-            ragContext = "반드시 아래 [참고 자료]에 있는 내용만을 바탕으로, 자료에 근거하여 답변해야 해. " +
-                         "자료에 없는 내용은 모른다고 솔직하게 말해줘. 필요한 자료가 있으면 직접 요청해줘.\n\n" + // 👈 사용자님께서 수정한 프롬프트
+            ragContext = "반드시 아래 [참고 자료]에 있는 내용만을 바탕으로, 자료에 근거하여 답변해야 해. 너가 가지고 있는 지식을 첨가해도 되는데 정확한 정보만을 첨가해줘." +
+                         "자료에 없는 내용은 모른다고 솔직하게 말해줘. 필요한 자료가 있으면 직접 요청해줘.\n\n" +
                          "[참고 자료]\n" + context + "\n\n";
         }
 
@@ -167,13 +261,12 @@ public class AiServiceImpl implements AiService {
                "---\n\n" +
                "[질문]\n" + question;
     }
-
+    
     private AiHistory saveAiHistory(User user, String question, String answer) {
         AiHistory history = AiHistory.builder().user(user).question(question).answer(answer).build();
         return aiHistoryRepository.save(history);
     }
 
-    // logTokenUsage 메소드의 로직을 올바르게 수정합니다.
     private void logTokenUsage(User user, AiHistory history, GenerateContentResponseUsageMetadata usageMetadata) {
         int promptTokens = 0;
         int completionTokens = 0;
