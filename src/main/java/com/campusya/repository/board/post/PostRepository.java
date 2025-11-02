@@ -23,12 +23,14 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
 
     // 3. AI 검색용 (AiService)
-    @Query(value = "SELECT * FROM post " +
-                   "WHERE (to_tsvector('simple', coalesce(title,'')) || ' ' || to_tsvector('simple', coalesce(content,''))) " +
-                   "@@ to_tsquery('simple', :keyword) " + // 👈 'plainto_tsquery'에서 변경
-                   "AND is_deleted = false AND is_hidden = false",
+    @Query(value = "SELECT p.* FROM post p " +
+                   "JOIN board b ON p.board_id = b.board_id " + // 👈 board 테이블과 JOIN
+                   "WHERE (to_tsvector('simple', coalesce(p.title,'')) || ' ' || to_tsvector('simple', coalesce(p.content,''))) " +
+                   "@@ plainto_tsquery('simple', :keyword) " +
+                   "AND b.campus_id = :campusId " + // 👈 [추가] 캠퍼스 ID로 필터링
+                   "AND p.is_deleted = false AND p.is_hidden = false",
            nativeQuery = true)
-    List<Post> findByKeywordFTS(@Param("keyword") String keyword);
+    List<Post> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusId") Long campusId); // 👈 campusId 파라미터 추가
 
     // 4. 인기글 조회 (PostService)
     Page<Post> findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(int likeCount, Pageable pageable);

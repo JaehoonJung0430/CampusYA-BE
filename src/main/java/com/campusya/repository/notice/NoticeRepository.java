@@ -1,24 +1,33 @@
 package com.campusya.repository.notice;
 
 import com.campusya.domain.notice.Notice;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
 @Repository
 public interface NoticeRepository extends JpaRepository<Notice, Long> {
-    // 모든 공지사항을 생성일자 기준 내림차순(최신순)으로 정렬하여 조회
-    List<Notice> findAllByCampusIdOrderByCreatedAtDesc(Long campusId);
 
-    // 👇 [수정] tsquery 대신 plainto_tsquery를 사용합니다.
+    // [기존] HomeService에서 사용
+    List<Notice> findTop5ByCampusIdOrderByCreatedAtDesc(Long campusId);
+
+    // [기존] AI Service에서 사용
     @Query(value = "SELECT * FROM notice " +
                    "WHERE (to_tsvector('simple', coalesce(title,'')) || ' ' || to_tsvector('simple', coalesce(content,''))) " +
-                   "@@ to_tsquery('simple', :keyword)", // 👈 'plainto_tsquery'에서 변경
+                   "@@ plainto_tsquery('simple', :keyword) " +
+                   "AND campus_id = :campusId",
            nativeQuery = true)
-    List<Notice> findByKeywordFTS(@Param("keyword") String keyword);
+    List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusId") Long campusId);
 
-    List<Notice> findTop5ByCampusIdOrderByCreatedAtDesc(Long campusId);
+    // 👇 [추가] NoticeService의 '일반 목록 조회'용
+    Page<Notice> findAllByCampusIdOrderByCreatedAtDesc(Long campusId, Pageable pageable);
+
+    // 👇 [추가] NoticeService의 '제목 검색 조회'용
+    Page<Notice> findAllByCampusIdAndTitleContainingIgnoreCaseOrderByCreatedAtDesc(Long campusId, String title, Pageable pageable);
 }

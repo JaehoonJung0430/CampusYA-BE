@@ -16,6 +16,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.web.bind.annotation.RequestParam;
+import io.swagger.v3.oas.annotations.Parameter;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -27,11 +33,15 @@ public class NoticeController {
 
     private final NoticeService noticeService;
 
-    @Operation(summary = "공지사항 목록 조회", description = "현재 로그인한 사용자의 **소속 캠퍼스**에 해당하는 모든 공지사항 목록을 최신순으로 조회합니다.")
+    @Operation(summary = "공지사항 목록 조회", description = "현재 로그인한 사용자의 소속 캠퍼스 공지사항 목록을 최신순으로 조회합니다. `query` 파라미터로 제목 검색이 가능합니다.")
     @ApiResponse(responseCode = "200", description = "공지사항 목록 조회 성공")
+    @Parameter(name = "query", description = "검색할 공지사항 제목 키워드 (선택 사항)", example = "장학금")
     @GetMapping
-    public ResponseEntity<List<NoticeListResponseDto>> getNotices() {
-        List<NoticeListResponseDto> notices = noticeService.getNotices();
+    public ResponseEntity<Page<NoticeListResponseDto>> getNotices(
+            @RequestParam(required = false) String query,
+            @ParameterObject Pageable pageable
+    ) {
+        Page<NoticeListResponseDto> notices = noticeService.getNotices(query, pageable);
         return ResponseEntity.ok(notices);
     }
 
