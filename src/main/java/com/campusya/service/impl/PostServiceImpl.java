@@ -38,11 +38,13 @@ public class PostServiceImpl implements PostService {
     private final UserRepository userRepository;
     private final BoardRepository boardRepository;
 
+    private static final int HOT_POST_LIKE_THRESHOLD = 10;
+
     @Override
     public Page<PostListResponseDto> getPostsByBoard(Long boardId, Pageable pageable) {
-        // Repository를 사용해 DB에서 Post 엔티티 페이지를 조회
-        return postRepository.findAllByBoardIdOrderByCreatedAtDesc(boardId, pageable)
-                .map(PostListResponseDto::from); // 각 Post를 PostListResponseDto로 변환
+        //  숨김/삭제되지 않은 게시글만 조회
+        return postRepository.findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(boardId, pageable)
+                .map(PostListResponseDto::from);
     }
 
     @Transactional // 👈 쓰기 작업이므로 readOnly가 아닌 일반 Transactional을 사용합니다.
@@ -82,6 +84,10 @@ public class PostServiceImpl implements PostService {
         // 1. 게시글 조회
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 게시글을 찾을 수 없습니다."));
+
+        if (post.getIsDeleted() || post.getIsHidden()) {
+            throw new IllegalArgumentException("삭제되었거나 접근할 수 없는 게시글입니다.");
+        }
 
         // 2. 해당 게시글의 모든 댓글을 가져와 계층 구조로 변환
         List<CommentResponseDto> commentTree = buildCommentTree(postId);
@@ -163,5 +169,14 @@ public class PostServiceImpl implements PostService {
 
         // 4. 게시글 논리 삭제
         post.delete();
+    }
+
+    @Override
+    public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
+        // Repository를 사용해 DB에서 인기글 목록을 조회
+        return postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(
+                HOT_POST_LIKE_THRESHOLD, // 👈 좋아요 10개 기준
+                pageable
+        ).map(PostListResponseDto::from); // DTO로 변환하여 반환
     }
 }

@@ -1,15 +1,23 @@
 package com.campusya.dto.notice;
 
 import com.campusya.domain.notice.Notice;
+import io.swagger.v3.oas.annotations.media.Schema; // 👈 임포트
 import lombok.Builder;
 
 import java.time.LocalDateTime;
 
 @Builder
 public record NoticeListResponseDto(
+        @Schema(description = "공지사항 고유 ID", example = "1")
         Long noticeId,
+
+        @Schema(description = "공지사항 제목", example = "[공지] 2025학년도 2학기 교내원어민 특강 안내")
         String title,
+
+        @Schema(description = "공지사항 내용 미리보기 (50자)", example = "국제협력본부 국제교류실에서는 2025학년도...")
         String preview,
+
+        @Schema(description = "공지사항 작성일")
         LocalDateTime createdAt
 ) {
     public static NoticeListResponseDto from(Notice notice) {

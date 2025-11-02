@@ -43,6 +43,7 @@ public class Post extends BaseEntity {
     private Boolean isDeleted = false; // 논리적 삭제 여부
     private Boolean isAnonymous = true; // 익명 여부
     private Boolean isReported = false;
+    private Boolean isHidden = false;
     private Integer reportCount = 0;
     private Boolean isEdited = false;
 
@@ -89,6 +90,14 @@ public class Post extends BaseEntity {
     public void decreaseLikeCount() {
         if (this.likeCount > 0) {
             this.likeCount--;
+        }
+    }
+
+    public void markAsReported(int reportThreshold) { // 👈 파라미터 추가
+        this.isReported = true;
+        this.reportCount++;
+        if (this.reportCount >= reportThreshold) { // 👈 임계값 체크
+            this.isHidden = true; // 👈 숨김 처리
         }
     }
 }

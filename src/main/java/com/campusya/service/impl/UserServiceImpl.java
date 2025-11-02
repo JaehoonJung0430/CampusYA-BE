@@ -1,5 +1,7 @@
 package com.campusya.service.impl;
 
+import com.campusya.domain.board.comment.CommentLike;
+import com.campusya.domain.board.post.PostLike;
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.enums.CharacterImageType;
@@ -7,20 +9,28 @@ import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
 import com.campusya.domain.user.UserDepartmentId;
+import com.campusya.dto.board.PostListResponseDto;
+import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
-import com.campusya.repository.character.CharacterImageRepository; // 👈 import 추가
-import com.campusya.repository.character.CharacterRepository; // 👈 import 추가
+import com.campusya.repository.board.comment.CommentRepository;
+import com.campusya.repository.board.post.PostRepository;
+import com.campusya.repository.character.CharacterImageRepository;
+import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.school.DepartmentRepository;
 import com.campusya.repository.user.UserDepartmentRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.UserService;
 import com.campusya.util.RedisUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.repository.board.comment.CommentLikeRepository;
+import com.campusya.repository.board.post.PostLikeRepository;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -33,9 +43,20 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final UserDepartmentRepository userDepartmentRepository;
-    private final CharacterRepository characterRepository; // 👈 필드 추가
-    private final CharacterImageRepository characterImageRepository; // 👈 필드 추가
+    private final CharacterRepository characterRepository;
+    private final CharacterImageRepository characterImageRepository;
     private final RedisUtil redisUtil;
+    private final PostRepository postRepository;
+    private final CommentRepository commentRepository;
+    private final PostLikeRepository postLikeRepository;
+    private final CommentLikeRepository commentLikeRepository;
+
+    // 👇 [추가] getCurrentUser 헬퍼 메소드 (AiServiceImpl에서 가져옴)
+    private User getCurrentUser() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+    }
 
     @Override
     public UserResponseDto getMyInfo() {
@@ -115,5 +136,47 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
         user.withdraw();
         redisUtil.deleteData("RT_" + email);
+    }
+
+    // 👇 [수정] 내가 쓴 글 조회 로직 구현
+    @Override
+    public Page<PostListResponseDto> getMyPosts(Pageable pageable) {
+        User user = getCurrentUser(); // 현재 사용자 조회
+        
+        return postRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable)
+                .map(PostListResponseDto::from); // DTO로 변환
+    }
+
+    // 👇 [수정] 내가 쓴 댓글 조회 로직 구현
+    @Override
+    public Page<CommentResponseDto> getMyComments(Pageable pageable) {
+        User user = getCurrentUser(); // 현재 사용자 조회
+
+        return commentRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable)
+                .map(CommentResponseDto::from); // DTO로 변환 (새로 추가한 from 메소드 사용)
+    }
+
+    // 👇 [수정] 내가 좋아요 한 글 조회 로직 구현
+    @Override
+    public Page<PostListResponseDto> getMyLikedPosts(Pageable pageable) {
+        User user = getCurrentUser(); // 현재 사용자 조회
+        
+        // 1. PostLike 목록을 페이지네이션하여 조회
+        Page<PostLike> likedPostsPage = postLikeRepository.findLikedPostsByUser(user, pageable);
+        
+        // 2. PostLike 목록에서 Post를 꺼내어 DTO로 변환
+        return likedPostsPage.map(postLike -> PostListResponseDto.from(postLike.getPost()));
+    }
+
+    // 👇 [수정] 내가 좋아요 한 댓글 조회 로직 구현
+    @Override
+    public Page<CommentResponseDto> getMyLikedComments(Pageable pageable) {
+        User user = getCurrentUser(); // 현재 사용자 조회
+
+        // 1. CommentLike 목록을 페이지네이션하여 조회
+        Page<CommentLike> likedCommentsPage = commentLikeRepository.findLikedCommentsByUser(user, pageable);
+        
+        // 2. CommentLike 목록에서 Comment를 꺼내어 DTO로 변환
+        return likedCommentsPage.map(commentLike -> CommentResponseDto.from(commentLike.getComment()));
     }
 }
