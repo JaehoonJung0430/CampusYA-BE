@@ -17,6 +17,10 @@ public record CommentResponseDto(
         Long postId,
         @Schema(description = "댓글이 달린 원본 게시글의 제목")
         String postTitle,
+        @Schema(description = "원본 게시판 ID")
+        Long boardId,
+        @Schema(description = "원본 게시판 이름", example = "자유게시판")
+        String boardName,
         @Schema(description = "댓글 내용")
         String content,
         @Schema(description = "작성자 닉네임")
@@ -41,6 +45,8 @@ public record CommentResponseDto(
                     .commentId(comment.getId())
                     .postId(comment.getPost().getId())
                     .postTitle("원본 게시글")
+                    .boardId(comment.getPost().getBoard().getId())
+                    .boardName(comment.getPost().getBoard().getName())
                     .content("삭제되거나 숨김 처리된 댓글입니다.")
                     .authorNickname("알 수 없음")
                     .authorProfileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
@@ -64,6 +70,8 @@ public record CommentResponseDto(
                 .commentId(comment.getId())
                 .postId(comment.getPost().getId())
                 .postTitle(comment.getPost().getTitle())
+                .boardId(comment.getPost().getBoard().getId())
+                .boardName(comment.getPost().getBoard().getName())
                 .content(comment.getContent())
                 .authorNickname(nickname)
                 .authorProfileImageUrl(profileImageUrl)
