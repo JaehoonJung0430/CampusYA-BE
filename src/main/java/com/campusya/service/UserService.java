@@ -15,4 +15,8 @@ public interface UserService {
     Page<PostListResponseDto> getMyPosts(Pageable pageable);
 
     Page<CommentResponseDto> getMyComments(Pageable pageable);
+
+    Page<PostListResponseDto> getMyLikedPosts(Pageable pageable);
+
+    Page<CommentResponseDto> getMyLikedComments(Pageable pageable);
 }

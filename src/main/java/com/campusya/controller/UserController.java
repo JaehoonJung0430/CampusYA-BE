@@ -21,7 +21,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import io.swagger.v3.oas.annotations.Parameter;
 
-@Tag(name = "User", description = "내 정보 (마이페이지) 관련 API")
+@Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/users")
@@ -87,6 +87,26 @@ public class UserController {
     @GetMapping("/me/comments")
     public ResponseEntity<Page<CommentResponseDto>> getMyComments(@ParameterObject Pageable pageable) {
         Page<CommentResponseDto> comments = userService.getMyComments(pageable);
+        return ResponseEntity.ok(comments);
+    }
+
+    @Operation(summary = "내가 좋아요 한 게시글 목록", description = "현재 로그인한 사용자가 '좋아요'를 누른 게시글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
+    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+    @GetMapping("/me/liked-posts")
+    public ResponseEntity<Page<PostListResponseDto>> getMyLikedPosts(@ParameterObject Pageable pageable) {
+        Page<PostListResponseDto> posts = userService.getMyLikedPosts(pageable);
+        return ResponseEntity.ok(posts);
+    }
+
+    @Operation(summary = "내가 좋아요 한 댓글 목록", description = "현재 로그인한 사용자가 '좋아요'를 누른 댓글 목록을 최신순으로 페이지네이션하여 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
+    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+    @GetMapping("/me/liked-comments")
+    public ResponseEntity<Page<CommentResponseDto>> getMyLikedComments(@ParameterObject Pageable pageable) {
+        Page<CommentResponseDto> comments = userService.getMyLikedComments(pageable);
         return ResponseEntity.ok(comments);
     }
 }
