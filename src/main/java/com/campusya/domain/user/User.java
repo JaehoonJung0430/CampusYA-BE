@@ -129,4 +129,8 @@ public class User extends BaseEntity {
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
     }
+
+    public void updateProfileImage(String profileImageUrl) {
+        this.profileImageUrl = profileImageUrl;
+    }
 }
