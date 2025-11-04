@@ -7,6 +7,10 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import java.time.LocalDateTime;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
  * 학교 공지사항을 나타내는 엔티티입니다.
@@ -15,6 +19,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@EntityListeners(AuditingEntityListener.class)
 public class Notice extends BaseEntity {
 
     @Id
@@ -29,17 +34,24 @@ public class Notice extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
-    private String content;
+    @Column(nullable = false, length = 1000) // 👈 [수정] @Lob -> @Column(length = 1000)
+    private String summary; // 👈 [수정] content -> summary
 
-    @Column(nullable = false)
-    private String originalUrl;
+    @Column(nullable = false, unique = true)
+    private String originalUrl; // 👈 이 필드는 이미 있습니다. (아주 잘 설계해두셨습니다!)
+
+    @CreatedDate
+    @Column(updatable = false)
+    private LocalDateTime createdAt; // 👈 [게시일] 필드
+
+    @LastModifiedDate
+    private LocalDateTime updatedAt;
 
     @Builder
-    public Notice(Campus campus, String title, String content, String originalUrl) {
+    public Notice(Campus campus, String title, String summary, String originalUrl) { // 👈 [수정]
         this.campus = campus;
         this.title = title;
-        this.content = content;
+        this.summary = summary; // 👈 [수정]
         this.originalUrl = originalUrl;
     }
 }
