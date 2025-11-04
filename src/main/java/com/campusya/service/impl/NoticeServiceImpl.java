@@ -2,7 +2,6 @@ package com.campusya.service.impl;
 
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.user.User;
-import com.campusya.dto.notice.NoticeDetailResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
@@ -48,12 +47,5 @@ public class NoticeServiceImpl implements NoticeService {
         }
 
         return notices.map(NoticeListResponseDto::from);
-    }
-
-    @Override
-    public NoticeDetailResponseDto getNoticeDetail(Long noticeId) {
-        Notice notice = noticeRepository.findById(noticeId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
-        return NoticeDetailResponseDto.from(notice);
     }
 }
