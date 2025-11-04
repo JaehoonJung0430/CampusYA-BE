@@ -22,6 +22,11 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.Parameter;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
+import java.util.List;
 
 @Tag(name = "Post", description = "게시글(커뮤니티) API")
 @RestController
@@ -60,16 +65,22 @@ public class PostController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "게시글 작성", description = "특정 게시판(boardId)에 새 게시글을 작성합니다.")
+    @Operation(summary = "게시글 작성 (이미지 포함)",
+               description = "특정 게시판(boardId)에 새 게시글(텍스트 DTO)과 이미지(파일)를 함께 업로드합니다. (form-data key: 'dto', 'images')")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "게시글 작성 성공. 생성된 postId 반환"),
-            @ApiResponse(responseCode = "400", description = "게시판 정보를 찾을 수 없는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+            @ApiResponse(responseCode = "400", description = "DTO 유효성 검사 실패 또는 게시판 정보 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "415", description = "Content-Type이 'multipart/form-data'가 아닌 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
-    @PostMapping("/boards/{boardId}/posts")
+    @PostMapping(value = "/boards/{boardId}/posts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<PostCreateResponseDto> createPost(
             @PathVariable Long boardId,
-            @RequestBody @Validated PostCreateRequestDto dto) {
-        PostCreateResponseDto response = postService.createPost(boardId, dto);
+            
+            @RequestPart("dto") @Validated PostCreateRequestDto dto,
+            
+            @RequestPart(value = "images", required = false) List<MultipartFile> images
+    ) throws IOException {
+        PostCreateResponseDto response = postService.createPost(boardId, dto, images);
         return ResponseEntity.ok(response);
     }
 

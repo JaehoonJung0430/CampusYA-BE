@@ -8,12 +8,15 @@ import com.campusya.dto.post.PostDetailResponseDto;
 import com.campusya.dto.post.PostUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
+import java.util.List;
 
 public interface PostService {
     Page<PostListResponseDto> getPostsByBoard(Long boardId, String query, Pageable pageable);
     PostDetailResponseDto getPostDetail(Long postId);
 
-    PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto);
+    PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto, List<MultipartFile> images) throws IOException;
 
     void updatePost(Long postId, PostUpdateRequestDto dto);
 

@@ -11,6 +11,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -100,6 +101,19 @@ public class GlobalExceptionHandler {
                 .message("AI 요청 처리 중 오류가 발생했습니다: " + e.getMessage())
                 .build();
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * 415 Unsupported Media Type: 잘못된 Content-Type
+     * (예: multipart/form-data가 필요한 API에 application/json을 보낸 경우)
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponseDto> handleHttpMediaTypeNotSupportedException(HttpMediaTypeNotSupportedException e) {
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("INVALID_MEDIA_TYPE")
+                .message("지원하지 않는 Content-Type 입니다. (Expected: " + e.getSupportedMediaTypes() + ")")
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.UNSUPPORTED_MEDIA_TYPE); // 415
     }
 
     /**
