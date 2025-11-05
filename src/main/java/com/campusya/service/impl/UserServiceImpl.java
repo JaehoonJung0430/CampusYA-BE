@@ -14,6 +14,7 @@ import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.character.CharacterImageRepository;
@@ -35,6 +36,7 @@ import com.campusya.service.S3UploadService;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.Objects;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -55,6 +57,7 @@ public class UserServiceImpl implements UserService {
     private final PostLikeRepository postLikeRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final S3UploadService s3UploadService;
+    private final PasswordEncoder passwordEncoder;
 
     // 👇 [추가] getCurrentUser 헬퍼 메소드 (AiServiceImpl에서 가져옴)
     private User getCurrentUser() {
@@ -205,5 +208,21 @@ public class UserServiceImpl implements UserService {
         if (oldImageUrl != null && !oldImageUrl.equals(User.DEFAULT_PROFILE_IMAGE_URL)) {
             s3UploadService.deleteFile(oldImageUrl);
         }
+    }
+
+    @Transactional
+    @Override
+    public void updatePassword(PasswordUpdateRequestDto dto) {
+        // 1. 현재 사용자 조회
+        User user = getCurrentUser();
+
+        // 2. 현재 비밀번호가 일치하는지 확인
+        if (!passwordEncoder.matches(dto.currentPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("현재 비밀번호가 일치하지 않습니다.");
+        }
+
+        // 3. 새 비밀번호를 암호화하여 저장
+        // (DTO의 @Pattern 유효성 검사는 Controller 단계에서 이미 완료됨)
+        user.updatePassword(passwordEncoder.encode(dto.newPassword()));
     }
 }

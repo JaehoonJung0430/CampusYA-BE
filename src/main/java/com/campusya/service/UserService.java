@@ -4,6 +4,7 @@ import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.dto.user.PasswordUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -23,4 +24,6 @@ public interface UserService {
     Page<CommentResponseDto> getMyLikedComments(Pageable pageable);
 
     void updateProfileImage(MultipartFile imageFile) throws IOException;
+
+    void updatePassword(PasswordUpdateRequestDto dto);
 }

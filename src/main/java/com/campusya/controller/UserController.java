@@ -5,6 +5,7 @@ import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -146,6 +147,17 @@ public class UserController {
             @RequestParam("image") MultipartFile imageFile
     ) throws IOException {
         userService.updateProfileImage(imageFile);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "비밀번호 변경", description = "현재 비밀번호를 확인한 후, 새 비밀번호로 변경합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "비밀번호 변경 성공"),
+            @ApiResponse(responseCode = "400", description = "현재 비밀번호가 일치하지 않거나, 새 비밀번호가 유효성 검사에 실패한 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PatchMapping("/me/password")
+    public ResponseEntity<Void> updatePassword(@RequestBody @Validated PasswordUpdateRequestDto dto) {
+        userService.updatePassword(dto);
         return ResponseEntity.ok().build();
     }
 }
