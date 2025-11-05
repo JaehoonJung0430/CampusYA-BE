@@ -48,6 +48,9 @@ dependencies {
     runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.11.5")
 
 	implementation("com.google.genai:google-genai:1.23.0")
+
+	implementation(platform("software.amazon.awssdk:bom:2.20.47"))
+    implementation("software.amazon.awssdk:s3")
 }
 
 tasks.withType<Test> {

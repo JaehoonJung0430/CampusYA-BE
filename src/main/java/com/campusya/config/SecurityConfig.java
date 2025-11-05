@@ -67,7 +67,15 @@ public class SecurityConfig {
                                 "/schools/**",
                                 "/auth/**" // 👈 /auth/login, /auth/register 등을 모두 포함
                         ).permitAll()
-                        // 4. 그 외 모든 경로는 인증이 필요합니다.
+                        .requestMatchers(
+                                "/users/**",
+                                "/ai/**",
+                                "/home/**",
+                                "/reports/**",
+                                "/posts/**",
+                                "/boards/**",
+                                "/comments/**"
+                        ).authenticated()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

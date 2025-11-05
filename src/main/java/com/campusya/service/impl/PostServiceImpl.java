@@ -3,6 +3,7 @@ package com.campusya.service.impl;
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.comment.Comment;
 import com.campusya.domain.board.post.Post;
+import com.campusya.domain.board.post.PostImage;
 import com.campusya.domain.user.User;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
@@ -15,6 +16,7 @@ import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.PostService;
+import com.campusya.service.S3UploadService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,11 +24,14 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +42,7 @@ public class PostServiceImpl implements PostService {
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
     private final BoardRepository boardRepository;
+    private final S3UploadService s3UploadService;
 
     private static final int HOT_POST_LIKE_THRESHOLD = 10;
 
@@ -73,13 +79,14 @@ public class PostServiceImpl implements PostService {
 
     @Transactional
     @Override
-    public PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto) {
+    public PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto, List<MultipartFile> images) throws IOException {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
         Board board = boardRepository.findById(boardId)
                 .orElseThrow(() -> new IllegalArgumentException("게시판 정보를 찾을 수 없습니다."));
 
+        // 1. 텍스트 정보로 Post 엔티티 생성
         Post newPost = Post.builder()
                 .title(dto.title())
                 .content(dto.content())
@@ -88,6 +95,27 @@ public class PostServiceImpl implements PostService {
                 .board(board)
                 .build();
 
+        // 2. [추가] 이미지 파일 업로드 및 PostImage 생성 (S3 연동)
+        if (images != null && !images.isEmpty()) {
+            AtomicInteger imageOrder = new AtomicInteger(0); // 이미지 순서를 위한 AtomicInteger
+            
+            for (MultipartFile file : images) {
+                if (!file.isEmpty()) {
+                    String imageUrl = s3UploadService.uploadFile(file, "post");
+                    
+                    PostImage postImage = PostImage.builder()
+                            .post(newPost)
+                            .imageUrl(imageUrl)
+                            .imageOrder(imageOrder.getAndIncrement()) // 0, 1, 2... 순서 저장
+                            .build();
+                    
+                    // Post의 images 리스트에 PostImage를 추가 (JPA CascadeType.ALL로 자동 저장됨)
+                    newPost.getImages().add(postImage);
+                }
+            }
+        }
+
+        // 3. Post 엔티티를 저장 (이때 PostImage도 함께 저장됨)
         Post savedPost = postRepository.save(newPost);
 
         return PostCreateResponseDto.builder()

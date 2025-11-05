@@ -10,6 +10,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import com.campusya.dto.post.PostUpdateRequestDto;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 게시글 정보를 나타내는 엔티티입니다.
  */
@@ -30,6 +33,9 @@ public class Post extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
+
+    @OneToMany(mappedBy = "post", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<PostImage> images = new ArrayList<>();
 
     @Column(nullable = false)
     private String title;
@@ -99,5 +105,9 @@ public class Post extends BaseEntity {
         if (this.reportCount >= reportThreshold) { // 👈 임계값 체크
             this.isHidden = true; // 👈 숨김 처리
         }
+    }
+
+    public void addImage(PostImage image) {
+        this.images.add(image);
     }
 }

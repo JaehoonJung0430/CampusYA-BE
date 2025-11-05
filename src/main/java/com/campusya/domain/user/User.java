@@ -26,7 +26,7 @@ import java.util.List;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends BaseEntity {
 
-    public static final String DEFAULT_PROFILE_IMAGE_URL = "https://example.com/default_profile.png";
+    public static final String DEFAULT_PROFILE_IMAGE_URL = "https://campusya-storage.s3.ap-northeast-2.amazonaws.com/profile/default_profile.png";
     private static final int DEFAULT_DAILY_TOKEN_LIMIT = 50000;
 
     @Id
@@ -128,5 +128,9 @@ public class User extends BaseEntity {
         this.enrollmentStatus = dto.enrollmentStatus();
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
+    }
+
+    public void updateProfileImage(String profileImageUrl) {
+        this.profileImageUrl = profileImageUrl;
     }
 }

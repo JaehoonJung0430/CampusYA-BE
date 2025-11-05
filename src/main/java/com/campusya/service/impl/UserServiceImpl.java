@@ -31,6 +31,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.campusya.repository.board.comment.CommentLikeRepository;
 import com.campusya.repository.board.post.PostLikeRepository;
+import com.campusya.service.S3UploadService;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
+import java.util.Objects;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -50,6 +54,7 @@ public class UserServiceImpl implements UserService {
     private final CommentRepository commentRepository;
     private final PostLikeRepository postLikeRepository;
     private final CommentLikeRepository commentLikeRepository;
+    private final S3UploadService s3UploadService;
 
     // 👇 [추가] getCurrentUser 헬퍼 메소드 (AiServiceImpl에서 가져옴)
     private User getCurrentUser() {
@@ -178,5 +183,27 @@ public class UserServiceImpl implements UserService {
         
         // 2. CommentLike 목록에서 Comment를 꺼내어 DTO로 변환
         return likedCommentsPage.map(commentLike -> CommentResponseDto.from(commentLike.getComment()));
+    }
+
+    @Transactional
+    @Override
+    public void updateProfileImage(MultipartFile imageFile) throws IOException {
+        if (imageFile == null || imageFile.isEmpty()) {
+            throw new IllegalArgumentException("이미지 파일이 비어있습니다.");
+        }
+
+        User user = getCurrentUser();
+        String oldImageUrl = user.getProfileImageUrl(); // 👈 1. 기존 이미지 URL 백업
+
+        // 2. 새 이미지 S3에 업로드
+        String newImageUrl = s3UploadService.uploadFile(imageFile, "profile");
+
+        // 3. DB에 새 이미지 URL 반영
+        user.updateProfileImage(newImageUrl);
+        
+        // 4. 기존 이미지가 기본 이미지가 아닐 경우에만 S3에서 삭제
+        if (oldImageUrl != null && !oldImageUrl.equals(User.DEFAULT_PROFILE_IMAGE_URL)) {
+            s3UploadService.deleteFile(oldImageUrl);
+        }
     }
 }
