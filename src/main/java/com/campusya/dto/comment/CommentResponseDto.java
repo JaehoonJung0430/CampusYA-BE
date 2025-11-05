@@ -8,6 +8,7 @@ import lombok.Builder;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Builder
 public record CommentResponseDto(
@@ -39,7 +40,7 @@ public record CommentResponseDto(
         LocalDateTime createdAt
 ) {
     // 1. [기존] 대댓글 계층 구조용 'from' 메소드 (수정 불필요)
-    public static CommentResponseDto from(Comment comment, List<CommentResponseDto> children) {
+    public static CommentResponseDto from(Comment comment, List<CommentResponseDto> children, Long postAuthorId, Map<Long, Integer> anonymousUserMap) {
         if (comment.getIsDeleted() || comment.getIsHidden()) {
             return CommentResponseDto.builder()
                     .commentId(comment.getId())
@@ -59,13 +60,27 @@ public record CommentResponseDto(
         String nickname;
         String profileImageUrl;
         if (comment.getIsAnonymous()) {
-            nickname = "익명";
+            if (comment.getUser().getId().equals(postAuthorId)) {
+                // 1. 게시글 작성자인 경우
+                nickname = "익명 (작성자)";
+            } else {
+                // 2. 방명록(맵)에서 익명 번호 조회
+                Integer number = anonymousUserMap.get(comment.getUser().getId());
+                if (number != null) {
+                    nickname = "익명 " + number;
+                } else {
+                    // 3. [방어 코드] 맵에 없는 경우 (기존 익명 댓글)
+                    nickname = "익명"; 
+                }
+            }
             profileImageUrl = User.DEFAULT_PROFILE_IMAGE_URL;
         } else {
+            // 실명 댓글
             User author = comment.getUser();
             nickname = author.getNickname();
             profileImageUrl = author.getProfileImageUrl();
         }
+
         return CommentResponseDto.builder()
                 .commentId(comment.getId())
                 .postId(comment.getPost().getId())
@@ -73,20 +88,29 @@ public record CommentResponseDto(
                 .boardId(comment.getPost().getBoard().getId())
                 .boardName(comment.getPost().getBoard().getName())
                 .content(comment.getContent())
-                .authorNickname(nickname)
+                .authorNickname(nickname) // 👈 [수정] 최종 닉네임 적용
                 .authorProfileImageUrl(profileImageUrl)
                 .likeCount(comment.getLikeCount())
                 .isAnonymous(comment.getIsAnonymous())
                 .isEdited(comment.getIsEdited())
-                .children(children) // 👈 계층 구조 (대댓글)
+                .children(children)
                 .createdAt(comment.getCreatedAt())
                 .build();
     }
 
     // 2. [수정] 평평한 리스트용 'from' 메소드 (getMyComments 등에서 사용)
     public static CommentResponseDto from(Comment comment) {
-        // 👇 children에 빈 리스트(new ArrayList<>())를 전달하여,
-        //    '삭제/숨김' 처리 로직은 재사용하고 대댓글은 항상 비도록 합니다.
-        return from(comment, new ArrayList<>());
+        // 이 메소드는 '내가 쓴 댓글' 목록에서만 사용됩니다.
+        // '내가 쓴 댓글' 목록에서는 익명 번호 구분이 중요하지 않으므로,
+        // (혹은 작성자 본인이므로) '익명'으로만 표시해도 무방합니다.
+        
+        // 만약 '내가 쓴 댓글'에서도 '익명 (작성자)' / '익명 1' 구분이 필요하다면,
+        // UserService -> getMyComments에서도 맵을 생성해서 이 DTO로 넘겨줘야 합니다.
+        // (MVP에서는 이 정도면 충분해 보입니다.)
+        if (comment.getIsAnonymous()) {
+            return from(comment, new ArrayList<>(), -1L, Map.of()); // -1L (작성자 아님), 빈 맵
+        } else {
+            return from(comment, new ArrayList<>(), comment.getUser().getId(), Map.of());
+        }
     }
 }
