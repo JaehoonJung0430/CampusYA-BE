@@ -1,27 +1,49 @@
 package com.campusya.dto.post;
 
 import com.campusya.domain.board.post.Post;
+import com.campusya.domain.board.post.PostImage;
+import com.campusya.domain.user.User;
 import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.domain.enums.AccountStatus;
 import com.campusya.domain.user.User; 
 import lombok.Builder;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Builder
 public record PostDetailResponseDto(
+        @Schema(description = "게시글 고유 ID")
         Long postId,
+        @Schema(description = "게시글 제목")
         String title,
+        @Schema(description = "게시글 전체 내용")
         String content,
+        @Schema(description = "작성자 닉네임")
         String authorNickname,
+        @Schema(description = "작성자 프로필 이미지 URL")
         String authorProfileImageUrl,
+        @Schema(description = "좋아요 수")
         int likeCount,
+        @Schema(description = "총 댓글 수")
         int commentCount,
+        @Schema(description = "익명 여부")
         boolean isAnonymous,
+        @Schema(description = "수정 여부")
         boolean isEdited,
+
+        @Schema(description = "게시글에 첨부된 이미지 URL 목록") // 👈 [추가]
+        List<String> imageUrls, 
+
+        @Schema(description = "댓글 목록 (계층 구조)")
         List<CommentResponseDto> comments,
+        
+        @Schema(description = "생성 일시")
         LocalDateTime createdAt,
+        @Schema(description = "최종 수정 일시")
         LocalDateTime updatedAt
 ) {
     public static PostDetailResponseDto from(Post post, List<CommentResponseDto> comments) {
@@ -40,6 +62,11 @@ public record PostDetailResponseDto(
             profileImageUrl = author.getProfileImageUrl();
         }
 
+        List<String> imageUrls = post.getImages().stream()
+                .sorted(Comparator.comparing(PostImage::getImageOrder)) // 이미지 순서대로 정렬
+                .map(PostImage::getImageUrl)
+                .collect(Collectors.toList());
+
         return PostDetailResponseDto.builder()
                 .postId(post.getId())
                 .title(post.getTitle())
@@ -50,6 +77,7 @@ public record PostDetailResponseDto(
                 .commentCount(post.getCommentCount())
                 .isAnonymous(post.getIsAnonymous())
                 .isEdited(post.getIsEdited())
+                .imageUrls(imageUrls)
                 .comments(comments)
                 .createdAt(post.getCreatedAt())
                 .updatedAt(post.getUpdatedAt())
