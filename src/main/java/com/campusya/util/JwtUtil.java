@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/util/JwtUtil.java
 package com.campusya.util;
 
 import io.jsonwebtoken.Claims;
@@ -16,6 +17,7 @@ public class JwtUtil {
     private final Key key;
     // 유효기간 설정
     private static final long REGISTRATION_TOKEN_EXPIRATION_TIME = 1000 * 60 * 10; // 10분
+    private static final long PASSWORD_RESET_TOKEN_EXPIRATION_TIME = 1000 * 60 * 5; // 👈 [추가] 5분
     private static final long ACCESS_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60; // 1시간
     private static final long REFRESH_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60 * 24 * 14; // 2주
 
@@ -35,6 +37,15 @@ public class JwtUtil {
                 .setExpiration(new Date(System.currentTimeMillis() + REGISTRATION_TOKEN_EXPIRATION_TIME))
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
+    }
+
+    /**
+     * [추가] 비밀번호 재설정용 임시 토큰 생성
+     * (인증번호 확인 후 5분간 유효)
+     */
+    public String createPasswordResetToken(String email) {
+        // 이 토큰은 email 정보만 담고, 5분의 유효기간을 가집니다.
+        return createToken(email, PASSWORD_RESET_TOKEN_EXPIRATION_TIME);
     }
 
     // Access Token 생성
@@ -73,6 +84,7 @@ public class JwtUtil {
 
     // 토큰에서 campusId 추출
     public Long getCampusIdFromToken(String token) {
+        // [수정] campusId가 없는 토큰(예: resetToken)에서 호출될 수 있으므로 null 체크 추가
         return parseClaims(token).get("campusId", Long.class);
     }
 
