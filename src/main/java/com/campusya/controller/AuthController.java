@@ -55,7 +55,9 @@ public class AuthController {
     })
     @PostMapping("/register/profile")
     public ResponseEntity<ProfileSetupResponseDto> setupProfile(
-            @RequestHeader("Authorization") String token,
+            @RequestHeader("Authorization")
+            @Parameter(hidden = true) // 👈 [추가]
+            String token,
             @RequestBody @Validated ProfileSetupRequestDto dto) {
         
         ProfileSetupResponseDto response = authService.setupProfile(token, dto);
@@ -69,7 +71,9 @@ public class AuthController {
     })
     @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
-            @RequestHeader("Authorization") String token,
+            @RequestHeader("Authorization")
+            @Parameter(hidden = true) // 👈 [추가]
+            String token,
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
         AuthResponseDto response = authService.completeRegistration(token, dto);
