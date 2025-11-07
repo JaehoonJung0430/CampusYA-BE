@@ -5,6 +5,7 @@ import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.auth.*;
 import com.campusya.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter; // 👈 [중요] import 확인
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,7 +15,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
-import io.swagger.v3.oas.annotations.Parameter;
 
 @Tag(name = "Auth", description = "회원가입, 로그인, 인증 등 계정 관리 API")
 @RestController
@@ -56,7 +56,7 @@ public class AuthController {
     @PostMapping("/register/profile")
     public ResponseEntity<ProfileSetupResponseDto> setupProfile(
             @RequestHeader("Authorization")
-            @Parameter(hidden = true) // 👈 [추가]
+            @Parameter(hidden = true) // 👈 [수정]
             String token,
             @RequestBody @Validated ProfileSetupRequestDto dto) {
         
@@ -72,7 +72,7 @@ public class AuthController {
     @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
             @RequestHeader("Authorization")
-            @Parameter(hidden = true) // 👈 [추가]
+            @Parameter(hidden = true) // 👈 [수정]
             String token,
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
@@ -148,9 +148,8 @@ public class AuthController {
     @PostMapping("/password/reset")
     public ResponseEntity<Void> resetPassword(
             @RequestHeader("Authorization")
-            @Parameter(hidden = true) // 👈 [추가] "Swagger UI에서 이 파라미터 입력칸을 숨겨주세요" 라는 의미
+            @Parameter(hidden = true) // 👈 (여기도 적용된 상태 유지)
             String bearerToken,
-            
             @RequestBody @Validated PasswordResetRequestDto dto) {
         
         authService.resetPassword(bearerToken, dto);

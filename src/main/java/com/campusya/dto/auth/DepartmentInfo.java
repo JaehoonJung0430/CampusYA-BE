@@ -7,7 +7,7 @@ import lombok.Builder;
 
 @Builder
 public record DepartmentInfo(
-        @Schema(description = "학과 고유 ID", example = "101")
+        @Schema(description = "학과 고유 ID", example = "1")
         @NotNull
         Long departmentId,
 
