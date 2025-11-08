@@ -61,7 +61,7 @@ public class AuthServiceImpl implements AuthService {
     
     @Override
     public void sendVerificationEmail(EmailSendRequestDto dto) {
-        // 👈 [수정] 이메일을 소문자로 즉시 변환
+        // 1. 이메일 파싱 및 소문자 변환
         String email = dto.email().toLowerCase();
         Long campusId = dto.campusId();
 
@@ -69,25 +69,45 @@ public class AuthServiceImpl implements AuthService {
         if (parts.length != 2) {
             throw new IllegalArgumentException("유효하지 않은 이메일 형식입니다.");
         }
-        String domain = parts[1];
+        String localPart = parts[0]; // "c311158"
+        String domain = parts[1];    // "g.hongik.ac.kr"
 
+        // 2. 이메일 도메인 유효성 검사
         if (!schoolEmailDomainRepository.existsByCampusIdAndDomain(campusId, domain)) {
             throw new IllegalArgumentException("선택한 캠퍼스에서 사용할 수 없는 이메일 도메인입니다.");
         }
 
-        // (이제 'email' 변수는 항상 소문자)
+        // 3. [기존] '전체 이메일' 중복 검사
         Optional<User> userOpt = userRepository.findByEmail(email);
-
         if (userOpt.isPresent() && userOpt.get().getAccountStatus() != AccountStatus.WITHDRAWN) {
             throw new IllegalArgumentException("이미 가입되었거나 사용 중인 이메일입니다.");
         }
 
+        // 4. [신규] '학교' 내 '이메일 아이디(@ 앞부분)' 중복 검사
+        Campus currentCampus = campusRepository.findById(campusId)
+                .orElseThrow(() -> new IllegalArgumentException("캠퍼스 정보를 찾을 수 없습니다. ID: " + campusId));
+        Long schoolId = currentCampus.getSchool().getId();
+        
+        String emailPrefix = localPart + "@";
+        
+        boolean isIdTakenByOther = userRepository.existsBySchoolIdAndEmailPrefixExcludingEmail(
+                schoolId, 
+                emailPrefix + "%",
+                email
+        );
+        
+        if (isIdTakenByOther) {
+            throw new IllegalArgumentException("이미 해당 학교에 동일한 이메일 아이디가 존재합니다.");
+        }
+
+        // 5. [기존] 모든 중복 검사 통과
         String authCode = createAuthCode();
-        String redisValue = authCode + ":" + campusId; 
+        String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + email, redisValue, DEFAULT_CODE_EXPIRATION_MIN);
 
         SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(email); // 소문자 이메일로 발송 (실제 수신은 문제 없음)
+        message.setTo(email);
+        // [수정] L(email);  <-- 이 라인이 삭제되었습니다.
         message.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
         message.setText("인증번호: " + authCode);
         mailSender.send(message);
