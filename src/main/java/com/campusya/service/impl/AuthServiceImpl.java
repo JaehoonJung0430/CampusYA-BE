@@ -1,7 +1,6 @@
 // src/main/java/com/campusya/service/impl/AuthServiceImpl.java
 package com.campusya.service.impl;
 
-// 👈 [수정] 필요한 DTO들을 모두 임포트합니다.
 import com.campusya.dto.auth.*;
 import com.campusya.repository.school.SchoolEmailDomainRepository;
 import com.campusya.repository.user.UserRepository;
@@ -32,9 +31,12 @@ import com.campusya.repository.user.UserDepartmentRepository;
 import com.campusya.domain.school.Department;
 import com.campusya.repository.school.CampusRepository;
 import com.campusya.domain.enums.AccountStatus;
+import com.campusya.domain.enums.EnrollmentStatus;
+import com.campusya.domain.enums.UserType;
 import java.util.Optional;
 import com.campusya.domain.school.Campus;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -205,17 +207,18 @@ public class AuthServiceImpl implements AuthService {
     @Transactional 
     @Override
     public AuthResponseDto completeRegistration(String bearerToken, AdditionalInfoRequestDto dto) {
+        // --- 1. 토큰 검증 및 정보 추출 (동일) ---
         String token = jwtUtil.resolveToken(bearerToken);
         if (token == null || !jwtUtil.validateToken(token)) {
             throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
         }
-        // (JWT에서 추출한 이메일은 verifyEmail에서 이미 소문자로 생성됨)
         String email = jwtUtil.getEmailFromToken(token);
         Long campusId = jwtUtil.getCampusIdFromToken(token);
         if (campusId == null) {
             throw new IllegalArgumentException("유효하지 않은 회원가입 토큰입니다.");
         }
 
+        // --- 2. 임시 프로필 정보 조회 (동일) ---
         String profileData = redisUtil.getData(REG_PROFILE_PREFIX + email);
         if (profileData == null) {
             throw new IllegalArgumentException("프로필 정보가 만료되었거나 유효하지 않습니다. 프로필 설정부터 다시 진행해주세요.");
@@ -224,38 +227,53 @@ public class AuthServiceImpl implements AuthService {
         String nickname = parts[0];
         String encodedPassword = parts[1];
 
+        // --- 3. [신규] 조건부 유효성 검사 ---
+        // (DTO에서 @NotNull을 제거했으므로, 서비스에서 직접 검사)
+        validateAdditionalInfo(dto);
+
+        // --- 4. 사용자 생성 또는 '부활' 처리 ---
         Optional<User> existingUserOpt = userRepository.findByEmail(email);
         boolean isReactivated;
         User savedUser;
+        
+        // [신규] userType에 따라 저장할 값을 null로 정제
+        Integer entranceYear = (dto.userType() == UserType.UNDERGRAD || dto.userType() == UserType.GRAD) ? dto.entranceYear() : null;
+        EnrollmentStatus status = (dto.userType() == UserType.UNDERGRAD || dto.userType() == UserType.GRAD) ? dto.enrollmentStatus() : null;
+        Integer grade = (status == EnrollmentStatus.ENROLLED || status == EnrollmentStatus.LEAVE_OF_ABSENCE || status == EnrollmentStatus.MILITARY_LEAVE) ? dto.grade() : null;
 
         if (existingUserOpt.isPresent()) {
+            // [부활 로직]
             User userToRevive = existingUserOpt.get();
             if (userToRevive.getAccountStatus() != AccountStatus.WITHDRAWN) {
                 throw new IllegalArgumentException("이미 가입된 활성 계정입니다.");
             }
-            userToRevive.reRegister(nickname, encodedPassword, dto);
+            // [수정] reRegister에도 정제된 값(null 포함)을 전달하도록 수정 필요
+            // (지금은 reRegister 메서드가 AdditionalInfoRequestDto를 통째로 받으므로, 해당 메서드 내부에서 정제 로직이 필요함.
+            //  우선은 기존 로직을 따르되, User.reRegister도 수정하는 것을 권장합니다.)
+            userToRevive.reRegister(nickname, encodedPassword, dto); // 👈 reRegister 내부 로직 수정 권장
             savedUser = userToRevive; 
             isReactivated = true;
-
         } else {
+            // [신규 가입 로직]
             Campus campus = campusRepository.findById(campusId)
                     .orElseThrow(() -> new IllegalArgumentException("캠퍼스 정보를 찾을 수 없습니다."));
 
             User newUser = User.builder()
-                    .email(email) // 👈 [핵심] DB에 소문자 이메일 저장
+                    .email(email) 
                     .nickname(nickname)
                     .password(encodedPassword)
                     .campus(campus)
                     .profileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
                     .userType(dto.userType())
-                    .entranceYear(dto.entranceYear())
-                    .grade(dto.grade())
-                    .enrollmentStatus(dto.enrollmentStatus())
+                    .entranceYear(entranceYear) // 👈 [수정] 정제된 값(null 가능)
+                    .grade(grade) // 👈 [수정] 정제된 값(null 가능)
+                    .enrollmentStatus(status) // 👈 [수정] 정제된 값(null 가능)
                     .build();
             savedUser = userRepository.save(newUser);
             isReactivated = false;
         }
 
+        // --- 5. 학과 정보 처리 (동일) ---
         userDepartmentRepository.deleteAllByUser(savedUser);
         
         dto.departments().forEach(deptInfo -> {
@@ -270,9 +288,9 @@ public class AuthServiceImpl implements AuthService {
             userDepartmentRepository.save(userDepartment);
         });
 
+        // --- 6. 임시 데이터 삭제 및 토큰 발급 (동일) ---
         redisUtil.deleteData(REG_PROFILE_PREFIX + email);
 
-        // (이메일이 소문자이므로, 생성되는 토큰도 소문자 이메일을 subject로 가짐)
         String accessToken = jwtUtil.createAccessToken(email);
         String refreshToken = jwtUtil.createRefreshToken(email);
 
@@ -283,6 +301,44 @@ public class AuthServiceImpl implements AuthService {
                 .refreshToken(refreshToken)
                 .isReactivated(isReactivated)
                 .build();
+    }
+
+    /**
+     * [신규] 회원가입 3단계 DTO 조건부 유효성 검사 헬퍼 메서드
+     */
+    private void validateAdditionalInfo(AdditionalInfoRequestDto dto) {
+        UserType userType = dto.userType();
+
+        if (userType == UserType.UNDERGRAD || userType == UserType.GRAD) {
+            // [규칙 2] 학생/대학원생은 입학년도, 재학상태 필수
+            if (Objects.isNull(dto.entranceYear())) {
+                throw new IllegalArgumentException("입학년도는 필수입니다.");
+            }
+            if (Objects.isNull(dto.enrollmentStatus())) {
+                throw new IllegalArgumentException("재학 상태는 필수입니다.");
+            }
+
+            EnrollmentStatus status = dto.enrollmentStatus();
+            if (status == EnrollmentStatus.ENROLLED || 
+                status == EnrollmentStatus.LEAVE_OF_ABSENCE || 
+                status == EnrollmentStatus.MILITARY_LEAVE) 
+            {
+                // [규칙 2-b] 재학/휴학/군휴학은 학년 필수
+                if (Objects.isNull(dto.grade())) {
+                    throw new IllegalArgumentException("학년은 필수입니다.");
+                }
+            } else if (status == EnrollmentStatus.GRADUATED || status == EnrollmentStatus.DROPPED_OUT) {
+                // [규칙 2-a] 졸업/자퇴는 학년 불필요 (null이어야 함)
+                if (Objects.nonNull(dto.grade())) {
+                    throw new IllegalArgumentException("졸업 또는 자퇴 상태는 학년을 입력할 수 없습니다.");
+                }
+            }
+        } else if (userType == UserType.PROFESSOR || userType == UserType.STAFF || userType == UserType.ETC) {
+            // [규칙 1] 교수/교직원/기타는 학적 정보 불필요 (null이어야 함)
+            if (Objects.nonNull(dto.entranceYear()) || Objects.nonNull(dto.grade()) || Objects.nonNull(dto.enrollmentStatus())) {
+                throw new IllegalArgumentException("교수, 교직원 또는 기타 유형은 학적 정보를 입력할 수 없습니다.");
+            }
+        }
     }
 
     @Override

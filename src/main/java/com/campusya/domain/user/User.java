@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/domain/user/User.java
 package com.campusya.domain.user;
 
 import com.campusya.domain.common.BaseEntity;
@@ -13,8 +14,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import com.campusya.dto.user.UserUpdateRequestDto;
-import com.campusya.domain.enums.AccountStatus;
-import com.campusya.dto.auth.AdditionalInfoRequestDto;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -52,18 +51,24 @@ public class User extends BaseEntity {
     
     private String profileImageUrl;
 
-    @Column(nullable = false)
+    // 
+    // 👈 [수정] (nullable = false) 제거 (DB와 일치)
+    @Column 
     private Integer entranceYear;
 
-    @Column(nullable = false)
+    // 
+    // 👈 [수정] (nullable = false) 제거 (DB와 일치)
+    @Column 
     private Integer grade;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private UserType userType;
 
+    // 
+    // 👈 [수정] (nullable = false) 제거 (DB와 일치)
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column 
     private EnrollmentStatus enrollmentStatus;
 
     @Enumerated(EnumType.STRING)
@@ -97,7 +102,7 @@ public class User extends BaseEntity {
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
     }
 
-    public void update(com.campusya.dto.user.UserUpdateRequestDto dto) {
+    public void update(UserUpdateRequestDto dto) {
         if (dto.nickname() != null) {
             this.nickname = dto.nickname();
         }
