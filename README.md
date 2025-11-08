@@ -76,9 +76,9 @@ GEMINI_API_KEY=[Your-Google-Gemini-API-Key-Here]
 🏃‍♂️ 4. 서버 실행
 환경 변수 설정이 완료된 후, 터미널에서 다음 명령어를 실행합니다.
 
-Bash
-
+'''Bash
 ./gradlew bootrun
+'''
 참고: application.yml의 ddl-auto가 validate로 설정되어 있습니다.
 
 이는 실행 시 데이터베이스 스키마가 Entity 코드와 일치해야 함을 의미합니다.
