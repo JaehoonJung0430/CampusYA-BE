@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/dto/user/UserUpdateRequestDto.java
 package com.campusya.dto.user;
 
 import com.campusya.domain.enums.EnrollmentStatus;
@@ -6,7 +7,6 @@ import com.campusya.dto.auth.DepartmentInfo;
 import lombok.Builder;
 
 import java.util.List;
-import com.campusya.dto.auth.DepartmentInfo;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Builder
@@ -16,6 +16,9 @@ public record UserUpdateRequestDto(
 
         @Schema(description = "변경할 사용자 구분 (변경 안 할 시 null)", example = "GRAD")
         UserType userType,
+
+        @Schema(description = "변경할 입학년도 (변경 안 할 시 null)", example = "2024") // 👈 [추가]
+        Integer entranceYear, 
 
         @Schema(description = "변경할 학년 (변경 안 할 시 null)", example = "3")
         Integer grade,

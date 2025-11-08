@@ -1,25 +1,29 @@
 package com.campusya.controller;
 
 import com.campusya.dto.ErrorResponseDto;
+import com.campusya.dto.board.PostListResponseDto;
+import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
-import com.campusya.dto.board.PostListResponseDto;
-import com.campusya.dto.comment.CommentResponseDto;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import io.swagger.v3.oas.annotations.Parameter;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -124,5 +128,36 @@ public class UserController {
     public ResponseEntity<Page<CommentResponseDto>> getMyLikedComments(@ParameterObject Pageable pageable) {
         Page<CommentResponseDto> comments = userService.getMyLikedComments(pageable);
         return ResponseEntity.ok(comments);
+    }
+
+    @Operation(
+            summary = "프로필 이미지 업로드/변경",
+            description = "새로운 프로필 이미지를 업로드(multipart/form-data)합니다. 기존 이미지는 삭제됩니다.",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE)
+            )
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "프로필 이미지 변경 성공"),
+            @ApiResponse(responseCode = "400", description = "이미지 파일이 비어있는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PatchMapping(value = "/me/profile-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> updateProfileImage(
+            @Schema(description = "업로드할 이미지 파일 (form-data key: 'image')")
+            @RequestParam("image") MultipartFile imageFile
+    ) throws IOException {
+        userService.updateProfileImage(imageFile);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "비밀번호 변경", description = "현재 비밀번호를 확인한 후, 새 비밀번호로 변경합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "비밀번호 변경 성공"),
+            @ApiResponse(responseCode = "400", description = "현재 비밀번호가 일치하지 않거나, 새 비밀번호가 유효성 검사에 실패한 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PatchMapping("/me/password")
+    public ResponseEntity<Void> updatePassword(@RequestBody @Validated PasswordUpdateRequestDto dto) {
+        userService.updatePassword(dto);
+        return ResponseEntity.ok().build();
     }
 }
