@@ -81,7 +81,7 @@ CLOUD_AWS_CREDENTIALS_SECRET-KEY=[your-aws-secret-key]
 
 # 6. AI (Google Gemini)
 GEMINI_API_KEY=[Your-Google-Gemini-API-Key-Here]
-'''
+```
 
 🏃‍♂️ 4. 서버 실행
 환경 변수 설정이 완료된 후, 터미널에서 다음 명령어를 실행합니다.
