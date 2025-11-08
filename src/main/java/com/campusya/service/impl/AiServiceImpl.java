@@ -31,6 +31,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.domain.enums.UserType;
+import com.campusya.domain.enums.EnrollmentStatus;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -212,37 +214,100 @@ public class AiServiceImpl implements AiService {
         return historyBuilder.toString();
     }
 
+    /**
+     * AI에게 전달할 최종 프롬프트를 구성합니다.
+     */
     private String buildFinalPrompt(User user, Character character, String recentHistory, String context, String question) {
+        
+        // 1. 사용자의 현재 상태를 동적으로 생성 (e.g., "3학년 재학 중이셔", "교수님이셔")
+        String userStatus = getUserStatusDescription(user); 
+
+        // 2. AI 페르소나, 사용자 정보, 임무를 명확히 분리
         String personalInfo = String.format(
-                "너의 이름은 '%s'이고, %s. 말투는 '%s'를 사용해야 해. " +
-                "너는 지금 '%s'님과 대화하고 있어. '%s'님은 %s %s %d학년 학생이야. " +
-                "항상 '%s'님을 존중하며 대학교 동기처럼 친절하게 답변해줘.",
-                character.getName(), character.getPersonality(), character.getTone(),
+                "[AI 페르소나]\n" +
+                "너의 이름은 '%s'이고, '%s' 말투를 사용하는 %s. " +
+                "항상 대학교 동기처럼 친절하고 명확하게 답변해줘.\n\n" +
+                "[사용자 정보]\n" +
+                "너는 지금 '%s'님과 대화하고 있어. " +
+                "'%s'님은 %s %s 소속이고, %s.",
+                character.getName(), character.getTone(), character.getPersonality(),
                 user.getNickname(),
                 user.getNickname(),
-                user.getCampus().getSchool().getName(), 
+                user.getCampus().getSchool().getName(),
                 user.getCampus().getName(),
-                user.getGrade(), 
-                user.getNickname()
+                userStatus // 👈 "3학년 재학 중이셔" 등이 여기에 적용됨
         );
 
         String historyContext = "";
-        if (!recentHistory.isEmpty()) {
-            historyContext = "[이전 대화 기록]\n" + recentHistory + "\n\n";
+        if (recentHistory != null && !recentHistory.isEmpty()) {
+            historyContext = "\n\n[이전 대화 기록]\n" + recentHistory;
         }
 
-        String ragContext = "";
-        if (!context.isEmpty()) {
-            ragContext = "반드시 아래 [참고 자료]에 있는 내용만을 바탕으로, 자료에 근거하여 답변해야 해. " +
-                         "자료에 없는 내용은 모른다고 솔직하게 말해줘. 필요한 자료가 있으면 직접 요청해줘.\n\n" +
-                         "[참고 자료]\n" + context + "\n\n";
+        String ragContext;
+        if (context != null && !context.isEmpty()) {
+            // [수정] 1. RAG (searchInternalData=true)
+            // 자료에 없어도 일반 지식으로 답변하도록 규칙 변경
+            ragContext = "\n\n[참고 자료 및 규칙]\n" +
+                         "**최대한 아래 [참고 자료]를 바탕으로** 답변해줘. " +
+                         "만약 자료에 내용이 없다면, 너의 일반 지식을 사용해서 답변해도 좋아.\n" +
+                         "자료를 참고해서 답변한 경우에는, 답변 마지막에 **반드시 [출처] 태그를 사용**해서 참고한 자료의 제목을 명시해줘.\n\n" +
+                         "[참고 자료]\n" + context;
+        } else {
+            // [수정] 2. 일반 대화 (searchInternalData=false)
+            // 참고 자료가 없을 때 (일반 대화 시)의 규칙
+            ragContext = "\n\n[규칙]\n" +
+                         "너의 일반 지식을 바탕으로 자유롭게 답변해줘.";
         }
 
-        return personalInfo + "\n\n" +
+        return personalInfo +
                historyContext +
                ragContext +
-               "---\n\n" +
+               "\n\n---\n\n" +
                "[질문]\n" + question;
+    }
+
+    /**
+     * [신규] 사용자의 타입과 학적 상태에 따라 AI에게 전달할 '상태 설명'을 동적으로 생성합니다.
+     * (e.g., "3학년 재학 중이셔", "졸업생이셔", "교수님이셔")
+     */
+    private String getUserStatusDescription(User user) {
+        UserType type = user.getUserType();
+        EnrollmentStatus status = user.getEnrollmentStatus(); // Null 가능
+        Integer grade = user.getGrade(); // Null 가능
+
+        switch (type) {
+            case PROFESSOR:
+                return "교수님이셔.";
+            case STAFF:
+                return "교직원이셔.";
+            case ETC:
+                return "관계자분이셔.";
+
+            case UNDERGRAD:
+            case GRAD:
+                // 학생 또는 대학원생
+                if (status == null) {
+                    return "학생이셔."; // (데이터 규칙상 이 경우는 없어야 하지만, 방어 코드)
+                }
+                
+                switch (status) {
+                    case GRADUATED:
+                        return "졸업생이셔."; // (grade는 null)
+                    case DROPPED_OUT:
+                        return "자퇴생이셔."; // (grade는 null)
+                    case ENROLLED:
+                        return String.format("%d학년 재학 중이셔.", grade); 
+                    case LEAVE_OF_ABSENCE:
+                        return String.format("%d학년 휴학 중이셔.", grade);
+                    case MILITARY_LEAVE:
+                        return String.format("%d학년 군휴학 중이셔.", grade);
+                    default:
+                        return "학생이셔.";
+                }
+
+            default:
+                return "사용자셔.";
+        }
     }
     
     private AiHistory saveAiHistory(User user, String question, String answer) {

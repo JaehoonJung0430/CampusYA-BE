@@ -1,9 +1,11 @@
+// src/main/java/com/campusya/controller/AuthController.java
 package com.campusya.controller;
 
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.auth.*;
 import com.campusya.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter; // 👈 [중요] import 확인
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -22,7 +24,9 @@ public class AuthController {
 
     private final AuthService authService;
 
-    @Operation(summary = "학교 이메일 인증번호 발송", description = "회원가입 1단계: 학교 이메일로 6자리 인증번호를 발송합니다. (유효시간 3분)")
+    // --- [1] 회원가입 --- //
+
+    @Operation(summary = "회원가입 1단계: 학교 이메일 인증번호 발송", description = "학교 이메일로 6자리 인증번호를 발송합니다. (유효시간 3분)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "인증번호 발송 성공"),
             @ApiResponse(responseCode = "400", description = "이미 가입된 활성 계정이거나, 사용할 수 없는 이메일 도메인인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
@@ -33,9 +37,9 @@ public class AuthController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "이메일 인증번호 확인", description = "회원가입 2단계: 사용자가 입력한 인증번호가 유효한지 확인합니다.")
+    @Operation(summary = "회원가입 2단계: 이메일 인증번호 확인", description = "사용자가 입력한 인증번호가 유효한지 확인합니다.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "인증 성공. 응답 body에 다음 단계를 위한 'registrationToken'이 포함됩니다."),
+            @ApiResponse(responseCode = "200", description = "인증 성공. 응답 body에 다음 단계를 위한 10분 유효한 'registrationToken'이 포함됩니다."),
             @ApiResponse(responseCode = "400", description = "인증번호가 만료되었거나 일치하지 않는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @PostMapping("/email/verify")
@@ -51,7 +55,9 @@ public class AuthController {
     })
     @PostMapping("/register/profile")
     public ResponseEntity<ProfileSetupResponseDto> setupProfile(
-            @RequestHeader("Authorization") String token,
+            @RequestHeader("Authorization")
+            @Parameter(hidden = true) // 👈 [수정]
+            String token,
             @RequestBody @Validated ProfileSetupRequestDto dto) {
         
         ProfileSetupResponseDto response = authService.setupProfile(token, dto);
@@ -65,12 +71,16 @@ public class AuthController {
     })
     @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
-            @RequestHeader("Authorization") String token,
+            @RequestHeader("Authorization")
+            @Parameter(hidden = true) // 👈 [수정]
+            String token,
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
         AuthResponseDto response = authService.completeRegistration(token, dto);
         return ResponseEntity.ok(response);
     }
+
+    // --- [2] 로그인 / 로그아웃 / 토큰 재발급 --- //
 
     @Operation(summary = "로그인", description = "이메일과 비밀번호로 로그인하여 토큰을 발급받습니다.")
     @ApiResponses(value = {
@@ -101,4 +111,49 @@ public class AuthController {
         AuthResponseDto response = authService.refreshAccessToken(dto);
         return ResponseEntity.ok(response);
     }
+
+
+    // --- [3] (신규) 비밀번호 찾기 --- //
+
+    @Operation(summary = "비밀번호 찾기 1단계: 인증번호 발송", description = "가입된 이메일로 6자리 인증번호를 발송합니다. (유효시간 3분)")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "인증번호 발송 성공"),
+            @ApiResponse(responseCode = "400", description = "가입되지 않은 이메일이거나, 탈퇴한 계정인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PostMapping("/password/send-code")
+    public ResponseEntity<Void> sendPasswordResetCode(@RequestBody @Validated PasswordResetCodeSendRequestDto dto) {
+        authService.sendPasswordResetCode(dto);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "비밀번호 찾기 2단계: 인증번호 확인", description = "이메일과 인증번호를 확인하여, 3단계를 위한 '비밀번호 재설정 토큰(resetToken)'을 발급합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "인증 성공. 응답 body에 5분 유효한 'resetToken'이 포함됩니다."),
+            @ApiResponse(responseCode = "400", description = "인증번호가 만료되었거나 일치하지 않는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PostMapping("/password/verify-code")
+    public ResponseEntity<PasswordResetTokenResponseDto> verifyPasswordResetCode(@RequestBody @Validated PasswordResetCodeVerifyRequestDto dto) {
+        PasswordResetTokenResponseDto response = authService.verifyPasswordResetCode(dto);
+        return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "비밀번호 찾기 3단계: 새 비밀번호 재설정", 
+            description = "Authorization 헤더에 2단계에서 받은 'resetToken'을 Bearer 토큰으로 포함하여, 새 비밀번호를 설정합니다."
+                        + "\n\n**[중요]** 성공(200 OK) 시, 보안을 위해 해당 계정은 모든 기기에서 자동 로그아웃 처리됩니다."
+                        + "\n\n**[Front-End]** 이 API가 성공하면, 사용자를 '로그인 페이지'로 반드시 리다이렉트시켜야 합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "비밀번호 재설정 성공. (모든 기기에서 로그아웃 처리됨)"),
+            @ApiResponse(responseCode = "400", description = "토큰이 만료/무효화되었거나, 새 비밀번호가 유효성 검사에 실패한 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PostMapping("/password/reset")
+    public ResponseEntity<Void> resetPassword(
+            @RequestHeader("Authorization")
+            @Parameter(hidden = true) // 👈 (여기도 적용된 상태 유지)
+            String bearerToken,
+            @RequestBody @Validated PasswordResetRequestDto dto) {
+        
+        authService.resetPassword(bearerToken, dto);
+        return ResponseEntity.ok().build();
+    }
+
 }

@@ -1,14 +1,7 @@
+// src/main/java/com/campusya/service/AuthService.java
 package com.campusya.service;
 
-import com.campusya.dto.auth.EmailSendRequestDto;
-import com.campusya.dto.auth.EmailVerifyRequestDto;
-import com.campusya.dto.auth.EmailVerifyResponseDto;
-import com.campusya.dto.auth.AdditionalInfoRequestDto;
-import com.campusya.dto.auth.AuthResponseDto;
-import com.campusya.dto.auth.ProfileSetupRequestDto;
-import com.campusya.dto.auth.ProfileSetupResponseDto;
-import com.campusya.dto.auth.LoginRequestDto;
-import com.campusya.dto.auth.TokenRefreshRequestDto;
+import com.campusya.dto.auth.*; // 👈 [수정] 신규 DTO 임포트
 
 public interface AuthService {
     void sendVerificationEmail(EmailSendRequestDto dto);
@@ -18,4 +11,26 @@ public interface AuthService {
     AuthResponseDto login(LoginRequestDto dto);
     void logout();
     AuthResponseDto refreshAccessToken(TokenRefreshRequestDto dto);
+
+    // -- [추가] 비밀번호 찾기 기능 -- //
+
+    /**
+     * 비밀번호 찾기 1단계: 인증번호 발송
+     * @param dto (email)
+     */
+    void sendPasswordResetCode(PasswordResetCodeSendRequestDto dto);
+
+    /**
+     * 비밀번호 찾기 2단계: 인증번호 확인
+     * @param dto (email, code)
+     * @return 5분 유효한 비밀번호 재설정용 임시 토큰 (resetToken)
+     */
+    PasswordResetTokenResponseDto verifyPasswordResetCode(PasswordResetCodeVerifyRequestDto dto);
+
+    /**
+     * 비밀번호 찾기 3단계: 새 비밀번호로 재설정
+     * @param bearerToken "Bearer {resetToken}"
+     * @param dto (newPassword)
+     */
+    void resetPassword(String bearerToken, PasswordResetRequestDto dto);
 }

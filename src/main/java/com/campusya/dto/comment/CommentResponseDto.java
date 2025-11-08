@@ -98,19 +98,70 @@ public record CommentResponseDto(
                 .build();
     }
 
-    // 2. [수정] 평평한 리스트용 'from' 메소드 (getMyComments 등에서 사용)
+    // 2. [수정] 평평한 리스트용 'from' 메소드 (getMyComments 등 '내 활동' 페이지용)
     public static CommentResponseDto from(Comment comment) {
-        // 이 메소드는 '내가 쓴 댓글' 목록에서만 사용됩니다.
-        // '내가 쓴 댓글' 목록에서는 익명 번호 구분이 중요하지 않으므로,
-        // (혹은 작성자 본인이므로) '익명'으로만 표시해도 무방합니다.
         
-        // 만약 '내가 쓴 댓글'에서도 '익명 (작성자)' / '익명 1' 구분이 필요하다면,
-        // UserService -> getMyComments에서도 맵을 생성해서 이 DTO로 넘겨줘야 합니다.
-        // (MVP에서는 이 정도면 충분해 보입니다.)
-        if (comment.getIsAnonymous()) {
-            return from(comment, new ArrayList<>(), -1L, Map.of()); // -1L (작성자 아님), 빈 맵
-        } else {
-            return from(comment, new ArrayList<>(), comment.getUser().getId(), Map.of());
+        if (comment.getIsDeleted() || comment.getIsHidden()) {
+            // 1. 삭제된 댓글
+            return CommentResponseDto.builder()
+                    .commentId(comment.getId())
+                    .postId(comment.getPost().getId())
+                    .postTitle(comment.getPost().getTitle()) 
+                    .boardId(comment.getPost().getBoard().getId())
+                    .boardName(comment.getPost().getBoard().getName())
+                    .content("삭제되거나 숨김 처리된 댓글입니다.")
+                    .authorNickname("알 수 없음")
+                    .authorProfileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
+                    .isAnonymous(true)
+                    .isEdited(false)
+                    .children(new ArrayList<>())
+                    .createdAt(comment.getCreatedAt())
+                    .build();
         }
+
+        // 2. '내 활동' 페이지이므로, '나'는 항상 작성자(author)입니다.
+        User author = comment.getUser();
+        String nickname;
+        String profileImageUrl;
+
+        if (comment.getIsAnonymous()) {
+            // 3. 내가 '익명'으로 쓴 댓글
+            
+            // [JPA N+1 주의] 
+            // UserService의 getMyComments에서 Comment 조회 시 'fetch join p.post.author'가 필요할 수 있습니다.
+            
+            // 
+            // 👈 [수정] .getAuthor() -> .getUser()
+            boolean isPostAuthor = comment.getUser().getId().equals(comment.getPost().getUser().getId()); 
+            //
+            
+            if (isPostAuthor) {
+                nickname = "익명 (작성자)";
+            } else {
+                nickname = "익명"; 
+            }
+            profileImageUrl = User.DEFAULT_PROFILE_IMAGE_URL;
+
+        } else {
+            // 4. 내가 '실명'으로 쓴 댓글
+            nickname = author.getNickname();
+            profileImageUrl = author.getProfileImageUrl();
+        }
+
+        return CommentResponseDto.builder()
+                .commentId(comment.getId())
+                .postId(comment.getPost().getId())
+                .postTitle(comment.getPost().getTitle())
+                .boardId(comment.getPost().getBoard().getId())
+                .boardName(comment.getPost().getBoard().getName())
+                .content(comment.getContent())
+                .authorNickname(nickname) 
+                .authorProfileImageUrl(profileImageUrl) 
+                .likeCount(comment.getLikeCount())
+                .isAnonymous(comment.getIsAnonymous()) 
+                .isEdited(comment.getIsEdited())
+                .children(new ArrayList<>())
+                .createdAt(comment.getCreatedAt())
+                .build();
     }
 }

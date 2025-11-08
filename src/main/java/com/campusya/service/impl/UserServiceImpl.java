@@ -6,6 +6,8 @@ import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.enums.CharacterImageType;
 import com.campusya.domain.school.Department;
+import com.campusya.domain.enums.EnrollmentStatus;
+import com.campusya.domain.enums.UserType;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
 import com.campusya.domain.user.UserDepartmentId;
@@ -27,6 +29,7 @@ import com.campusya.util.RedisUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,8 +72,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserResponseDto getMyInfo() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        User user = getCurrentUser();
 
         Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
                 .orElse(null);
@@ -100,6 +102,7 @@ public class UserServiceImpl implements UserService {
                 .aiCharacterName(characterName)
                 .userType(user.getUserType())
                 .entranceYear(user.getEntranceYear())
+                .grade(user.getGrade())
                 .enrollmentStatus(user.getEnrollmentStatus())
                 .departments(user.getDepartments().stream()
                         .map(UserDepartmentResponseDto::from)
@@ -110,17 +113,35 @@ public class UserServiceImpl implements UserService {
     @Transactional
     @Override
     public void updateMyInfo(UserUpdateRequestDto dto) {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        User user = getCurrentUser();
 
+        // 1. 닉네임 유일성 검사
         if (dto.nickname() != null && !user.getNickname().equals(dto.nickname())) {
             if (userRepository.existsByNickname(dto.nickname())) {
                 throw new IllegalArgumentException("이미 사용 중인 닉네임입니다.");
             }
         }
-        user.update(dto);
 
+        // 2. [신규] '최종 데이터' 상태 조합
+        // DTO에 값이 있으면 DTO 값(null 포함)을, 없으면 기존 DB 값(null 포함)을 사용
+        String nextNickname = (dto.nickname() != null) ? dto.nickname() : user.getNickname();
+        UserType nextUserType = (dto.userType() != null) ? dto.userType() : user.getUserType();
+        Integer nextEntranceYear = (dto.entranceYear() != null) ? dto.entranceYear() : user.getEntranceYear();
+        Integer nextGrade = (dto.grade() != null) ? dto.grade() : user.getGrade();
+        EnrollmentStatus nextStatus = (dto.enrollmentStatus() != null) ? dto.enrollmentStatus() : user.getEnrollmentStatus();
+
+        // 3. [신규] '최종 데이터' 유효성 검사
+        validateUpdateInfo(nextUserType, nextEntranceYear, nextGrade, nextStatus);
+
+        // 4. [신규] 학적 정보가 아닌 값들(e.g., 졸업생->재학생)을 정제
+        Integer finalEntranceYear = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD) ? nextEntranceYear : null;
+        EnrollmentStatus finalStatus = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD) ? nextStatus : null;
+        Integer finalGrade = (finalStatus == EnrollmentStatus.ENROLLED || finalStatus == EnrollmentStatus.LEAVE_OF_ABSENCE || finalStatus == EnrollmentStatus.MILITARY_LEAVE) ? nextGrade : null;
+
+        // 5. [수정] DB 업데이트 (검증되고 정제된 '최종' 값만 사용)
+        user.update(nextNickname, nextUserType, finalEntranceYear, finalGrade, finalStatus);
+
+        // 6. 학과 정보 업데이트 (이전과 동일)
         if (dto.departments() != null) {
             userDepartmentRepository.deleteAllByUser(user);
             dto.departments().forEach(deptInfo -> {
@@ -133,6 +154,42 @@ public class UserServiceImpl implements UserService {
                         .build();
                 userDepartmentRepository.save(userDepartment);
             });
+        }
+    }
+
+    /**
+     * [신규] 회원정보 수정 DTO 조건부 유효성 검사 헬퍼 메서드
+     * (AuthServiceImpl의 로직을 '수정' 로직에 맞게 적용)
+     */
+    private void validateUpdateInfo(UserType userType, Integer entranceYear, Integer grade, EnrollmentStatus status) {
+        if (userType == UserType.UNDERGRAD || userType == UserType.GRAD) {
+            // [규칙 2] 학생/대학원생은 입학년도, 재학상태 필수
+            if (Objects.isNull(entranceYear)) {
+                throw new IllegalArgumentException("입학년도는 필수입니다.");
+            }
+            if (Objects.isNull(status)) {
+                throw new IllegalArgumentException("재학 상태는 필수입니다.");
+            }
+            
+            if (status == EnrollmentStatus.ENROLLED || 
+                status == EnrollmentStatus.LEAVE_OF_ABSENCE || 
+                status == EnrollmentStatus.MILITARY_LEAVE) 
+            {
+                // [규칙 2-b] 재학/휴학/군휴학은 학년 필수
+                if (Objects.isNull(grade)) {
+                    throw new IllegalArgumentException("학년은 필수입니다.");
+                }
+            } else if (status == EnrollmentStatus.GRADUATED || status == EnrollmentStatus.DROPPED_OUT) {
+                // [규칙 2-a] 졸업/자퇴는 학년 불필요 (null이어야 함)
+                if (Objects.nonNull(grade)) {
+                    throw new IllegalArgumentException("졸업 또는 자퇴 상태는 학년을 입력할 수 없습니다.");
+                }
+            }
+        } else if (userType == UserType.PROFESSOR || userType == UserType.STAFF || userType == UserType.ETC) {
+            // [규칙 1] 교수/교직원/기타는 학적 정보 불필요 (null이어야 함)
+            if (Objects.nonNull(entranceYear) || Objects.nonNull(grade) || Objects.nonNull(status)) {
+                throw new IllegalArgumentException("교수, 교직원 또는 기타 유형은 학적 정보를 입력할 수 없습니다.");
+            }
         }
     }
 

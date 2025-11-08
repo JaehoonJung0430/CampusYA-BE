@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/dto/post/PostDetailResponseDto.java
 package com.campusya.dto.post;
 
 import com.campusya.domain.board.post.Post;
@@ -35,10 +36,10 @@ public record PostDetailResponseDto(
         @Schema(description = "수정 여부")
         boolean isEdited,
 
-        @Schema(description = "게시글에 첨부된 이미지 URL 목록") // 👈 [추가]
+        @Schema(description = "게시글에 첨부된 이미지 URL 목록")
         List<String> imageUrls, 
 
-        @Schema(description = "댓글 목록 (계층 구조)")
+        @Schema(description = "댓글 목록 (계층 구조). **항상 시간 오름차순(createdAt ASC)으로 정렬됩니다.**") // 👈 [수정]
         List<CommentResponseDto> comments,
         
         @Schema(description = "생성 일시")
