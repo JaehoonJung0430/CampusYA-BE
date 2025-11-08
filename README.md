@@ -1,10 +1,18 @@
-# CampusYa API Server (Backend)
+#  CampusYa API Server (Backend)
+
+[![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.java.net/)
+[![Spring](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?style=for-the-badge&logo=spring&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Gradle](https://img.shields.io/badge/Gradle-Kotlin_DSL-02303A?style=for-the-badge&logo=gradle&logoColor=white)](https://gradle.org)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)](https://redis.io)
+[![AWS S3](https://img.shields.io/badge/AWS_S3-569A31?style=for-the-badge&logo=amazon-s3&logoColor=white)](https://aws.amazon.com/s3/)
 
 CampusYa: 대학생을 위한 AI 기반 생활 도우미 & 커뮤니티 플랫폼의 REST API 서버입니다.
 
 ---
 
 ## 🖥️ 1. 개발 환경
+
 이 프로젝트는 **GitHub Codespaces**를 기본 개발 환경으로 사용하도록 설정되어 있습니다.
 * Codespace 환경에는 Java 21, Gradle, PostgreSQL, Redis 등 필요한 도구가 사전 설치되어 있습니다.
 * 로컬 환경에서 개발할 경우, **[2. 기술 스택]**에 명시된 버전과 동일한 환경을 직접 구성해야 합니다.
@@ -12,6 +20,7 @@ CampusYa: 대학생을 위한 AI 기반 생활 도우미 & 커뮤니티 플랫�
 ---
 
 ## 🛠️ 2. 기술 스택 (Tech Stack)
+
 * **Language:** Java 21
 * **Framework:** Spring Boot 3.5.6
 * **Build Tool:** Gradle (Kotlin DSL)
@@ -25,6 +34,7 @@ CampusYa: 대학생을 위한 AI 기반 생활 도우미 & 커뮤니티 플랫�
 ---
 
 ## 🔑 3. 환경 변수 설정 (필수)
+
 이 프로젝트는 실행 시 **`.env`** 파일 또는 **GitHub Codespaces Secrets**를 통해 민감한 키 값을 주입받습니다. `application.yml` 파일이 이 변수들을 `${...}` 구문을 통해 참조합니다.
 
 ### GitHub Codespaces (권장)
@@ -76,12 +86,12 @@ GEMINI_API_KEY=[Your-Google-Gemini-API-Key-Here]
 🏃‍♂️ 4. 서버 실행
 환경 변수 설정이 완료된 후, 터미널에서 다음 명령어를 실행합니다.
 
-'''Bash
-./gradlew bootrun
-'''
-참고: application.yml의 ddl-auto가 validate로 설정되어 있습니다.
+Bash
 
-이는 실행 시 데이터베이스 스키마가 Entity 코드와 일치해야 함을 의미합니다.
+./gradlew bootrun
+⚠️ DB 스키마 (ddl-auto) 참고
+
+application.yml의 ddl-auto가 validate로 설정되어 있습니다. 이는 실행 시 데이터베이스 스키마가 Entity 코드와 일치해야 함을 의미합니다.
 
 DB가 비어있다면, 최초 1회 ddl-auto: create로 변경하여 실행해 테이블을 생성한 뒤, 다시 validate로 원복하는 것을 권장합니다.
 
@@ -90,4 +100,9 @@ DB가 비어있다면, 최초 1회 ddl-auto: create로 변경하여 실행해 �
 
 Swagger UI: http://localhost:8080/swagger-ui/index.html
 
-(Codespace 환경에서는 포트 포워딩된 https://[Codespace-URL]-8080.app.github.dev/swagger-ui/index.html 주소로 자동 접속됩니다.)
+(Codespace): https://[Codespace-URL]-8080.app.github.dev/swagger-ui/index.html (포트 포워딩된 주소로 자동 접속)
+
+🌍 6. 관련 링크
+Frontend Repository: [CampusYA-FE 레포지토리 URL]
+
+Service Design Doc: [Notion 기획서 링크]
