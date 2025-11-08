@@ -34,6 +34,7 @@ import com.campusya.repository.school.CampusRepository;
 import com.campusya.domain.enums.AccountStatus;
 import java.util.Optional;
 import com.campusya.domain.school.Campus;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -77,37 +78,55 @@ public class AuthServiceImpl implements AuthService {
             throw new IllegalArgumentException("선택한 캠퍼스에서 사용할 수 없는 이메일 도메인입니다.");
         }
 
-        // 3. [기존] '전체 이메일' 중복 검사
-        Optional<User> userOpt = userRepository.findByEmail(email);
-        if (userOpt.isPresent() && userOpt.get().getAccountStatus() != AccountStatus.WITHDRAWN) {
-            throw new IllegalArgumentException("이미 가입되었거나 사용 중인 이메일입니다.");
-        }
-
-        // 4. [신규] '학교' 내 '이메일 아이디(@ 앞부분)' 중복 검사
+        // 3. [로직 교체] '학교' 내 '이메일 아이디(@ 앞부분)' 중복 및 부활 검사
         Campus currentCampus = campusRepository.findById(campusId)
                 .orElseThrow(() -> new IllegalArgumentException("캠퍼스 정보를 찾을 수 없습니다. ID: " + campusId));
         Long schoolId = currentCampus.getSchool().getId();
-        
-        String emailPrefix = localPart + "@";
-        
-        boolean isIdTakenByOther = userRepository.existsBySchoolIdAndEmailPrefixExcludingEmail(
-                schoolId, 
-                emailPrefix + "%",
-                email
-        );
-        
-        if (isIdTakenByOther) {
-            throw new IllegalArgumentException("이미 해당 학교에 동일한 이메일 아이디가 존재합니다.");
+        String emailPrefix = localPart + "@"; // "c311158@"
+
+        // 3a. 'c311158@'로 시작하는 모든 계정(활성, 탈퇴)을 조회
+        List<User> existingUsers = userRepository.findAllBySchoolIdAndEmailPrefix(schoolId, emailPrefix + "%");
+
+        if (!existingUsers.isEmpty()) {
+            // 3b. [활성 계정 검사]
+            // 조회된 계정 중 하나라도 '활성(WITHDRAWN이 아닌)' 상태인지 확인
+            Optional<User> activeUser = existingUsers.stream()
+                    .filter(u -> u.getAccountStatus() != AccountStatus.WITHDRAWN)
+                    .findFirst();
+
+            if (activeUser.isPresent()) {
+                // (e.g., 'c311158@g.hongik.ac.kr' (활성)이 있는데 'c311158@mail.hongik.ac.kr'로 가입 시도)
+                throw new IllegalArgumentException("이미 해당 학교에 동일한 이메일 아이디가 존재합니다.");
+            }
+
+            // 3c. [부활 계정 검사]
+            // (여기까지 왔다면, existingUsers에는 '탈퇴' 상태의 계정만 존재함)
+            
+            // 사용자가 요청한 이메일('email')이 탈퇴한 계정의 이메일과 일치하는지 확인
+            boolean canRevive = existingUsers.stream()
+                    .anyMatch(u -> u.getEmail().equals(email));
+
+            if (!canRevive) {
+                // (e.g., 'c311158@g.hongik.ac.kr' (탈퇴)가 있는데 'c311158@mail.hongik.ac.kr'로 가입 시도)
+                // -> 부활 유도 메시지 반환
+                String existingEmail = existingUsers.get(0).getEmail(); // 첫 번째 탈퇴 계정 이메일
+                throw new IllegalArgumentException(
+                        "이미 '" + existingEmail + "' 이메일로 가입된 (탈퇴한) 계정이 있습니다. 해당 이메일로 가입하여 계정을 다시 활성화해주세요."
+                );
+            }
+            // 'canRevive'가 true인 경우:
+            // (e.g., 'c311158@g.hongik.ac.kr' (탈퇴)가 있는데, 정확히 'c311158@g.hongik.ac.kr'로 가입 시도)
+            // -> 정상적인 '부활' 케이스이므로, 4번으로 넘어감
         }
 
-        // 5. [기존] 모든 중복 검사 통과
+        // 4. [기존] 모든 중복/부활 검사 통과 (신규 가입 또는 정상 부활)
+        // -> 인증 메일 발송
         String authCode = createAuthCode();
         String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + email, redisValue, DEFAULT_CODE_EXPIRATION_MIN);
 
         SimpleMailMessage message = new SimpleMailMessage();
         message.setTo(email);
-        // [수정] L(email);  <-- 이 라인이 삭제되었습니다.
         message.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
         message.setText("인증번호: " + authCode);
         mailSender.send(message);
@@ -269,22 +288,23 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(readOnly = true) 
     public AuthResponseDto login(LoginRequestDto dto) {
-        // 👈 [수정] 이메일을 소문자로 즉시 변환
         String email = dto.email().toLowerCase();
         
-        // (DB에는 이미 소문자 이메일만 저장되어 있으므로 조회가 잘 됨)
+        // "이메일 또는 비밀번호가 일치하지 않습니다." 라는 공통 메시지 사용
+        String errorMessage = "이메일 또는 비밀번호가 일치하지 않습니다.";
+
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("가입되지 않은 이메일입니다."));
+                .orElseThrow(() -> new IllegalArgumentException(errorMessage));
         
         if (user.getAccountStatus() == AccountStatus.WITHDRAWN) {
-             throw new IllegalArgumentException("탈퇴한 계정입니다.");
+             throw new IllegalArgumentException("탈퇴한 계정입니다."); // 탈퇴는 별도 안내
         }
 
         if (!passwordEncoder.matches(dto.password(), user.getPassword())) {
-            throw new IllegalArgumentException("비밀번호가 일치하지 않습니다.");
+            throw new IllegalArgumentException(errorMessage);
         }
 
-        // (user.getEmail()은 DB에서 온 소문자 이메일)
+        // (로그인 성공)
         String accessToken = jwtUtil.createAccessToken(user.getEmail());
         String refreshToken = jwtUtil.createRefreshToken(user.getEmail());
 

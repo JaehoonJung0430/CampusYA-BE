@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/repository/user/UserRepository.java
 package com.campusya.repository.user;
 
 import com.campusya.domain.enums.AccountStatus;
@@ -7,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List; // 👈 [추가]
 import java.util.Optional;
 
 @Repository
@@ -22,26 +24,23 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByNickname(String nickname);
 
     // 특정 이메일로 시작하고, 계정 상태가 '탈퇴'가 아닌 사용자가 있는지 확인
+    // (이 메서드는 현재 AuthServiceImpl에서 사용하지 않지만, 다른 곳에서 쓸 수 있으니 남겨둡니다.)
     boolean existsByEmailStartsWithAndAccountStatusIsNot(String prefix, AccountStatus accountStatus);
 
     /**
-     * [추가] 특정 학교(School) 내에서, 특정 이메일을 '제외'하고,
-     * 동일한 이메일 아이디(local-part)로 시작하는 '활성' 계정이 있는지 확인합니다.
+     * [수정] 특정 학교(School) 내에서, 동일한 이메일 아이디(local-part)로
+     * 시작하는 모든 계정(활성, 탈퇴 포함)을 조회합니다.
      *
      * @param schoolId : 확인할 학교의 ID
      * @param emailPrefix : 확인할 이메일 아이디 (예: "c311158@%")
-     * @param excludedEmail : 검사에서 제외할 특정 이메일 (예: "c311158@g.hongik.ac.kr")
-     * @return : 존재하면 true
+     * @return : User 리스트
      */
-    @Query("SELECT COUNT(u) > 0 FROM User u " +
+    @Query("SELECT u FROM User u " +
            "JOIN u.campus c " +
            "WHERE c.school.id = :schoolId " +
-           "AND u.email LIKE :emailPrefix " +
-           "AND u.email != :excludedEmail " +
-           "AND u.accountStatus != com.campusya.domain.enums.AccountStatus.WITHDRAWN")
-    boolean existsBySchoolIdAndEmailPrefixExcludingEmail(
+           "AND u.email LIKE :emailPrefix")
+    List<User> findAllBySchoolIdAndEmailPrefix(
             @Param("schoolId") Long schoolId,
-            @Param("emailPrefix") String emailPrefix,
-            @Param("excludedEmail") String excludedEmail
+            @Param("emailPrefix") String emailPrefix
     );
 }
