@@ -102,19 +102,17 @@ public class User extends BaseEntity {
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
     }
 
-    public void update(UserUpdateRequestDto dto) {
-        if (dto.nickname() != null) {
-            this.nickname = dto.nickname();
-        }
-        if (dto.userType() != null) {
-            this.userType = dto.userType();
-        }
-        if (dto.enrollmentStatus() != null) {
-            this.enrollmentStatus = dto.enrollmentStatus();
-        }
-        if (dto.grade() != null) {
-            this.grade = dto.grade();
-        }
+    /**
+     * [수정] 서비스 레이어에서 '최종' 검증된 값으로만 유저 정보를 업데이트합니다.
+     * 이 메서드는 더 이상 'if (dto.field() != null)' 체크를 하지 않습니다.
+     * 서비스 레이어에서 null로 검증했다면, null로 덮어씁니다.
+     */
+    public void update(String nickname, UserType userType, Integer entranceYear, Integer grade, EnrollmentStatus enrollmentStatus) {
+        this.nickname = nickname;
+        this.userType = userType;
+        this.entranceYear = entranceYear;
+        this.grade = grade;
+        this.enrollmentStatus = enrollmentStatus;
     }
 
     public void withdraw() {
@@ -124,13 +122,17 @@ public class User extends BaseEntity {
         this.deletedAt = LocalDateTime.now();
     }
 
-    public void reRegister(String nickname, String password, AdditionalInfoRequestDto dto) {
+    /**
+     * [수정] reRegister 메서드도 서비스 레이어에서 검증된 null 값을 받을 수 있도록 수정합니다.
+     * (AuthServiceImpl의 'completeRegistration'에서 이 로직을 사용)
+     */
+    public void reRegister(String nickname, String password, UserType userType, Integer entranceYear, Integer grade, EnrollmentStatus enrollmentStatus) {
         this.nickname = nickname;
         this.password = password;
-        this.userType = dto.userType();
-        this.entranceYear = dto.entranceYear();
-        this.grade = dto.grade();
-        this.enrollmentStatus = dto.enrollmentStatus();
+        this.userType = userType;
+        this.entranceYear = entranceYear;
+        this.grade = grade;
+        this.enrollmentStatus = enrollmentStatus;
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
     }

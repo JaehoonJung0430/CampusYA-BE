@@ -250,7 +250,7 @@ public class AuthServiceImpl implements AuthService {
             // [수정] reRegister에도 정제된 값(null 포함)을 전달하도록 수정 필요
             // (지금은 reRegister 메서드가 AdditionalInfoRequestDto를 통째로 받으므로, 해당 메서드 내부에서 정제 로직이 필요함.
             //  우선은 기존 로직을 따르되, User.reRegister도 수정하는 것을 권장합니다.)
-            userToRevive.reRegister(nickname, encodedPassword, dto); // 👈 reRegister 내부 로직 수정 권장
+            userToRevive.reRegister(nickname, encodedPassword, dto.userType(), entranceYear, grade, status);
             savedUser = userToRevive; 
             isReactivated = true;
         } else {
