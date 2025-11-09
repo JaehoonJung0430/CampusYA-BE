@@ -38,9 +38,12 @@ public class SecurityConfig {
         // [수정] 와일드카드(*)를 사용하여 Codespaces의 미리보기 URL을 허용합니다.
         // 나중에 실제 서비스 도메인(예: "https://campusya.com")을 추가해야 합니다.
         config.setAllowedOrigins(List.of(
-                "http://localhost:3000", 
+                "https://crispy-computing-machine-4xjvx7r7v6xcqrq6-39469.app.github.dev",
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:39469",
                 "http://localhost:5173",
-                "https://*.app.github.dev" // 👈 Codespaces 미리보기용
+                "https://*.app.github.dev"
         ));
         
         config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
