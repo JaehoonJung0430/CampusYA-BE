@@ -43,7 +43,7 @@ ai:
   google:
     api-key: ${GEMINI_API_KEY}
     chat:
-      model-name: gemini-2.5-flash
+      model-name: gemini-2.0-flash
 
 AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME}
 AWS_S3_REGION: ${AWS_S3_REGION}
