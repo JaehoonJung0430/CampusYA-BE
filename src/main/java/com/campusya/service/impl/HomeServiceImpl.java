@@ -1,6 +1,7 @@
+// src/main/java/com/campusya/service/impl/HomeServiceImpl.java
 package com.campusya.service.impl;
 
-import com.campusya.domain.character.AiGreeting; // 👈 이 줄로 변경
+import com.campusya.domain.character.AiGreeting; 
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.character.Character;
@@ -34,7 +35,6 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class HomeServiceImpl implements HomeService {
 
-    // 홈 화면을 구성하기 위해 필요한 모든 Repository를 주입받습니다.
     private final UserRepository userRepository;
     private final CharacterRepository characterRepository;
     private final CharacterImageRepository characterImageRepository;
@@ -45,32 +45,36 @@ public class HomeServiceImpl implements HomeService {
 
     @Override
     public HomeResponseDto getHomeInfo() {
-        // 1. 사용자 정보 및 캐릭터 정보 조회
+        // 1. 사용자 정보 조회
         User user = getCurrentUser();
-        UserResponseDto userInfo = buildUserResponseDto(user);
+        
+        // 👈 [수정] 캐릭터를 '먼저' 조회합니다 (유저의 캠퍼스 ID 기준)
+        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
+                .orElse(null);
 
-        // 2. AI 인사말 조회 (랜덤 1개)
-        String aiGreeting = getAiGreeting();
+        // 2. 캐릭터 정보를 바탕으로 UserResponseDto 생성
+        UserResponseDto userInfo = buildUserResponseDto(user, character);
 
-        // 3. 최신 공지사항 5개 조회 (사용자 캠퍼스 기준)
+        // 3. 👈 [수정] 캐릭터 정보를 바탕으로 AI 인사말 조회
+        String aiGreeting = getAiGreeting(character);
+
+        // 4. 최신 공지사항 5개 조회 (사용자 캠퍼스 기준)
         List<NoticeListResponseDto> recentNotices = noticeRepository.findTop5ByCampusIdOrderByCreatedAtDesc(user.getCampus().getId())
                 .stream()
                 .map(NoticeListResponseDto::from)
                 .collect(Collectors.toList());
 
-        // 4. 게시판 목록 + 각 게시판의 최신 글 1개 조회
-        // TODO: N+1 쿼리 문제입니다. MVP 이후 JPQL fetch join으로 최적화 필요.
+        // 5. 게시판 목록 + 각 게시판의 최신 글 1개 조회 (사용자 캠퍼스 기준)
         List<BoardHomeDto> boards = boardRepository.findAllByCampusIdOrderByIdAsc(user.getCampus().getId())
                 .stream()
                 .map(board -> {
-                    // 숨김/삭제되지 않은 최신 글을 조회하도록 
                     Post latestPost = postRepository.findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(board)
                             .orElse(null);
                     return BoardHomeDto.from(board, latestPost);
                 })
                 .collect(Collectors.toList());
 
-        // 5. 모든 정보를 조합하여 최종 응답 반환
+        // 6. 모든 정보를 조합하여 최종 응답 반환
         return HomeResponseDto.builder()
                 .userInfo(userInfo)
                 .aiGreeting(aiGreeting)
@@ -87,15 +91,14 @@ public class HomeServiceImpl implements HomeService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
 
-    private UserResponseDto buildUserResponseDto(User user) {
-        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
-                .orElse(null);
-
+    // 👈 [수정] Character를 파라미터로 받도록 변경
+    private UserResponseDto buildUserResponseDto(User user, Character character) {
+        
         String homeImageUrl = null;
         String aiImageUrl = null;
         String characterName = null;
 
-        if (character != null) {
+        if (character != null) { // 👈 [수정] 파라미터로 받은 character 사용
             characterName = character.getName();
             homeImageUrl = characterImageRepository.findFirstByCharacterAndTypeOrderByIdAsc(character, CharacterImageType.HOME)
                     .map(CharacterImage::getImageUrl)
@@ -124,12 +127,22 @@ public class HomeServiceImpl implements HomeService {
                 .build();
     }
 
-    private String getAiGreeting() {
-        List<AiGreeting> greetings = aiGreetingRepository.findAllByIsActiveTrue();
+    // 👈 [수정] Character를 파라미터로 받고, 로직 변경
+    private String getAiGreeting(Character character) {
+        // 1. 유저의 캠퍼스에 캐릭터가 배정되지 않은 경우
+        if (character == null) {
+            return "환영합니다!"; // 기본 인사말
+        }
+
+        // 2. 캐릭터에 속한 활성화된 인사말 조회
+        List<AiGreeting> greetings = aiGreetingRepository.findAllByCharacterAndIsActiveTrue(character);
+        
+        // 3. 캐릭터는 있으나, 인사말이 등록되지 않은 경우
         if (greetings.isEmpty()) {
             return "환영합니다!"; // 기본 인사말
         }
-        // 활성화된 인사말 중 하나를 랜덤으로 선택
+        
+        // 4. 활성화된 인사말 중 하나를 랜덤으로 선택
         return greetings.get(new Random().nextInt(greetings.size())).getMessage();
     }
 }
