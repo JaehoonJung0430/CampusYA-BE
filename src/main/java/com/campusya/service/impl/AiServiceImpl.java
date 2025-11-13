@@ -5,27 +5,36 @@ import com.campusya.domain.ai.AiHistory;
 import com.campusya.domain.ai.AiUsageLog;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.character.Character;
+import com.campusya.domain.character.AiGreeting; // 👈 [신규]
+import com.campusya.domain.character.CharacterImage; // 👈 [신규]
+import com.campusya.domain.enums.CharacterImageType; // 👈 [신규]
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.user.User;
 import com.campusya.dto.ai.AiAskRequestDto;
 import com.campusya.dto.ai.AiAskResponseDto;
 import com.campusya.dto.ai.AiHistoryResponseDto;
 import com.campusya.dto.ai.AiSourceDto;
+import com.campusya.dto.ai.RandomGreetingResponseDto; // 👈 [신규]
 import com.campusya.repository.ai.AiHistoryRepository;
 import com.campusya.repository.ai.AiUsageLogRepository;
 import com.campusya.repository.board.post.PostRepository;
+import com.campusya.repository.character.AiGreetingRepository; // 👈 [신규]
+import com.campusya.repository.character.CharacterImageRepository; // 👈 [신규]
 import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AiService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.GenerateContentResponseUsageMetadata;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessException; // 👈 [추가]
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -41,6 +50,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Random; // 👈 [신규]
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 // 👆 --- 모든 필수 import 구문 --- 👆
@@ -49,6 +59,10 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AiServiceImpl implements AiService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiServiceImpl.class);
+    private final ObjectMapper objectMapper;
+    private final Random random = new Random();
 
     private static final int POST_SCORE_THRESHOLD = 3;
     private static final int NOTICE_SCORE_THRESHOLD = 2;
@@ -69,6 +83,8 @@ public class AiServiceImpl implements AiService {
     private final AiHistoryRepository aiHistoryRepository;
     private final AiUsageLogRepository aiUsageLogRepository;
     private final CharacterRepository characterRepository;
+    private final AiGreetingRepository aiGreetingRepository;
+    private final CharacterImageRepository characterImageRepository;
     private final Client geminiClient;
 
     @Value("${ai.google.chat.model-name}")
@@ -86,7 +102,6 @@ public class AiServiceImpl implements AiService {
         
         RetrievedContext ragResult = RetrievedContext.builder().build();
         if (dto.searchInternalData() != null && dto.searchInternalData()) {
-            // 👇 [수정] campusId를 전달하도록 수정
             ragResult = retrieveAndRankContext(dto.question(), user.getCampus().getId());
         }
 
@@ -99,7 +114,11 @@ public class AiServiceImpl implements AiService {
         GenerateContentResponse response = geminiClient.models.generateContent(modelName, finalPrompt, generationConfig);
         String answer = response.text();
 
-        AiHistory savedHistory = saveAiHistory(user, dto.question(), answer);
+        // 
+        // 👈 [수정] saveAiHistory 호출 시 RAG 결과(sources)도 함께 전달
+        AiHistory savedHistory = saveAiHistory(user, dto.question(), answer, ragResult.sources());
+        //
+        
         logTokenUsage(user, savedHistory, response.usageMetadata().orElse(null));
 
         return AiAskResponseDto.builder()
@@ -113,7 +132,52 @@ public class AiServiceImpl implements AiService {
     public Page<AiHistoryResponseDto> getAiHistory(Pageable pageable) {
         User user = getCurrentUser();
         return aiHistoryRepository.findAllByUserOrderByCreatedAtDesc(user, pageable)
-                .map(AiHistoryResponseDto::from);
+                // 
+                // 👈 [수정] from 메서드에 objectMapper를 전달하여 JSON을 파싱하도록 함
+                .map(history -> AiHistoryResponseDto.from(history, objectMapper));
+                //
+    }
+    
+    /**
+     * [신규] Task 2: 랜덤 인사말 및 홈 캐릭터 이미지 조회
+     */
+    @Override
+    public RandomGreetingResponseDto getRandomGreeting() {
+        User user = getCurrentUser();
+        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
+                .orElse(null);
+
+        String greeting;
+        String imageUrl;
+        String defaultGreeting = "환영합니다! 오늘은 어떤 걸 도와드릴까요?";
+        String defaultImage = User.DEFAULT_PROFILE_IMAGE_URL;
+
+        if (character == null) {
+            // Case 1: 캠퍼스에 캐릭터가 배정되지 않음
+            greeting = defaultGreeting;
+            imageUrl = defaultImage;
+        } else {
+            // Case 2: 캐릭터가 있음 -> 랜덤 인사말 조회
+            List<AiGreeting> greetings = aiGreetingRepository.findAllByCharacterAndIsActiveTrue(character);
+            if (greetings.isEmpty()) {
+                greeting = defaultGreeting;
+            } else {
+                greeting = greetings.get(random.nextInt(greetings.size())).getMessage();
+            }
+
+            // Case 3: 캐릭터가 있음 -> 랜덤 'HOME' 이미지 조회
+            List<CharacterImage> images = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
+            if (images.isEmpty()) {
+                imageUrl = defaultImage;
+            } else {
+                imageUrl = images.get(random.nextInt(images.size())).getImageUrl();
+            }
+        }
+
+        return RandomGreetingResponseDto.builder()
+                .aiGreeting(greeting)
+                .homeCharacterImageUrl(imageUrl)
+                .build();
     }
     
     // --- (Helper Methods) ---
@@ -310,8 +374,27 @@ public class AiServiceImpl implements AiService {
         }
     }
     
-    private AiHistory saveAiHistory(User user, String question, String answer) {
-        AiHistory history = AiHistory.builder().user(user).question(question).answer(answer).build();
+    /**
+     * [수정] AiHistory 저장 시 RAG 출처(sources) 목록을 JSON 문자열로 직렬화하여 함께 저장
+     */
+    private AiHistory saveAiHistory(User user, String question, String answer, List<AiSourceDto> sources) {
+        String jsonSources = null;
+        if (sources != null && !sources.isEmpty()) {
+            try {
+                // 👈 [신규] List<AiSourceDto>를 JSON 문자열로 변환
+                jsonSources = objectMapper.writeValueAsString(sources);
+            } catch (Exception e) {
+                // 👈 [신규] 직렬화 실패 시 에러 로깅 (DB에는 null로 저장됨)
+                log.error("AiHistory 'sources' JSON 직렬화 실패 (User: {}): {}", user.getId(), e.getMessage());
+            }
+        }
+        
+        AiHistory history = AiHistory.builder()
+                .user(user)
+                .question(question)
+                .answer(answer)
+                .sources(jsonSources) // 👈 [신규] JSON 문자열 저장
+                .build();
         return aiHistoryRepository.save(history);
     }
 

@@ -1,16 +1,18 @@
+// src/main/java/com/campusya/controller/AiController.java
 package com.campusya.controller;
 
-import com.campusya.dto.ErrorResponseDto; // 👈 에러 응답 DTO 임포트
+import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.ai.AiAskRequestDto;
 import com.campusya.dto.ai.AiAskResponseDto;
 import com.campusya.dto.ai.AiHistoryResponseDto;
+import com.campusya.dto.ai.RandomGreetingResponseDto; // 👈 [신규]
 import com.campusya.service.AiService;
-import io.swagger.v3.oas.annotations.Operation; // 👈 임포트
-import io.swagger.v3.oas.annotations.media.Content; // 👈 임포트
-import io.swagger.v3.oas.annotations.media.Schema; // 👈 임포트
-import io.swagger.v3.oas.annotations.responses.ApiResponse; // 👈 임포트
-import io.swagger.v3.oas.annotations.responses.ApiResponses; // 👈 임포트
-import io.swagger.v3.oas.annotations.tags.Tag; // 👈 임포트
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
@@ -19,7 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "AI", description = "AI 챗봇 기능 API") // 👈 API 그룹화
+@Tag(name = "AI", description = "AI 챗봇 기능 API")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/ai")
@@ -46,5 +48,18 @@ public class AiController {
     public ResponseEntity<Page<AiHistoryResponseDto>> getAiHistory(@ParameterObject Pageable pageable) {
         Page<AiHistoryResponseDto> history = aiService.getAiHistory(pageable);
         return ResponseEntity.ok(history);
+    }
+
+    /**
+     * [신규] 랜덤 AI 인사말 및 홈 캐릭터 이미지 조회
+     */
+    @Operation(summary = "랜덤 인사말/캐릭터 조회 (가벼운 API)",
+               description = "앱 재실행(Resume) 등 UI 갱신이 필요할 때 호출합니다. " +
+                             "현재 로그인한 유저의 캠퍼스에 맞는 '랜덤' 인사말과 '랜덤' 홈 캐릭터 이미지를 반환합니다.")
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @GetMapping("/random-greeting")
+    public ResponseEntity<RandomGreetingResponseDto> getRandomGreeting() {
+        RandomGreetingResponseDto response = aiService.getRandomGreeting();
+        return ResponseEntity.ok(response);
     }
 }
