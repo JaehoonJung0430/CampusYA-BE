@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/domain/ai/AiHistory.java
 package com.campusya.domain.ai;
 
 import com.campusya.domain.user.User;
@@ -38,14 +39,21 @@ public class AiHistory {
     @Column(nullable = false)
     private String answer;
 
+    /**
+     * [신규] RAG로 참조한 출처 목록 (List<AiSourceDto>를 JSON 문자열로 저장)
+     */
+    @Lob
+    private String sources;
+
     @CreatedDate
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
     @Builder
-    public AiHistory(User user, String question, String answer) {
+    public AiHistory(User user, String question, String answer, String sources) { // 👈 [수정] sources 추가
         this.user = user;
         this.question = question;
         this.answer = answer;
+        this.sources = sources; // 👈 [수정]
     }
 }
