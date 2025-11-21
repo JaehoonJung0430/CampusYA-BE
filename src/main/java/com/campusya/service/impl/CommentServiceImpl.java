@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,25 +54,17 @@ public class CommentServiceImpl implements CommentService {
         }
 
         Long postAuthorId = post.getUser().getId();
-        Map<Long, Integer> anonymousUserMap = Map.of(); // 빈 맵으로 초기화
+        Map<Long, Integer> anonymousUserMap = Map.of(); 
 
-        // --- 👇 [추가] 익명 번호 할당 로직 ---
         if (dto.isAnonymous()) {
             boolean isAuthor = postAuthorId.equals(user.getId());
-            // 작성자가 아닌 경우에만 익명 번호 확인/할당
             if (!isAuthor) {
-                // 1. '방명록'에서 이 사용자의 번호를 찾음
                 Optional<PostAnonymousUser> existingEntry = postAnonymousUserRepository.findByPostAndUser(post, user);
-                
                 int userAnonymousNumber;
                 if (existingEntry.isEmpty()) {
-                    // 2. [신규 익명 사용자]
-                    // 현재 게시글의 최대 익명 번호를 찾음 (작성자 제외)
                     Integer newNumber = postAnonymousUserRepository.findTopByPostOrderByAnonymousNumberDesc(post)
                             .map(lastUser -> lastUser.getAnonymousNumber() + 1)
-                            .orElse(1); // 이 게시글의 첫 익명 댓글이면 1번
-
-                    // '방명록'에 새 번호로 저장
+                            .orElse(1); 
                     PostAnonymousUser newAnonymousUser = PostAnonymousUser.builder()
                             .post(post)
                             .user(user)
@@ -80,15 +73,11 @@ public class CommentServiceImpl implements CommentService {
                     postAnonymousUserRepository.save(newAnonymousUser);
                     userAnonymousNumber = newNumber;
                 } else {
-                    // 3. [기존 익명 사용자]
                     userAnonymousNumber = existingEntry.get().getAnonymousNumber();
                 }
-                
-                // 4. DTO 반환을 위해 현재 사용자의 맵을 생성
                 anonymousUserMap = Map.of(user.getId(), userAnonymousNumber);
             }
         }
-        // --- [로직 종료] ---
 
         Comment newComment = Comment.builder()
                 .post(post)
@@ -99,11 +88,38 @@ public class CommentServiceImpl implements CommentService {
                 .build();
 
         Comment savedComment = commentRepository.save(newComment);
-        
         post.increaseCommentCount();
 
-        // 👇 [수정] 변경된 DTO 'from' 메소드 호출
-        return CommentResponseDto.from(savedComment, new ArrayList<>(), postAuthorId, anonymousUserMap);
+        // 👇 [추가] 부모 닉네임 계산 로직
+        String parentNickname = null;
+        if (parentComment != null) {
+            if (parentComment.getIsDeleted() || parentComment.getIsHidden()) {
+                parentNickname = "알 수 없음";
+            } else if (parentComment.getIsAnonymous()) {
+                if (parentComment.getUser().getId().equals(postAuthorId)) {
+                    parentNickname = "익명 (작성자)";
+                } else {
+                    // 부모 댓글 작성자의 익명 번호 찾기
+                    Integer pNum = postAnonymousUserRepository.findByPostAndUser(post, parentComment.getUser())
+                            .map(PostAnonymousUser::getAnonymousNumber)
+                            .orElse(null);
+                    parentNickname = (pNum != null) ? "익명 " + pNum : "익명";
+                }
+            } else {
+                parentNickname = parentComment.getUser().getNickname();
+            }
+        }
+
+        // 👇 [수정] 인자 7개 전달
+        return CommentResponseDto.from(
+                savedComment, 
+                new ArrayList<>(), 
+                postAuthorId, 
+                anonymousUserMap,
+                user, 
+                Collections.emptySet(),
+                parentNickname // 👈 전달
+        );
     }
 
     @Override
@@ -136,6 +152,6 @@ public class CommentServiceImpl implements CommentService {
         }
 
         comment.delete();
-        comment.getPost().decreaseCommentCount(); // 👈 댓글 삭제 시 Post의 commentCount도 1 감소
+        comment.getPost().decreaseCommentCount(); 
     }
 }

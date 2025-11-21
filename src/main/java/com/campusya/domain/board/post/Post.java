@@ -1,14 +1,15 @@
+// src/main/java/com/campusya/domain/board/post/Post.java
 package com.campusya.domain.board.post;
 
 import com.campusya.domain.board.Board;
 import com.campusya.domain.common.BaseEntity;
 import com.campusya.domain.user.User;
+import com.campusya.dto.post.PostUpdateRequestDto;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import com.campusya.dto.post.PostUpdateRequestDto;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,14 +44,24 @@ public class Post extends BaseEntity {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
+    // [수정] @Builder.Default 제거 (생성자 방식 Builder에서는 사용 불가)
+    // 대신 필드에서 직접 초기화 (= 0) 하여 JPA 로딩 시 null 방지
+    @Column(nullable = false)
     private Integer viewCount = 0;
+
+    @Column(nullable = false)
     private Integer likeCount = 0;
+
+    @Column(nullable = false)
     private Integer commentCount = 0;
-    private Boolean isDeleted = false; // 논리적 삭제 여부
-    private Boolean isAnonymous = true; // 익명 여부
+
+    @Column(nullable = false)
+    private Integer reportCount = 0;
+
+    private Boolean isDeleted = false;
+    private Boolean isAnonymous = true;
     private Boolean isReported = false;
     private Boolean isHidden = false;
-    private Integer reportCount = 0;
     private Boolean isEdited = false;
 
     public void increaseCommentCount() {
@@ -67,6 +78,7 @@ public class Post extends BaseEntity {
         this.isDeleted = true;
     }
 
+    // [중요] Builder 패턴 사용 시 초기화 로직
     @Builder
     public Post(Board board, User user, String title, String content, Boolean isAnonymous) {
         this.board = board;
@@ -74,6 +86,16 @@ public class Post extends BaseEntity {
         this.title = title;
         this.content = content;
         this.isAnonymous = isAnonymous;
+        
+        // Builder로 생성 시 null 방지를 위한 명시적 초기화
+        this.likeCount = 0;
+        this.commentCount = 0;
+        this.viewCount = 0;
+        this.reportCount = 0;
+        this.isHidden = false;
+        this.isDeleted = false;
+        this.isReported = false;
+        this.isEdited = false;
     }
 
     public void update(PostUpdateRequestDto dto) {
@@ -86,7 +108,11 @@ public class Post extends BaseEntity {
         if (dto.isAnonymous() != null) {
             this.isAnonymous = dto.isAnonymous();
         }
-        this.isEdited = true; // 수정되었음을 표시
+    }
+    
+    // 컴파일 오류 해결을 위한 Setter
+    public void setEdited(boolean isEdited) {
+        this.isEdited = isEdited;
     }
     
     public void increaseLikeCount() {
@@ -99,11 +125,11 @@ public class Post extends BaseEntity {
         }
     }
 
-    public void markAsReported(int reportThreshold) { // 👈 파라미터 추가
+    public void markAsReported(int reportThreshold) {
         this.isReported = true;
         this.reportCount++;
-        if (this.reportCount >= reportThreshold) { // 👈 임계값 체크
-            this.isHidden = true; // 👈 숨김 처리
+        if (this.reportCount >= reportThreshold) {
+            this.isHidden = true; 
         }
     }
 
