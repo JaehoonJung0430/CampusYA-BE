@@ -6,7 +6,6 @@ import com.campusya.domain.board.post.PostImage;
 import com.campusya.domain.user.User;
 import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.domain.enums.AccountStatus;
-import com.campusya.domain.user.User; 
 import lombok.Builder;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -19,6 +18,13 @@ import java.util.stream.Collectors;
 public record PostDetailResponseDto(
         @Schema(description = "게시글 고유 ID")
         Long postId,
+
+        @Schema(description = "소속 게시판 ID") // 👈 [추가]
+        Long boardId,
+
+        @Schema(description = "소속 게시판 이름", example = "자유게시판") // 👈 [추가]
+        String boardName,
+
         @Schema(description = "게시글 제목")
         String title,
         @Schema(description = "게시글 전체 내용")
@@ -39,7 +45,7 @@ public record PostDetailResponseDto(
         @Schema(description = "게시글에 첨부된 이미지 URL 목록")
         List<String> imageUrls, 
 
-        @Schema(description = "댓글 목록 (계층 구조). **항상 시간 오름차순(createdAt ASC)으로 정렬됩니다.**") // 👈 [수정]
+        @Schema(description = "댓글 목록 (계층 구조). **항상 시간 오름차순(createdAt ASC)으로 정렬됩니다.**")
         List<CommentResponseDto> comments,
         
         @Schema(description = "생성 일시")
@@ -64,12 +70,14 @@ public record PostDetailResponseDto(
         }
 
         List<String> imageUrls = post.getImages().stream()
-                .sorted(Comparator.comparing(PostImage::getImageOrder)) // 이미지 순서대로 정렬
+                .sorted(Comparator.comparing(PostImage::getImageOrder))
                 .map(PostImage::getImageUrl)
                 .collect(Collectors.toList());
 
         return PostDetailResponseDto.builder()
                 .postId(post.getId())
+                .boardId(post.getBoard().getId())     // 👈 [추가] 게시판 ID 매핑
+                .boardName(post.getBoard().getName()) // 👈 [추가] 게시판 이름 매핑
                 .title(post.getTitle())
                 .content(post.getContent())
                 .authorNickname(nickname)
