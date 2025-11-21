@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
+import com.campusya.domain.user.User;
 
 @Builder
 public record PostDetailResponseDto(
@@ -33,10 +34,15 @@ public record PostDetailResponseDto(
         String authorNickname,
         @Schema(description = "작성자 프로필 이미지 URL")
         String authorProfileImageUrl,
-        @Schema(description = "좋아요 수")
-        int likeCount,
-        @Schema(description = "총 댓글 수")
-        int commentCount,
+        @Schema(description = "좋아요 수") int likeCount,
+        @Schema(description = "총 댓글 수") int commentCount,
+        
+        @Schema(description = "현재 로그인한 유저가 좋아요를 눌렀는지 여부") // 👈 [추가]
+        boolean isLiked,
+
+        @Schema(description = "현재 로그인한 유저가 작성한 글인지 여부") // 👈 [추가]
+        boolean isMine,
+        
         @Schema(description = "익명 여부")
         boolean isAnonymous,
         @Schema(description = "수정 여부")
@@ -53,7 +59,7 @@ public record PostDetailResponseDto(
         @Schema(description = "최종 수정 일시")
         LocalDateTime updatedAt
 ) {
-    public static PostDetailResponseDto from(Post post, List<CommentResponseDto> comments) {
+    public static PostDetailResponseDto from(Post post, List<CommentResponseDto> comments, User currentUser, boolean isLiked) {
         String nickname;
         String profileImageUrl;
         User author = post.getUser();
@@ -68,6 +74,8 @@ public record PostDetailResponseDto(
             nickname = author.getNickname();
             profileImageUrl = author.getProfileImageUrl();
         }
+
+        boolean isMine = currentUser != null && post.getUser().getId().equals(currentUser.getId());
 
         List<String> imageUrls = post.getImages().stream()
                 .sorted(Comparator.comparing(PostImage::getImageOrder))
@@ -86,6 +94,8 @@ public record PostDetailResponseDto(
                 .commentCount(post.getCommentCount())
                 .isAnonymous(post.getIsAnonymous())
                 .isEdited(post.getIsEdited())
+                .isLiked(isLiked)
+                .isMine(isMine)
                 .imageUrls(imageUrls)
                 .comments(comments)
                 .createdAt(post.getCreatedAt())
