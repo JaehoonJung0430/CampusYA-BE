@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/service/impl/PostServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.board.Board;
@@ -57,12 +58,36 @@ public class PostServiceImpl implements PostService {
     private static final int HOT_POST_LIKE_THRESHOLD = 10;
 
     @Override
-    public Page<PostListResponseDto> getPostsByBoard(Long boardId, String query, Pageable pageable) {
+    public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        Long userCampusId = user.getCampus().getId();
+
         Page<Post> posts;
-        if (query == null || query.isBlank()) {
-            posts = postRepository.findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(boardId, pageable);
+
+        if (boardId != null) {
+            // [Case 1] 특정 게시판 조회
+            Board board = boardRepository.findById(boardId)
+                    .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
+
+            // [보안] 타 캠퍼스 게시판 접근 차단
+            if (!board.getCampus().getId().equals(userCampusId)) {
+                throw new AccessDeniedException("해당 게시판에 접근할 권한이 없습니다. (타 캠퍼스)");
+            }
+
+            if (query == null || query.isBlank()) {
+                posts = postRepository.findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(boardId, pageable);
+            } else {
+                posts = postRepository.findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(boardId, query, pageable);
+            }
         } else {
-            posts = postRepository.findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(boardId, query, pageable);
+            // [Case 2] 전체 게시판 조회 (통합 검색) -> 내 캠퍼스 데이터만 조회
+            if (query == null || query.isBlank()) {
+                posts = postRepository.findAllByBoard_Campus_IdAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(userCampusId, pageable);
+            } else {
+                posts = postRepository.searchByCampusAndKeyword(userCampusId, query, pageable);
+            }
         }
         return posts.map(PostListResponseDto::from);
     }
@@ -79,6 +104,11 @@ public class PostServiceImpl implements PostService {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         User currentUser = userRepository.findByEmail(email)
                  .orElseThrow(() -> new IllegalArgumentException("로그인된 사용자 정보를 찾을 수 없습니다."));
+
+        // 🚨 [보안 추가] 타 캠퍼스 게시글 접근 차단
+        if (!post.getBoard().getCampus().getId().equals(currentUser.getCampus().getId())) {
+            throw new AccessDeniedException("해당 게시글에 접근할 권한이 없습니다. (타 캠퍼스 게시글)");
+        }
 
         boolean isPostLiked = postLikeRepository.existsByPostAndUser(post, currentUser);
 
@@ -106,6 +136,11 @@ public class PostServiceImpl implements PostService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
         Board board = boardRepository.findById(boardId)
                 .orElseThrow(() -> new IllegalArgumentException("게시판 정보를 찾을 수 없습니다."));
+
+        // [보안] 글 작성 시에도 타 캠퍼스 게시판 작성 차단
+        if (!board.getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("해당 게시판에 글을 작성할 권한이 없습니다.");
+        }
 
         Post newPost = Post.builder()
                 .title(dto.title())
@@ -149,8 +184,6 @@ public class PostServiceImpl implements PostService {
             throw new AccessDeniedException("게시글을 수정할 권한이 없습니다.");
         }
         post.update(dto);
-        
-        // [Gap 2 해결] 수정 시 isEdited 플래그 true 설정 (엔티티 변경 감지)
         post.setEdited(true); 
     }
 
@@ -172,13 +205,20 @@ public class PostServiceImpl implements PostService {
 
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
-        return postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(
+        // 1. 현재 유저의 캠퍼스 정보 조회
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        
+        // 2. [수정] 내 캠퍼스의 인기글만 조회
+        return postRepository.findHotPostsByCampus(
+                user.getCampus().getId(), // 👈 캠퍼스 ID 전달
                 HOT_POST_LIKE_THRESHOLD,
                 pageable
         ).map(PostListResponseDto::from);
     }
 
-    // --- 헬퍼 메소드 (수정됨) ---
+    // --- 헬퍼 메소드 ---
 
     private List<CommentResponseDto> buildCommentTree(Long postId, 
                                                       Long postAuthorId, 
@@ -187,7 +227,6 @@ public class PostServiceImpl implements PostService {
                                                       Set<Long> likedCommentIds) {
         List<Comment> allComments = commentRepository.findAllByPostIdOrderByCreatedAtAsc(postId);
         
-        // 엔티티 맵 생성 (부모 조회를 위해)
         Map<Long, Comment> commentEntityMap = allComments.stream()
                 .collect(Collectors.toMap(Comment::getId, c -> c));
         
@@ -195,7 +234,6 @@ public class PostServiceImpl implements PostService {
         List<CommentResponseDto> rootComments = new ArrayList<>();
 
         for (Comment comment : allComments) {
-            // 부모 닉네임 계산
             String parentNickname = null;
             if (comment.getParent() != null) {
                 Comment parent = commentEntityMap.get(comment.getParent().getId());
@@ -204,7 +242,6 @@ public class PostServiceImpl implements PostService {
                 }
             }
 
-            // DTO 생성 (인자 7개)
             CommentResponseDto dto = CommentResponseDto.from(
                     comment,
                     new ArrayList<>(),
@@ -212,7 +249,7 @@ public class PostServiceImpl implements PostService {
                     anonymousUserMap,
                     currentUser,
                     likedCommentIds,
-                    parentNickname // 👈 주입
+                    parentNickname 
             );
             
             commentDtoMap.put(comment.getId(), dto);
@@ -229,7 +266,6 @@ public class PostServiceImpl implements PostService {
         return rootComments;
     }
 
-    // 닉네임 계산 헬퍼
     private String getNicknameForComment(Comment comment, Long postAuthorId, Map<Long, Integer> anonymousUserMap) {
         if (comment.getIsDeleted() || comment.getIsHidden()) {
             return "알 수 없음";
