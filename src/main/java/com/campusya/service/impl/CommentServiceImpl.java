@@ -44,6 +44,11 @@ public class CommentServiceImpl implements CommentService {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
+        // 🚨 [보안 추가] 타 캠퍼스 게시글에 댓글 작성 차단
+        if (!post.getBoard().getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("타 캠퍼스 게시글에는 댓글을 작성할 수 없습니다.");
+        }
+        
         Comment parentComment = null;
         if (dto.parentCommentId() != null) {
             parentComment = commentRepository.findById(dto.parentCommentId())

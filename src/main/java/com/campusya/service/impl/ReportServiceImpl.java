@@ -1,20 +1,24 @@
+// src/main/java/com/campusya/service/impl/ReportServiceImpl.java
 package com.campusya.service.impl;
 
-import com.campusya.domain.board.comment.Comment; // 👈 Comment 임포트
-import com.campusya.domain.board.post.Post; // 👈 Post 임포트
-import com.campusya.domain.enums.ReportTargetType; // 👈 ReportTargetType 임포트
+import com.campusya.domain.ai.AiHistory; // 👈 [추가]
+import com.campusya.domain.board.comment.Comment;
+import com.campusya.domain.board.post.Post;
+import com.campusya.domain.enums.ReportTargetType;
 import com.campusya.domain.report.Report;
 import com.campusya.domain.report.ReportReason;
 import com.campusya.domain.user.User;
 import com.campusya.dto.report.ReportCreateRequestDto;
 import com.campusya.dto.report.ReportReasonResponseDto;
-import com.campusya.repository.board.comment.CommentRepository; // 👈 CommentRepository 임포트
-import com.campusya.repository.board.post.PostRepository; // 👈 PostRepository 임포트
+import com.campusya.repository.ai.AiHistoryRepository; // 👈 [추가]
+import com.campusya.repository.board.comment.CommentRepository;
+import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.report.ReportReasonRepository;
 import com.campusya.repository.report.ReportRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.ReportService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException; // 👈 [추가]
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,8 +34,9 @@ public class ReportServiceImpl implements ReportService {
     private final ReportRepository reportRepository;
     private final ReportReasonRepository reportReasonRepository;
     private final UserRepository userRepository;
-    private final PostRepository postRepository; // 👈 의존성 주입
-    private final CommentRepository commentRepository; // 👈 의존성 주입
+    private final PostRepository postRepository;
+    private final CommentRepository commentRepository;
+    private final AiHistoryRepository aiHistoryRepository; // 👈 [추가]
 
     private static final int POST_REPORT_THRESHOLD = 5;
     private static final int COMMENT_REPORT_THRESHOLD = 3;
@@ -52,7 +57,7 @@ public class ReportServiceImpl implements ReportService {
         User reporter = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
 
-        // 👇 [추가] 2. 중복 신고 확인
+        // 2. 중복 신고 확인
         if (reportRepository.existsByReporterAndTargetIdAndTargetType(reporter, dto.targetId(), dto.targetType())) {
             throw new IllegalArgumentException("이미 신고한 콘텐츠입니다.");
         }
@@ -66,20 +71,41 @@ public class ReportServiceImpl implements ReportService {
             throw new IllegalArgumentException("신고 사유가 대상 타입과 일치하지 않습니다.");
         }
 
-        // 5. 원본 콘텐츠의 reportCount 증가 로직
+        // 5. [보안 강화] 대상 존재 확인 및 '권한(캠퍼스/소유권)' 검증
         if (dto.targetType() == ReportTargetType.POST) {
             Post post = postRepository.findById(dto.targetId())
                     .orElseThrow(() -> new IllegalArgumentException("신고할 게시글을 찾을 수 없습니다."));
-            post.markAsReported(POST_REPORT_THRESHOLD); // 👈 임계값 전달
+            
+            // 🚨 [보안] 타 캠퍼스 게시글 신고 차단
+            if (!post.getBoard().getCampus().getId().equals(reporter.getCampus().getId())) {
+                throw new AccessDeniedException("타 캠퍼스의 게시글은 신고할 수 없습니다.");
+            }
+            
+            post.markAsReported(POST_REPORT_THRESHOLD);
+
         } else if (dto.targetType() == ReportTargetType.COMMENT) {
             Comment comment = commentRepository.findById(dto.targetId())
                     .orElseThrow(() -> new IllegalArgumentException("신고할 댓글을 찾을 수 없습니다."));
-            comment.markAsReported(COMMENT_REPORT_THRESHOLD); // 👈 임계값 전달
-        }
-        // AI_RESPONSE는 reportCount가 없으므로 별도 처리 없음
-        // --- [로직 종료] ---
+            
+            // 🚨 [보안] 타 캠퍼스 댓글 신고 차단
+            if (!comment.getPost().getBoard().getCampus().getId().equals(reporter.getCampus().getId())) {
+                throw new AccessDeniedException("타 캠퍼스의 댓글은 신고할 수 없습니다.");
+            }
 
-        // 6. Report 엔티티 생성
+            comment.markAsReported(COMMENT_REPORT_THRESHOLD);
+
+        } else if (dto.targetType() == ReportTargetType.AI_RESPONSE) {
+            AiHistory history = aiHistoryRepository.findById(dto.targetId())
+                    .orElseThrow(() -> new IllegalArgumentException("신고할 AI 대화 내용을 찾을 수 없습니다."));
+            
+            // 🚨 [보안] 본인의 AI 대화만 신고 가능 (프라이버시 보호)
+            if (!history.getUser().getId().equals(reporter.getId())) {
+                throw new AccessDeniedException("본인의 AI 대화 내용만 신고할 수 있습니다.");
+            }
+            // AI 응답은 별도 reportCount 증가 로직 없음 (운영자 확인용)
+        }
+
+        // 6. Report 엔티티 생성 및 저장
         Report report = Report.builder()
                 .reporter(reporter)
                 .reason(reason)
