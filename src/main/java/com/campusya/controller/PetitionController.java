@@ -24,6 +24,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import com.campusya.domain.enums.PetitionSortType; // 👈 Enum 임포트
+import org.springframework.data.domain.PageRequest;
 
 import java.io.IOException;
 import java.util.List;
@@ -46,7 +48,8 @@ public class PetitionController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "청원 목록 조회 및 검색", description = "청원 목록을 조회하거나 검색합니다. 상태/카테고리 필터링이 가능합니다.")
+    @Operation(summary = "청원 목록 조회 및 검색", 
+               description = "청원 목록을 조회하거나 검색합니다. 상태/카테고리 필터링이 가능합니다.")
     @GetMapping
     public ResponseEntity<Page<PetitionResponseDto>> getPetitions(
             @Parameter(description = "상태 필터 (ONGOING, EXPIRED, WAITING, ANSWERED)") 
@@ -58,8 +61,21 @@ public class PetitionController {
             @Parameter(description = "검색어 (제목+내용)") 
             @RequestParam(required = false) String query,
 
-            @ParameterObject Pageable pageable) {
+            // 👇 [수정] Pageable 대신 page, size, sort를 직접 명시
+            @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
+            @RequestParam(defaultValue = "0") int page,
+
+            @Parameter(description = "페이지 크기", example = "10")
+            @RequestParam(defaultValue = "10") int size,
+
+            @Parameter(description = "정렬 기준 (기본값: LATEST)")
+            @RequestParam(defaultValue = "LATEST") PetitionSortType sort // 👈 드롭다운 생성됨!
+    ) {
         
+        // 1. Enum -> Pageable 변환 로직
+        Pageable pageable = PageRequest.of(page, size, sort.getSort());
+
+        // 2. 서비스 호출 (서비스 코드는 수정할 필요 없음!)
         Page<PetitionResponseDto> result = petitionService.getPetitions(status, category, query, pageable);
         return ResponseEntity.ok(result);
     }
