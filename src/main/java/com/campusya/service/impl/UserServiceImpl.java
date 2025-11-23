@@ -40,6 +40,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.Objects;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import com.campusya.dto.notice.NoticeListResponseDto; // 👈 추가
+import com.campusya.repository.notice.NoticeScrapRepository;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -61,6 +63,7 @@ public class UserServiceImpl implements UserService {
     private final CommentLikeRepository commentLikeRepository;
     private final S3UploadService s3UploadService;
     private final PasswordEncoder passwordEncoder;
+    private final NoticeScrapRepository noticeScrapRepository; // 👈 주입
 
     // 👇 [추가] getCurrentUser 헬퍼 메소드 (AiServiceImpl에서 가져옴)
     private User getCurrentUser() {
@@ -281,5 +284,14 @@ public class UserServiceImpl implements UserService {
         // 3. 새 비밀번호를 암호화하여 저장
         // (DTO의 @Pattern 유효성 검사는 Controller 단계에서 이미 완료됨)
         user.updatePassword(passwordEncoder.encode(dto.newPassword()));
+    }
+
+    @Override
+    public Page<NoticeListResponseDto> getMyScrappedNotices(Pageable pageable) {
+        User user = getCurrentUser();
+        
+        // REPO에서 Page<Notice>를 바로 받아옴
+        return noticeScrapRepository.findScrappedNoticesByUser(user, pageable)
+                .map(NoticeListResponseDto::from);
     }
 }

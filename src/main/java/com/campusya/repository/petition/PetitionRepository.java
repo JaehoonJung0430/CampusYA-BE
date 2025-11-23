@@ -35,11 +35,6 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
                                    @Param("category") PetitionCategory category, 
                                    Pageable pageable);
 
-
-    // 3. 인기 청원 (Top 3) - 캠퍼스별 & 진행중인 것만
-    @Query("SELECT p FROM Petition p WHERE p.campus.id = :campusId AND p.status = 'ONGOING' ORDER BY p.signatureCount DESC")
-    List<Petition> findTop3ByCampusIdOrderBySignatureCountDesc(@Param("campusId") Long campusId, Pageable pageable); // Limit은 Pageable로 처리
-
     // 4. 배치용 만료 조회
     @Query("SELECT p FROM Petition p WHERE p.status = 'ONGOING' AND p.endDate < :now")
     List<Petition> findExpiredPetitions(@Param("now") LocalDateTime now);

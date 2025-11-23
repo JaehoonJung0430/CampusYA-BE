@@ -24,6 +24,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
+import com.campusya.dto.notice.NoticeListResponseDto;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -159,5 +160,14 @@ public class UserController {
     public ResponseEntity<Void> updatePassword(@RequestBody @Validated PasswordUpdateRequestDto dto) {
         userService.updatePassword(dto);
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "내가 스크랩한 공지사항 목록", 
+               description = "현재 로그인한 사용자가 스크랩한 공지사항 목록을 조회합니다.\n\n" +
+                             "**[정렬]** 스크랩한 시간 기준 최신순 (`createdAt DESC`) 고정")
+    @GetMapping("/me/scrapped-notices")
+    public ResponseEntity<Page<NoticeListResponseDto>> getMyScrappedNotices(@ParameterObject Pageable pageable) {
+        Page<NoticeListResponseDto> notices = userService.getMyScrappedNotices(pageable);
+        return ResponseEntity.ok(notices);
     }
 }

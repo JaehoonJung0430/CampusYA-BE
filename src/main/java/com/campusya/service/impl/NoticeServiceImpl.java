@@ -1,21 +1,24 @@
 package com.campusya.service.impl;
 
 import com.campusya.domain.notice.Notice;
+import com.campusya.domain.notice.NoticeScrap; // 👈 변경
 import com.campusya.domain.user.User;
+import com.campusya.dto.scrap.ScrapResponseDto; // 👈 변경
+import com.campusya.dto.notice.NoticeDetailResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
+import com.campusya.repository.notice.NoticeScrapRepository; // 👈 변경
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.NoticeService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.context.SecurityContextHolder;
 
-import java.util.Collections;
-import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -23,29 +26,81 @@ import java.util.List;
 public class NoticeServiceImpl implements NoticeService {
 
     private final NoticeRepository noticeRepository;
+    private final NoticeScrapRepository noticeScrapRepository; // 👈 변경
     private final UserRepository userRepository;
+
+    private User getCurrentUser() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+    }
 
     @Override
     public Page<NoticeListResponseDto> getNotices(String query, Pageable pageable) {
-        // 1. 현재 사용자 및 캠퍼스 ID 조회
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        User user = getCurrentUser();
         Long campusId = user.getCampus().getId();
 
         Page<Notice> notices;
         if (query == null || query.isBlank()) {
-            // 2-1. [검색어 없음]: 기존 로직 (캠퍼스 전체 공지 최신순)
-            notices = noticeRepository.findAllByCampusIdOrderByCreatedAtDesc(campusId, pageable);
+            // 👇 [수정] 변경된 메서드 호출
+            notices = noticeRepository.findAllByCampusId(campusId, pageable);
         } else {
-            // 2-2. [검색어 있음]: FTS 검색 (캠퍼스 내 검색)
-            // (주의: FTS Native Query는 Pageable 정렬이 복잡하므로, Service에서 수동 페이징 처리하거나,
-            //  findAllByCampusIdAndTitleContaining... 같은 JPA 쿼리 메소드로 대체해야 합니다.)
-            
-            // [수정] MVP에서는 FTS 대신 LIKE 검색과 JPA Pageable을 사용 (더 간단하고 안정적)
-            notices = noticeRepository.findAllByCampusIdAndTitleContainingIgnoreCaseOrderByCreatedAtDesc(campusId, query, pageable);
+            // 👇 [수정] 변경된 메서드 호출
+            notices = noticeRepository.findAllByCampusIdAndTitleContainingIgnoreCase(campusId, query, pageable);
         }
 
         return notices.map(NoticeListResponseDto::from);
+    }
+
+    @Override
+    @Transactional
+    public NoticeDetailResponseDto getNoticeDetail(Long noticeId) {
+        User user = getCurrentUser();
+        Notice notice = noticeRepository.findById(noticeId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
+
+        if (!notice.getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("타 캠퍼스의 공지사항은 조회할 수 없습니다.");
+        }
+
+        notice.increaseViewCount();
+
+        boolean isScrapped = noticeScrapRepository.existsByNoticeAndUser(notice, user); // 👈 변경
+
+        return NoticeDetailResponseDto.from(notice, isScrapped);
+    }
+
+    @Override
+    @Transactional
+    public ScrapResponseDto toggleNoticeScrap(Long noticeId) {
+        User user = getCurrentUser();
+        Notice notice = noticeRepository.findById(noticeId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
+
+        if (!notice.getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("타 캠퍼스의 공지사항은 스크랩할 수 없습니다.");
+        }
+
+        Optional<NoticeScrap> existingScrap = noticeScrapRepository.findByNoticeAndUser(notice, user); // 👈 변경
+        boolean isScrapped;
+
+        if (existingScrap.isPresent()) {
+            noticeScrapRepository.delete(existingScrap.get());
+            notice.decreaseScrapCount(); // 👈 변경
+            isScrapped = false;
+        } else {
+            NoticeScrap newScrap = NoticeScrap.builder()
+                    .notice(notice)
+                    .user(user)
+                    .build();
+            noticeScrapRepository.save(newScrap);
+            notice.increaseScrapCount(); // 👈 변경
+            isScrapped = true;
+        }
+
+        return ScrapResponseDto.builder()
+                .scrapCount(notice.getScrapCount())
+                .isScrapped(isScrapped)
+                .build();
     }
 }

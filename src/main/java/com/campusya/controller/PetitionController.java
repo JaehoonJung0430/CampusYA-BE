@@ -79,12 +79,6 @@ public class PetitionController {
         Page<PetitionResponseDto> result = petitionService.getPetitions(status, category, query, pageable);
         return ResponseEntity.ok(result);
     }
-    
-    @Operation(summary = "인기 청원 조회 (Top 3)", description = "현재 진행 중인 청원 중 동의 수가 많은 상위 3개를 반환합니다.")
-    @GetMapping("/hot")
-    public ResponseEntity<List<PetitionResponseDto>> getHotPetitions() {
-        return ResponseEntity.ok(petitionService.getHotPetitions());
-    }
 
     @Operation(summary = "청원 상세 조회", description = "특정 청원의 상세 정보를 조회합니다.")
     @GetMapping("/{petitionId}")

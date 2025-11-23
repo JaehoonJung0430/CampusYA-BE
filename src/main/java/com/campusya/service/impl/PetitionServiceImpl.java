@@ -130,17 +130,6 @@ public class PetitionServiceImpl implements PetitionService {
     }
     
     @Override
-    public List<PetitionResponseDto> getHotPetitions() {
-        User user = getCurrentUser();
-        
-        // 👇 [수정] 목록 조회용 경량화 메서드(fromForList) 사용
-        return petitionRepository.findTop3ByCampusIdOrderBySignatureCountDesc(user.getCampus().getId(), PageRequest.of(0, 3))
-                .stream()
-                .map(PetitionResponseDto::fromForList)
-                .collect(Collectors.toList());
-    }
-
-    @Override
     @Transactional
     public void signPetition(Long petitionId, SignatureCreateRequestDto dto) {
         User user = getCurrentUser();

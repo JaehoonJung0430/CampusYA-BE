@@ -25,7 +25,4 @@ public interface PetitionService {
 
     // 청원 동의
     void signPetition(Long petitionId, SignatureCreateRequestDto dto);
-    
-    // 인기 청원 조회 (Top 3)
-    List<PetitionResponseDto> getHotPetitions();
 }

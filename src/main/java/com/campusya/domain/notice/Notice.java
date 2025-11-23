@@ -7,19 +7,13 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import java.time.LocalDateTime;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+import org.hibernate.annotations.ColumnDefault;
 
-/**
- * 학교 공지사항을 나타내는 엔티티입니다.
- * 각 공지사항은 특정 캠퍼스에 종속됩니다.
- */
+import java.util.List;
+
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@EntityListeners(AuditingEntityListener.class)
 public class Notice extends BaseEntity {
 
     @Id
@@ -34,24 +28,50 @@ public class Notice extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
-    @Column(nullable = false, length = 1000) // 👈 [수정] @Lob -> @Column(length = 1000)
-    private String summary; // 👈 [수정] content -> summary
+    @Column(nullable = false, length = 1000)
+    private String summary;
 
-    @Column(nullable = false, unique = true)
-    private String originalUrl; // 👈 이 필드는 이미 있습니다. (아주 잘 설계해두셨습니다!)
+    @Column(nullable = false)
+    private String originalUrl;
 
-    @CreatedDate
-    @Column(updatable = false)
-    private LocalDateTime createdAt; // 👈 [게시일] 필드
+    @Column(columnDefinition = "TEXT")
+    private String content;
 
-    @LastModifiedDate
-    private LocalDateTime updatedAt;
+    @Column(nullable = false)
+    @ColumnDefault("0")
+    private Long viewCount = 0L;
+
+    // 👇 [수정] 좋아요 -> 스크랩 수
+    @Column(nullable = false)
+    @ColumnDefault("0")
+    private Integer scrapCount = 0;
+
+    @Column(columnDefinition = "vector(768)")
+    private List<Double> embedding;
 
     @Builder
-    public Notice(Campus campus, String title, String summary, String originalUrl) { // 👈 [수정]
+    public Notice(Campus campus, String title, String summary, String originalUrl, String content) {
         this.campus = campus;
         this.title = title;
-        this.summary = summary; // 👈 [수정]
+        this.summary = summary;
         this.originalUrl = originalUrl;
+        this.content = content;
+        this.viewCount = 0L;
+        this.scrapCount = 0; // 초기화
+    }
+
+    public void increaseViewCount() {
+        this.viewCount++;
+    }
+
+    // 👇 [수정] 스크랩 메서드
+    public void increaseScrapCount() {
+        this.scrapCount++;
+    }
+
+    public void decreaseScrapCount() {
+        if (this.scrapCount > 0) {
+            this.scrapCount--;
+        }
     }
 }
