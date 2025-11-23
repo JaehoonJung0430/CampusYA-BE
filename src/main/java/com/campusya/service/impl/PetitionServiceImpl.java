@@ -119,8 +119,11 @@ public class PetitionServiceImpl implements PetitionService {
 
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
         
-        // 👇 [수정] 상세 조회용 메서드(fromForDetail) 사용
-        return PetitionResponseDto.fromForDetail(petition, isAgreed, null);
+        // 👇 [추가] 내 글인지 확인
+        boolean isMine = petition.getUser().getId().equals(user.getId());
+        
+        // isMine 전달
+        return PetitionResponseDto.fromForDetail(petition, isAgreed, null, isMine);
     }
     
     @Override
