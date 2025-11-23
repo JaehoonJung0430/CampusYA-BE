@@ -7,7 +7,7 @@ spring:
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
-      ddl-auto: validate # 개발 시에는 validate 유지
+      ddl-auto: update # 개발 시에는 validate 유지
     properties:
       hibernate:
         show_sql: true
