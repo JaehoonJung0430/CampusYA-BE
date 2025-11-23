@@ -129,4 +129,8 @@ public class Petition extends BaseEntity {
             this.isHidden = true; 
         }
     }
+
+    public void increaseViewCount() {
+        this.viewCount++;
+    }
 }

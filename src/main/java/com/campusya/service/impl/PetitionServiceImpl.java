@@ -108,6 +108,7 @@ public class PetitionServiceImpl implements PetitionService {
     }
 
     @Override
+    @Transactional // 👈 [중요] 조회수 변경 사항(UPDATE 쿼리)이 DB에 반영되려면 Transactional이 필수입니다.
     public PetitionResponseDto getPetitionDetail(Long petitionId) {
         User user = getCurrentUser();
         Petition petition = petitionRepository.findById(petitionId)
@@ -117,12 +118,14 @@ public class PetitionServiceImpl implements PetitionService {
             throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
         }
 
+        // 👇 [추가] 조회수 1 증가
+        petition.increaseViewCount();
+
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
         
-        // 👇 [추가] 내 글인지 확인
+        // 내 글인지 확인
         boolean isMine = petition.getUser().getId().equals(user.getId());
         
-        // isMine 전달
         return PetitionResponseDto.fromForDetail(petition, isAgreed, null, isMine);
     }
     
@@ -148,8 +151,8 @@ public class PetitionServiceImpl implements PetitionService {
             throw new AccessDeniedException("타 캠퍼스의 청원에는 동의할 수 없습니다.");
         }
 
-        if (petition.getStatus() != PetitionStatus.ONGOING) {
-            throw new IllegalArgumentException("진행 중인 청원에만 동의할 수 있습니다.");
+        if (petition.getStatus() != PetitionStatus.ONGOING && petition.getStatus() != PetitionStatus.WAITING) {
+            throw new IllegalArgumentException("진행 중이거나 답변 대기 중인 청원에만 동의할 수 있습니다.");
         }
 
         if (signatureRepository.existsByPetitionAndUser(petition, user)) {
