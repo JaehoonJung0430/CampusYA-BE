@@ -1,3 +1,4 @@
+// src/main/java/com/campusya/service/impl/PetitionServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.enums.PetitionCategory;
@@ -13,7 +14,7 @@ import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.PetitionService;
-import com.campusya.service.S3UploadService; // 👈 S3 서비스
+import com.campusya.service.S3UploadService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -38,7 +39,7 @@ public class PetitionServiceImpl implements PetitionService {
     private final PetitionRepository petitionRepository;
     private final SignatureRepository signatureRepository;
     private final UserRepository userRepository;
-    private final S3UploadService s3UploadService; // 👈 주입
+    private final S3UploadService s3UploadService;
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -63,7 +64,6 @@ public class PetitionServiceImpl implements PetitionService {
                 .endDate(endDate)
                 .build();
 
-        // 이미지 업로드 처리
         if (images != null && !images.isEmpty()) {
             AtomicInteger imageOrder = new AtomicInteger(0);
             for (MultipartFile file : images) {
@@ -74,7 +74,7 @@ public class PetitionServiceImpl implements PetitionService {
                             .imageUrl(imageUrl)
                             .imageOrder(imageOrder.getAndIncrement())
                             .build();
-                    petition.getImages().add(petitionImage); // 연관관계 편의 메서드 대신 직접 리스트에 추가
+                    petition.getImages().add(petitionImage);
                 }
             }
         }
@@ -90,10 +90,8 @@ public class PetitionServiceImpl implements PetitionService {
         Page<Petition> petitions;
 
         if (query != null && !query.isBlank()) {
-            // 검색 (제목+내용)
             petitions = petitionRepository.searchPetitions(campusId, query, status, category, pageable);
         } else {
-            // 목록 조회 (필터링)
             if (status != null && category != null) {
                 petitions = petitionRepository.findAllByCampusIdAndStatusAndCategory(campusId, status, category, pageable);
             } else if (status != null) {
@@ -105,7 +103,8 @@ public class PetitionServiceImpl implements PetitionService {
             }
         }
 
-        return petitions.map(p -> PetitionResponseDto.from(p, false, null));
+        // 👇 [수정] 목록 조회용 경량화 메서드(fromForList) 사용
+        return petitions.map(PetitionResponseDto::fromForList);
     }
 
     @Override
@@ -118,19 +117,20 @@ public class PetitionServiceImpl implements PetitionService {
             throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
         }
 
-        // 내가 동의했는지 확인 (메시지까지 가져오지는 않음, 필요하면 findByPetitionAndUser 구현 필요)
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
         
-        return PetitionResponseDto.from(petition, isAgreed, null);
+        // 👇 [수정] 상세 조회용 메서드(fromForDetail) 사용
+        return PetitionResponseDto.fromForDetail(petition, isAgreed, null);
     }
     
     @Override
     public List<PetitionResponseDto> getHotPetitions() {
         User user = getCurrentUser();
-        // 상위 3개 조회
+        
+        // 👇 [수정] 목록 조회용 경량화 메서드(fromForList) 사용
         return petitionRepository.findTop3ByCampusIdOrderBySignatureCountDesc(user.getCampus().getId(), PageRequest.of(0, 3))
                 .stream()
-                .map(p -> PetitionResponseDto.from(p, false, null))
+                .map(PetitionResponseDto::fromForList)
                 .collect(Collectors.toList());
     }
 

@@ -41,8 +41,9 @@ public class ReportServiceImpl implements ReportService {
     private final AiHistoryRepository aiHistoryRepository;
     private final PetitionRepository petitionRepository; // 👈 [추가] 의존성 주입 필드 추가
 
-    private static final int POST_REPORT_THRESHOLD = 5;
-    private static final int COMMENT_REPORT_THRESHOLD = 3;
+    private static final int POST_REPORT_THRESHOLD = 10;
+    private static final int COMMENT_REPORT_THRESHOLD = 5;
+    private static final int PETITION_REPORT_THRESHOLD = 15;
 
     @Override
     @Transactional(readOnly = true)
@@ -108,7 +109,7 @@ public class ReportServiceImpl implements ReportService {
             if (!petition.getCampus().getId().equals(reporter.getCampus().getId())) {
                 throw new AccessDeniedException("타 캠퍼스의 청원은 신고할 수 없습니다.");
             }
-            petition.markAsReported(POST_REPORT_THRESHOLD); // 게시글과 동일한 임계값 사용
+            petition.markAsReported(PETITION_REPORT_THRESHOLD); // 게시글과 동일한 임계값 사용
         }
 
         // 6. Report 엔티티 생성 및 저장
