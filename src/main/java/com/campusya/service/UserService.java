@@ -35,4 +35,6 @@ public interface UserService {
 
     // 👇 [신규] 내가 스크랩한 공지사항 목록
     Page<NoticeListResponseDto> getMyScrappedNotices(Pageable pageable);
+
+    Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable);
 }

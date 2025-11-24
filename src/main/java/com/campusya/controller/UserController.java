@@ -170,4 +170,12 @@ public class UserController {
         Page<NoticeListResponseDto> notices = userService.getMyScrappedNotices(pageable);
         return ResponseEntity.ok(notices);
     }
+
+    @Operation(summary = "내가 스크랩한 게시글 목록", 
+               description = "현재 로그인한 사용자가 스크랩한 게시글 목록을 조회합니다. (최신 스크랩순)")
+    @GetMapping("/me/scrapped-posts")
+    public ResponseEntity<Page<PostListResponseDto>> getMyScrappedPosts(@ParameterObject Pageable pageable) {
+        Page<PostListResponseDto> posts = userService.getMyScrappedPosts(pageable);
+        return ResponseEntity.ok(posts);
+    }
 }

@@ -64,6 +64,7 @@ public class UserServiceImpl implements UserService {
     private final S3UploadService s3UploadService;
     private final PasswordEncoder passwordEncoder;
     private final NoticeScrapRepository noticeScrapRepository; // 👈 주입
+    private final PostScrapRepository postScrapRepository;
 
     // 👇 [추가] getCurrentUser 헬퍼 메소드 (AiServiceImpl에서 가져옴)
     private User getCurrentUser() {
@@ -293,5 +294,12 @@ public class UserServiceImpl implements UserService {
         // REPO에서 Page<Notice>를 바로 받아옴
         return noticeScrapRepository.findScrappedNoticesByUser(user, pageable)
                 .map(NoticeListResponseDto::from);
+    }
+
+    @Override
+    public Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable) {
+        User user = getCurrentUser();
+        return postScrapRepository.findScrappedPostsByUser(user, pageable)
+                .map(PostListResponseDto::from);
     }
 }

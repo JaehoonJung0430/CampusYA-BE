@@ -1,4 +1,3 @@
-// src/main/java/com/campusya/domain/board/post/Post.java
 package com.campusya.domain.board.post;
 
 import com.campusya.domain.board.Board;
@@ -44,16 +43,13 @@ public class Post extends BaseEntity {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
-    // 동적 메타데이터 (JSONB)
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private Map<String, Object> metadata;
 
-    // AI 검색용 벡터
     @Column(columnDefinition = "vector(768)")
     private List<Double> embedding;
 
-    // 👇 [수정] @Builder.Default 제거하고 필드에서 직접 초기화 (= 0)
     @Column(nullable = false)
     private Integer viewCount = 0;
 
@@ -62,6 +58,10 @@ public class Post extends BaseEntity {
 
     @Column(nullable = false)
     private Integer commentCount = 0;
+
+    // 👇 [신규] 스크랩 수 (정렬용)
+    @Column(nullable = false)
+    private Integer scrapCount = 0;
 
     @Column(nullable = false)
     private Integer reportCount = 0;
@@ -72,18 +72,59 @@ public class Post extends BaseEntity {
     private Boolean isHidden = false;
     private Boolean isEdited = false;
 
+    // --- 비즈니스 메서드 ---
+
     public void increaseCommentCount() {
         this.commentCount++;
     }
 
     public void decreaseCommentCount() {
-        if (this.commentCount > 0) {
-            this.commentCount--;
-        }
+        if (this.commentCount > 0) this.commentCount--;
+    }
+    
+    public void increaseLikeCount() {
+        this.likeCount++;
+    }
+
+    public void decreaseLikeCount() {
+        if (this.likeCount > 0) this.likeCount--;
+    }
+
+    // 👇 [신규] 스크랩 증감 메서드
+    public void increaseScrapCount() {
+        this.scrapCount++;
+    }
+
+    public void decreaseScrapCount() {
+        if (this.scrapCount > 0) this.scrapCount--;
+    }
+
+    public void increaseViewCount() {
+        this.viewCount++;
+    }
+
+    public void setEdited(boolean isEdited) {
+        this.isEdited = isEdited;
     }
 
     public void delete() {
         this.isDeleted = true;
+    }
+
+    public void markAsReported(int reportThreshold) {
+        this.isReported = true;
+        this.reportCount++;
+        if (this.reportCount >= reportThreshold) this.isHidden = true; 
+    }
+
+    public void addImage(PostImage image) {
+        this.images.add(image);
+    }
+
+    public void update(PostUpdateRequestDto dto) {
+        if (dto.title() != null) this.title = dto.title();
+        if (dto.content() != null) this.content = dto.content();
+        if (dto.isAnonymous() != null) this.isAnonymous = dto.isAnonymous();
     }
 
     @Builder
@@ -95,42 +136,15 @@ public class Post extends BaseEntity {
         this.isAnonymous = isAnonymous;
         this.metadata = metadata;
         
-        // 👇 [수정] 생성자 내부에서 명시적으로 초기화 (가장 안전함)
+        // 초기화
         this.viewCount = 0;
         this.likeCount = 0;
         this.commentCount = 0;
+        this.scrapCount = 0; // 👈 초기화
         this.reportCount = 0;
         this.isHidden = false;
         this.isDeleted = false;
         this.isReported = false;
         this.isEdited = false;
-    }
-
-    public void update(PostUpdateRequestDto dto) {
-        if (dto.title() != null) this.title = dto.title();
-        if (dto.content() != null) this.content = dto.content();
-        if (dto.isAnonymous() != null) this.isAnonymous = dto.isAnonymous();
-    }
-    
-    public void setEdited(boolean isEdited) {
-        this.isEdited = isEdited;
-    }
-    
-    public void increaseLikeCount() {
-        this.likeCount++;
-    }
-
-    public void decreaseLikeCount() {
-        if (this.likeCount > 0) this.likeCount--;
-    }
-
-    public void markAsReported(int reportThreshold) {
-        this.isReported = true;
-        this.reportCount++;
-        if (this.reportCount >= reportThreshold) this.isHidden = true; 
-    }
-
-    public void addImage(PostImage image) {
-        this.images.add(image);
     }
 }
