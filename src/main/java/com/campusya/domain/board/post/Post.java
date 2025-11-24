@@ -10,13 +10,13 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-/**
- * 게시글 정보를 나타내는 엔티티입니다.
- */
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -44,8 +44,16 @@ public class Post extends BaseEntity {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
-    // [수정] @Builder.Default 제거 (생성자 방식 Builder에서는 사용 불가)
-    // 대신 필드에서 직접 초기화 (= 0) 하여 JPA 로딩 시 null 방지
+    // 동적 메타데이터 (JSONB)
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private Map<String, Object> metadata;
+
+    // AI 검색용 벡터
+    @Column(columnDefinition = "vector(768)")
+    private List<Double> embedding;
+
+    // 👇 [수정] @Builder.Default 제거하고 필드에서 직접 초기화 (= 0)
     @Column(nullable = false)
     private Integer viewCount = 0;
 
@@ -78,19 +86,19 @@ public class Post extends BaseEntity {
         this.isDeleted = true;
     }
 
-    // [중요] Builder 패턴 사용 시 초기화 로직
     @Builder
-    public Post(Board board, User user, String title, String content, Boolean isAnonymous) {
+    public Post(Board board, User user, String title, String content, Boolean isAnonymous, Map<String, Object> metadata) {
         this.board = board;
         this.user = user;
         this.title = title;
         this.content = content;
         this.isAnonymous = isAnonymous;
+        this.metadata = metadata;
         
-        // Builder로 생성 시 null 방지를 위한 명시적 초기화
+        // 👇 [수정] 생성자 내부에서 명시적으로 초기화 (가장 안전함)
+        this.viewCount = 0;
         this.likeCount = 0;
         this.commentCount = 0;
-        this.viewCount = 0;
         this.reportCount = 0;
         this.isHidden = false;
         this.isDeleted = false;
@@ -99,18 +107,11 @@ public class Post extends BaseEntity {
     }
 
     public void update(PostUpdateRequestDto dto) {
-        if (dto.title() != null) {
-            this.title = dto.title();
-        }
-        if (dto.content() != null) {
-            this.content = dto.content();
-        }
-        if (dto.isAnonymous() != null) {
-            this.isAnonymous = dto.isAnonymous();
-        }
+        if (dto.title() != null) this.title = dto.title();
+        if (dto.content() != null) this.content = dto.content();
+        if (dto.isAnonymous() != null) this.isAnonymous = dto.isAnonymous();
     }
     
-    // 컴파일 오류 해결을 위한 Setter
     public void setEdited(boolean isEdited) {
         this.isEdited = isEdited;
     }
@@ -120,17 +121,13 @@ public class Post extends BaseEntity {
     }
 
     public void decreaseLikeCount() {
-        if (this.likeCount > 0) {
-            this.likeCount--;
-        }
+        if (this.likeCount > 0) this.likeCount--;
     }
 
     public void markAsReported(int reportThreshold) {
         this.isReported = true;
         this.reportCount++;
-        if (this.reportCount >= reportThreshold) {
-            this.isHidden = true; 
-        }
+        if (this.reportCount >= reportThreshold) this.isHidden = true; 
     }
 
     public void addImage(PostImage image) {
