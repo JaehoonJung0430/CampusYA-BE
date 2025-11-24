@@ -3,6 +3,8 @@ package com.campusya.controller;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
+import com.campusya.dto.notice.NoticeListResponseDto;
+import com.campusya.dto.petition.PetitionResponseDto; // 👈 [필수] 추가
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
 import com.campusya.dto.user.PasswordUpdateRequestDto;
@@ -24,7 +26,6 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
-import com.campusya.dto.notice.NoticeListResponseDto;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -177,5 +178,19 @@ public class UserController {
     public ResponseEntity<Page<PostListResponseDto>> getMyScrappedPosts(@ParameterObject Pageable pageable) {
         Page<PostListResponseDto> posts = userService.getMyScrappedPosts(pageable);
         return ResponseEntity.ok(posts);
+    }
+
+    // 👇 [추가] 내가 작성한 청원
+    @Operation(summary = "내가 작성한 청원 목록", description = "내가 작성한 청원을 최신순으로 조회합니다.")
+    @GetMapping("/me/petitions")
+    public ResponseEntity<Page<PetitionResponseDto>> getMyPetitions(@ParameterObject Pageable pageable) {
+        return ResponseEntity.ok(userService.getMyPetitions(pageable));
+    }
+
+    // 👇 [추가] 내가 동의한 청원
+    @Operation(summary = "내가 동의한 청원 목록", description = "내가 동의(서명)한 청원을 최신순으로 조회합니다.")
+    @GetMapping("/me/signed-petitions")
+    public ResponseEntity<Page<PetitionResponseDto>> getMySignedPetitions(@ParameterObject Pageable pageable) {
+        return ResponseEntity.ok(userService.getMySignedPetitions(pageable));
     }
 }
