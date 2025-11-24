@@ -1,8 +1,9 @@
 package com.campusya.repository.petition;
 
-import com.campusya.domain.enums.PetitionCategory; // 👈 추가
+import com.campusya.domain.enums.PetitionCategory;
 import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.domain.petition.Petition;
+import com.campusya.domain.user.User; // 👈 [필수] 이 Import가 빠져서 에러가 났습니다.
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -38,4 +39,6 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
     // 4. 배치용 만료 조회
     @Query("SELECT p FROM Petition p WHERE p.status = 'ONGOING' AND p.endDate < :now")
     List<Petition> findExpiredPetitions(@Param("now") LocalDateTime now);
+
+    Page<Petition> findAllByUserOrderByCreatedAtDesc(User user, Pageable pageable);
 }

@@ -3,7 +3,8 @@ package com.campusya.service;
 
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
-import com.campusya.dto.notice.NoticeListResponseDto; // 👈 [필수] 이 import가 추가되어야 합니다.
+import com.campusya.dto.notice.NoticeListResponseDto; 
+import com.campusya.dto.petition.PetitionResponseDto; // 👈 [필수] 추가
 import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
@@ -35,4 +36,9 @@ public interface UserService {
 
     // 👇 [신규] 내가 스크랩한 공지사항 목록
     Page<NoticeListResponseDto> getMyScrappedNotices(Pageable pageable);
+
+    Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable);
+
+    Page<PetitionResponseDto> getMyPetitions(Pageable pageable);
+    Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable);
 }
