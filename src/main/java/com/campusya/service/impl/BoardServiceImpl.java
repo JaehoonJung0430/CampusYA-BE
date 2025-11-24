@@ -1,9 +1,9 @@
-// src/main/java/com/campusya/service/impl/BoardServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.BoardPin;
 import com.campusya.domain.user.User;
+import com.campusya.dto.board.BoardListResponseDto; // 👈 [필수] Import 추가
 import com.campusya.dto.board.BoardResponseDto;
 import com.campusya.repository.board.BoardPinRepository;
 import com.campusya.repository.board.BoardRepository;
@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 public class BoardServiceImpl implements BoardService {
 
     private final BoardRepository boardRepository;
-    private final BoardPinRepository boardPinRepository; // 👈 [추가]
+    private final BoardPinRepository boardPinRepository;
     private final UserRepository userRepository;
 
     private User getCurrentUser() {
@@ -36,7 +36,7 @@ public class BoardServiceImpl implements BoardService {
     }
 
     @Override
-    public List<BoardResponseDto> getBoards(String query) {
+    public List<BoardListResponseDto> getBoards(String query) {
         User user = getCurrentUser();
         Long campusId = user.getCampus().getId();
 
@@ -51,7 +51,6 @@ public class BoardServiceImpl implements BoardService {
         }
 
         // 2. [최적화] 내가 핀한 게시판 ID 목록을 한 번에 가져옴 (N+1 방지)
-        // List -> Set으로 변환하여 검색 속도 O(1) 확보
         Set<Long> pinnedBoardIds = boardPinRepository.findAllByUserOrderByPinOrderAsc(user)
                 .stream()
                 .map(pin -> pin.getBoard().getId())
@@ -61,9 +60,26 @@ public class BoardServiceImpl implements BoardService {
         return boards.stream()
                 .map(board -> {
                     boolean isPinned = pinnedBoardIds.contains(board.getId());
-                    return BoardResponseDto.from(board, isPinned);
+                    return BoardListResponseDto.from(board, isPinned);
                 })
                 .collect(Collectors.toList());
+    }
+    
+    @Override
+    public BoardResponseDto getBoardDetail(Long boardId) {
+        User user = getCurrentUser();
+        Board board = boardRepository.findById(boardId)
+                .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
+
+        // [보안] 타 캠퍼스 게시판 조회 차단
+        if (!board.getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("타 캠퍼스 게시판에 접근할 수 없습니다.");
+        }
+
+        boolean isPinned = boardPinRepository.existsByBoardAndUser(board, user);
+        
+        // 상세 조회이므로 템플릿이 포함된 BoardResponseDto 반환
+        return BoardResponseDto.from(board, isPinned);
     }
 
     @Override
@@ -89,7 +105,7 @@ public class BoardServiceImpl implements BoardService {
             BoardPin newPin = BoardPin.builder()
                     .board(board)
                     .user(user)
-                    .pinOrder(0) // (추후 정렬 순서 로직 필요 시 수정)
+                    .pinOrder(0) 
                     .build();
             boardPinRepository.save(newPin);
         }
