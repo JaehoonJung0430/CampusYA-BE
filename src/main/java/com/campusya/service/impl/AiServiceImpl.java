@@ -293,10 +293,65 @@ public class AiServiceImpl implements AiService {
     }
 
     private String buildFinalPrompt(User user, AiChatRoom room, String history, String context, String question) {
-        Character c = room.getCharacter();
-        String rag = (context != null && !context.isEmpty()) ? "\n[참고 자료]\n" + context : "";
-        return String.format("[페르소나: %s(%s)]\n%s님(%s)\n%s\n%s\n\n[질문]\n%s",
-                c.getName(), c.getTone(), user.getNickname(), getUserStatusDescription(user), history, rag, question);
+        Character character = room.getCharacter(); 
+        String userStatus = getUserStatusDescription(user); 
+
+        // 1. 페르소나 정의 (상세)
+        String persona = String.format(
+                "너의 이름은 '%s'이고, '%s' 말투를 사용하는 %s야. " +
+                "너는 %s의 AI 캠퍼스 도우미로서, 학생들에게 친절하고 명확하게 정보를 제공해야 해. " +
+                "딱딱한 기계음이 아니라, 실제 학교 선배나 조교처럼 자연스럽게 대화해줘.",
+                character.getName(), character.getTone(), character.getPersonality(),
+                user.getCampus().getSchool().getName()
+        );
+
+        // 2. 사용자 컨텍스트 (상세)
+        String userContext = String.format(
+                "[사용자 정보]\n" +
+                "- 이름: %s\n" +
+                "- 소속: %s %s\n" +
+                "- 신분: %s\n" +
+                "사용자가 질문을 하면 이 정보를 바탕으로 개인화된 답변을 해줘. (예: 4학년이면 졸업 요건 강조)",
+                user.getNickname(),
+                user.getCampus().getSchool().getName(),
+                user.getCampus().getName(),
+                userStatus
+        );
+
+        // 3. RAG 컨텍스트 (핵심)
+        String ragSection;
+        if (context != null && !context.isEmpty()) {
+            ragSection = String.format(
+                    "[검색된 참고 자료 (RAG Context)]\n" +
+                    "사용자 질문과 관련된 학교 공지사항이나 커뮤니티 글을 찾았어. 아래 내용을 바탕으로 답변해줘.\n" +
+                    "---------------------\n" +
+                    "%s\n" +
+                    "---------------------\n" +
+                    "**답변 규칙:**\n" +
+                    "1. 참고 자료의 내용을 우선적으로 활용해서 답변해줘.\n" +
+                    "2. 자료 내용을 인용할 때는 [출처]를 명확히 밝혀줘. (예: '...라고 공지사항에 나와있어.')\n" +
+                    "3. 자료에 없는 내용은 '찾아보았지만 관련 공지가 없어. 추가로 확인해볼게'라고 솔직하게 말해줘.",
+                    context
+            );
+        } else {
+            ragSection = "[참고 자료 없음]\n" +
+                         "관련된 공지사항이나 게시글을 찾지 못했어. " +
+                         "너의 일반적인 지식을 활용해서 답변하되, '학교 공식 규정은 학과 사무실에 문의하는 게 정확해'라고 덧붙여줘.";
+        }
+
+        // 4. 대화 히스토리
+        String historySection = "";
+        if (history != null && !history.isEmpty()) {
+            historySection = "[이전 대화 기록]\n" + history;
+        }
+
+        // 5. 최종 조립
+        return String.format(
+                "%s\n\n%s\n\n%s\n\n%s\n\n" +
+                "이제 아래 사용자 질문에 답변해줘.\n" +
+                "[질문]: %s",
+                persona, userContext, ragSection, historySection, question
+        );
     }
 
     private String getUserStatusDescription(User user) {
