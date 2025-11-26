@@ -57,6 +57,7 @@ public class AiServiceImpl implements AiService {
 
     // Vertex AI 모델명 (Flash lite 2.0)
     private static final String TITLE_GENERATION_MODEL = "gemini-2.0-flash-lite";
+    private static final String SUMMARY_MODEL = "gemini-2.0-flash-lite";
 
     @Builder
     private record RetrievedContext(String contextString, List<AiSourceDto> sources) {
@@ -127,16 +128,21 @@ public class AiServiceImpl implements AiService {
             if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("권한 없음");
         }
 
+        // 2. 질문 저장
         saveMessage(chatRoom, "USER", dto.question(), null);
 
-        AiRoutingResponse routing = llmRouter.classify(dto.question());
-        RetrievedContext ragResult = routing.needsSearch() ? smartRetrieve(dto.question(), user.getCampus().getId(), routing) : new RetrievedContext(null, List.of());
-
-        // [수정] 누락된 recentHistory 변수 정의 복구
+        // [중요] 라우팅 전에 히스토리를 먼저 가져옴 (맥락 파악용)
         String recentHistory = getRecentContext(chatRoom);
+
+        // [변경] 라우터에 히스토리 함께 전달 ("그거 알려줘" 해결)
+        AiRoutingResponse routing = llmRouter.classify(dto.question(), recentHistory);
         
+        RetrievedContext ragResult = routing.needsSearch() ? 
+                smartRetrieve(dto.question(), user.getCampus().getId(), routing) : new RetrievedContext(null, List.of());
+
         String finalPrompt = buildFinalPrompt(user, chatRoom, recentHistory, ragResult.contextString(), dto.question());
 
+        // 5. 답변 생성 (기존 동일)
         String answer;
         GenerateContentResponse response;
         try {
@@ -144,15 +150,14 @@ public class AiServiceImpl implements AiService {
                     .maxOutputTokens(4096)
                     .temperature(0.7f)
                     .build();
-
             response = client.models.generateContent(mainModelName, finalPrompt, config);
             answer = response.text();
-
         } catch (Exception e) {
             log.error("AI Error", e);
             throw new RuntimeException("AI 답변 생성 실패", e);
         }
 
+        // 6. 저장 및 후처리
         String jsonSources = null;
         try {
             if (!ragResult.sources().isEmpty()) jsonSources = objectMapper.writeValueAsString(ragResult.sources());
@@ -160,13 +165,46 @@ public class AiServiceImpl implements AiService {
         
         AiChatMessage savedAnswer = saveMessage(chatRoom, "ASSISTANT", answer, jsonSources);
 
+        // [추가] Last Message 업데이트 (목록 미리보기용, 100자 제한)
+        String preview = answer.length() > 100 ? answer.substring(0, 100) : answer;
+        chatRoom.updateLastMessage(preview);
+
+        // [추가] 비동기 작업들 (제목 생성, 요약 업데이트)
         if ("새로운 대화".equals(chatRoom.getTitle())) {
             CompletableFuture.runAsync(() -> generateAndSaveTitle(chatRoom.getId(), dto.question()));
         }
+        // 요약 업데이트 (비동기)
+        CompletableFuture.runAsync(() -> generateSummaryAsync(chatRoom.getId(), recentHistory, dto.question(), answer));
 
         logTokenUsage(user, chatRoom, response);
 
         return AiChatMessageResponseDto.from(savedAnswer, objectMapper);
+    }
+
+    // [신규] 비동기 요약 생성 메서드
+    private void generateSummaryAsync(Long chatRoomId, String oldSummary, String question, String answer) {
+        try {
+            Thread.sleep(500); // 트랜잭션 충돌 방지용 짧은 대기
+            
+            String prompt = String.format(
+                "Update the conversation summary based on the new turn.\n" +
+                "[Old Summary]: %s\n" +
+                "[User]: %s\n" +
+                "[AI]: %s\n\n" +
+                "Output a concise summary of the entire conversation context in Korean (under 200 chars).",
+                (oldSummary == null ? "None" : oldSummary), question, answer
+            );
+
+            GenerateContentResponse response = client.models.generateContent(SUMMARY_MODEL, prompt, null);
+            String newSummary = response.text().trim();
+
+            aiChatRoomRepository.findById(chatRoomId).ifPresent(room -> {
+                room.updateSummary(newSummary);
+                aiChatRoomRepository.save(room);
+            });
+        } catch (Exception e) {
+            log.error("Summary Gen Error", e);
+        }
     }
 
     private void generateAndSaveTitle(Long chatRoomId, String firstQuestion) {

@@ -26,67 +26,48 @@ public class LlmRouter {
     private final Client client;
     private final ObjectMapper objectMapper;
 
-    // [모델명] 2.0 Flash (Lite 대신 일반 Flash 권장 - 더 똑똑함)
-    private static final String ROUTER_MODEL = "gemini-2.0-flash-lite"; 
+    private static final String ROUTER_MODEL = "gemini-2.0-flash"; 
 
-    public AiRoutingResponse classify(String question) {
+    // [수정] history 파라미터 추가
+    public AiRoutingResponse classify(String question, String history) {
         String prompt = """
-                You are an expert 'Semantic Search Router' for a university AI assistant (CampusYA).
-                Your goal is to analyze the user's question and generate optimal search parameters for the database.
+                You are an expert 'Context-Aware Semantic Search Router'.
+                Your goal is to generate **comprehensive search keywords** for a database query.
 
-                [Search Targets (intents)]
-                - NOTICE: Official school announcements (Academic, Scholarship, Exchange, Events).
-                - PETITION: Student complaints, suggestions, facility issues.
-                - POST: Student community posts (Reviews, Tips, Lost&Found, Questions).
-                - CHAT: ONLY for casual greetings (e.g., "Hi", "Hello") or self-introductions.
+                [Logic Rules - CRITICAL]
+                1. **Aggressive Keyword Expansion (TOP PRIORITY):**
+                   - **Do NOT just extract nouns from the question.**
+                   - You MUST generate related **administrative terms, synonyms, and categories** that might appear in official documents.
+                   - The goal is to find the document even if the user uses slang or partial terms.
+                   
+                   **[Examples of Mandatory Expansion]**
+                   - Input: "교환학생" 
+                     -> Output Keywords: ["교환학생", "교환", "방문학생", "방문", "파견", "국제교류", "자매결연", "유학"]
+                   - Input: "휴학 하고싶어" 
+                     -> Output Keywords: ["휴학", "일반휴학", "군휴학", "질병휴학", "학적", "변동"]
+                   - Input: "장학금 뭐 있어?" 
+                     -> Output Keywords: ["장학금", "장학", "국가장학금", "성적우수", "가계곤란", "근로", "봉사"]
 
-                [Logic Rules]
-                1. **Keyword Expansion (CRITICAL):**
-                   - You MUST expand the user's query into synonyms and related terms used in university contexts.
-                   - Example: "교환학생" -> ["교환학생", "교환", "파견", "국제교류", "방문학생", "유학"]
-                   - Example: "장학금" -> ["장학금", "장학", "국가장학금", "성적우수"]
-                   - Example: "학식" -> ["학식", "식당", "메뉴", "밥"]
-                2. **Community Search:**
-                   - If the user is asking for information, opinions, or tips, INCLUDE 'POST' in intents.
-                   - Community posts often contain practical details not found in official notices.
+                2. **Context Awareness:**
+                   - If the user uses pronouns (e.g., "그거", "거기"), refer to the [Conversation History] to find the original topic and add its synonyms.
+
                 3. **Stop Words:**
-                   - Remove Korean particles (e.g., -은, -는, -이, -가, -을, -를).
-                4. **Chat vs Search:**
-                   - If the question implies ANY need for information (e.g., "When is...", "How to...", "Tell me about..."), set 'needsSearch' to TRUE and do NOT include 'CHAT'.
-                   - Only set 'needsSearch' to FALSE for pure phatic expressions.
+                   - Remove meaningless particles (은, 는, 이, 가, 을, 를, 하, 고, 싶, 어).
+
+                4. **Community Search:**
+                   - If 'needsSearch' is TRUE, ALWAYS include 'POST' in 'intents' to check student reviews.
 
                 [Output Format]
-                - JSON format with keys: intents (Array), keywords (Array), strategy (Enum), needsSearch (Boolean), reasoning (String).
+                - JSON with keys: intents, keywords, strategy, needsSearch, reasoning.
                 """;
 
-        // Schema 정의 (Map 방식 - SDK 1.28.0 준수)
+        // Schema 정의 (기존과 동일)
         Map<String, Schema> propertiesMap = new HashMap<>();
-
-        propertiesMap.put("intents", Schema.builder()
-                .type(Type.Known.ARRAY)
-                .items(Schema.builder()
-                        .type(Type.Known.STRING)
-                        .enum_(Arrays.asList("NOTICE", "PETITION", "POST", "CHAT"))
-                        .build())
-                .build());
-
-        propertiesMap.put("keywords", Schema.builder()
-                .type(Type.Known.ARRAY)
-                .items(Schema.builder().type(Type.Known.STRING).build())
-                .build());
-
-        propertiesMap.put("strategy", Schema.builder()
-                .type(Type.Known.STRING)
-                .enum_(Arrays.asList("ACCURACY", "RECENCY", "POPULAR"))
-                .build());
-
-        propertiesMap.put("needsSearch", Schema.builder()
-                .type(Type.Known.BOOLEAN)
-                .build());
-
-        propertiesMap.put("reasoning", Schema.builder()
-                .type(Type.Known.STRING)
-                .build());
+        propertiesMap.put("intents", Schema.builder().type(Type.Known.ARRAY).items(Schema.builder().type(Type.Known.STRING).enum_(Arrays.asList("NOTICE", "PETITION", "POST", "CHAT")).build()).build());
+        propertiesMap.put("keywords", Schema.builder().type(Type.Known.ARRAY).items(Schema.builder().type(Type.Known.STRING).build()).build());
+        propertiesMap.put("strategy", Schema.builder().type(Type.Known.STRING).enum_(Arrays.asList("ACCURACY", "RECENCY", "POPULAR")).build());
+        propertiesMap.put("needsSearch", Schema.builder().type(Type.Known.BOOLEAN).build());
+        propertiesMap.put("reasoning", Schema.builder().type(Type.Known.STRING).build());
 
         Schema schema = Schema.builder()
                 .type(Type.Known.OBJECT)
@@ -97,13 +78,21 @@ public class LlmRouter {
         GenerateContentConfig config = GenerateContentConfig.builder()
                 .responseMimeType("application/json")
                 .responseSchema(schema)
-                .temperature(0.0f) // 분석용이므로 0.0 유지
+                .temperature(0.0f)
                 .build();
 
         try {
+            // [수정] 히스토리를 포함하여 질문 구성
+            String fullInput = String.format(
+                "%s\n\n[Conversation History]\n%s\n\n[Current User Question]\n%s",
+                prompt, 
+                (history == null || history.isEmpty()) ? "No history." : history, 
+                question
+            );
+
             GenerateContentResponse response = client.models.generateContent(
                     ROUTER_MODEL,
-                    prompt + "\n\nUser Question: " + question,
+                    fullInput,
                     config
             );
 
@@ -118,7 +107,6 @@ public class LlmRouter {
 
         } catch (Exception e) {
             log.error("Router AI Error: {}", e.getMessage());
-            // 에러 시 기본값: 검색 수행, 키워드는 원본 질문으로 (안전장치)
             return new AiRoutingResponse(
                     List.of(AiSearchType.NOTICE, AiSearchType.POST), 
                     List.of(question.split(" ")), 
