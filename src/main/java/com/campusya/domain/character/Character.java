@@ -1,20 +1,16 @@
 package com.campusya.domain.character;
 
 import com.campusya.domain.common.BaseEntity;
-import com.campusya.domain.school.Campus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * 각 캠퍼스별 AI 마스코트(캐릭터)의 정보를 정의하는 엔티티입니다.
- * AI 답변의 기반이 되는 성격, 톤앤매너 등을 포함합니다.
- */
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Table(name = "character") // DB 예약어 주의 (보통 characters로 하지만 기존 유지)
 public class Character extends BaseEntity {
 
     @Id
@@ -22,22 +18,29 @@ public class Character extends BaseEntity {
     @Column(name = "character_id")
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "campus_id", nullable = false)
-    private Campus campus;
+    // 🗑️ [삭제] private Campus campus; (이제 CampusCharacter 테이블이 관리함)
 
     @Column(nullable = false)
     private String name;
 
-    private String personality; // AI의 성격 (예: 창의적, 명랑함)
+    private String personality;
+    private String tone;
 
-    private String tone; // AI의 말투 (예: 친근한 반말, 전문적인 존댓말)
+    // 👇 [신규] 선택 화면용 정보
+    private String selectionImageUrl;
+    private String selectionGifUrl;
+    private String selectionMessage;
+    
 
     @Builder
-    public Character(Campus campus, String name, String personality, String tone) {
-        this.campus = campus;
+    public Character(String name, String personality, String tone, 
+                     String selectionImageUrl, String selectionGifUrl, 
+                     String selectionMessage, Boolean isDefault) {
         this.name = name;
         this.personality = personality;
         this.tone = tone;
+        this.selectionImageUrl = selectionImageUrl;
+        this.selectionGifUrl = selectionGifUrl;
+        this.selectionMessage = selectionMessage;
     }
 }

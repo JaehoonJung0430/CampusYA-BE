@@ -1,17 +1,20 @@
 package com.campusya.config.handler;
 
-import com.campusya.dto.ErrorResponseDto; // 👈 ErrorResponseDto 임포트
+import com.campusya.dto.ErrorResponseDto;
+// [신규 SDK 예외 Import]
+import com.google.genai.errors.ApiException;
 import com.google.genai.errors.ClientException;
 import com.google.genai.errors.ServerException;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -60,11 +63,11 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 429 Too Many Requests: AI 토큰 한도 초과
+     * 429 Too Many Requests: 비즈니스 로직상 토큰 한도 초과 (IllegalStateException)
      */
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponseDto> handleIllegalStateException(IllegalStateException e) {
-        if (e.getMessage().contains("토큰")) {
+        if (e.getMessage() != null && e.getMessage().contains("토큰")) {
             ErrorResponseDto errorResponse = ErrorResponseDto.builder()
                     .errorCode("TOKEN_LIMIT_EXCEEDED")
                     .message(e.getMessage())
@@ -78,46 +81,77 @@ public class GlobalExceptionHandler {
                 .build();
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
-    
+
+    // --- [Google Gen AI SDK Exception Handlers] ---
+
     /**
-     * 503 Service Unavailable: AI 서버 과부하
+     * ClientException: 4xx 에러 (Bad Request, Quota Exceeded 등)
+     * 메시지 내용을 분석하여 429와 400을 구분합니다.
+     */
+    @ExceptionHandler(ClientException.class)
+    public ResponseEntity<ErrorResponseDto> handleGenAiClientException(ClientException e) {
+        log.warn("GenAI Client Error: {}", e.getMessage());
+
+        // 쿼타 초과 관련 메시지가 포함된 경우 429 처리
+        String message = e.getMessage().toLowerCase();
+        if (message.contains("quota") || message.contains("limit") || message.contains("too many requests")) {
+            ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                    .errorCode("AI_QUOTA_EXCEEDED")
+                    .message("AI 사용량이 일시적으로 많아 처리할 수 없습니다.")
+                    .build();
+            return new ResponseEntity<>(errorResponse, HttpStatus.TOO_MANY_REQUESTS);
+        }
+
+        // 그 외에는 잘못된 요청(400)으로 처리
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("AI_INVALID_REQUEST")
+                .message("AI 요청 처리 중 오류가 발생했습니다. (Client Error)")
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * ServerException: 5xx 에러 (Internal Error, Service Unavailable)
      */
     @ExceptionHandler(ServerException.class)
-    public ResponseEntity<ErrorResponseDto> handleGeminiServerException(ServerException e) {
+    public ResponseEntity<ErrorResponseDto> handleGenAiServerException(ServerException e) {
+        log.error("GenAI Server Error: {}", e.getMessage());
         ErrorResponseDto errorResponse = ErrorResponseDto.builder()
-                .errorCode("AI_SERVER_ERROR")
+                .errorCode("AI_SERVER_BUSY")
                 .message("AI 서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해주세요.")
                 .build();
         return new ResponseEntity<>(errorResponse, HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     /**
-     * 400 Bad Request: AI 클라이언트 에러 (예: 잘못된 모델)
+     * ApiException: GenAI SDK의 최상위 예외
      */
-    @ExceptionHandler(ClientException.class)
-    public ResponseEntity<ErrorResponseDto> handleGeminiClientException(ClientException e) {
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ErrorResponseDto> handleGenAiGeneralException(ApiException e) {
+        log.error("GenAI General API Error: {}", e.getMessage(), e);
         ErrorResponseDto errorResponse = ErrorResponseDto.builder()
-                .errorCode("AI_CLIENT_ERROR")
-                .message("AI 요청 처리 중 오류가 발생했습니다: " + e.getMessage())
+                .errorCode("AI_SERVICE_ERROR")
+                .message("AI 서비스 연결 중 알 수 없는 오류가 발생했습니다.")
                 .build();
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+        return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
+    // --------------------------------------
+
     /**
-     * 415 Unsupported Media Type: 잘못된 Content-Type
-     * (예: multipart/form-data가 필요한 API에 application/json을 보낸 경우)
+     * 415 Unsupported Media Type
      */
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErrorResponseDto> handleHttpMediaTypeNotSupportedException(HttpMediaTypeNotSupportedException e) {
         ErrorResponseDto errorResponse = ErrorResponseDto.builder()
                 .errorCode("INVALID_MEDIA_TYPE")
-                .message("지원하지 않는 Content-Type 입니다. (Expected: " + e.getSupportedMediaTypes() + ")")
+                .message("지원하지 않는 Content-Type 입니다.")
                 .build();
-        return new ResponseEntity<>(errorResponse, HttpStatus.UNSUPPORTED_MEDIA_TYPE); // 415
+        return new ResponseEntity<>(errorResponse, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
     }
 
     /**
-     * 500 Internal Server Error: 위에서 잡지 못한 모든 예상치 못한 에러
+     * 500 Internal Server Error: 예상치 못한 모든 에러
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponseDto> handleGeneralException(Exception e) {

@@ -49,3 +49,5 @@ out/
 
 # Google Cloud Credentials
 gcp-credentials.json
+
+service-account-key.json

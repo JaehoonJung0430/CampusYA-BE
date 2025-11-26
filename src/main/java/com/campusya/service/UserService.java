@@ -8,6 +8,7 @@ import com.campusya.dto.petition.PetitionResponseDto; // 👈 [필수] 추가
 import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.dto.character.CharacterUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -41,4 +42,6 @@ public interface UserService {
 
     Page<PetitionResponseDto> getMyPetitions(Pageable pageable);
     Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable);
+
+    void updateMyCharacter(CharacterUpdateRequestDto dto);
 }

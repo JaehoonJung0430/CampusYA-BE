@@ -3,9 +3,10 @@ package com.campusya.service.impl;
 
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
+import com.campusya.domain.character.CampusCharacter; // 👈 [신규] 추가
 import com.campusya.domain.enums.CharacterImageType;
-import com.campusya.domain.enums.EnrollmentStatus; // 👈 [필수] 추가됨
-import com.campusya.domain.enums.UserType; // 👈 [필수] 추가됨
+import com.campusya.domain.enums.EnrollmentStatus;
+import com.campusya.domain.enums.UserType;
 import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
@@ -18,6 +19,7 @@ import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
+import com.campusya.dto.character.CharacterUpdateRequestDto; // 👈 [신규] 추가
 import com.campusya.repository.board.comment.CommentLikeRepository;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostLikeRepository;
@@ -25,6 +27,7 @@ import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.board.post.PostScrapRepository;
 import com.campusya.repository.character.CharacterImageRepository;
 import com.campusya.repository.character.CharacterRepository;
+import com.campusya.repository.character.CampusCharacterRepository; // 👈 [신규] 추가
 import com.campusya.repository.notice.NoticeScrapRepository;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
@@ -44,7 +47,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.Objects; // 👈 [필수] 추가됨
+import java.util.List; // 👈 [필수] 이 import가 빠져서 에러가 났습니다.
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -57,6 +61,7 @@ public class UserServiceImpl implements UserService {
     private final UserDepartmentRepository userDepartmentRepository;
     private final CharacterRepository characterRepository;
     private final CharacterImageRepository characterImageRepository;
+    private final CampusCharacterRepository campusCharacterRepository; // 👈 [신규] 주입
     private final RedisUtil redisUtil;
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
@@ -78,8 +83,29 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserResponseDto getMyInfo() {
         User user = getCurrentUser();
-        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId()).orElse(null);
+        Long campusId = user.getCampus().getId();
 
+        // 1. 캐릭터 결정 로직
+        Character character = null;
+
+        if (user.getCurrentCharacterId() != null) {
+            character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
+        }
+
+        if (character == null) {
+            List<CampusCharacter> characters = campusCharacterRepository.findAllByCampusId(campusId);
+            character = characters.stream()
+                    .filter(CampusCharacter::getIsDefault)
+                    .map(CampusCharacter::getCharacter)
+                    .findFirst()
+                    .orElse(null);
+             
+             if (character == null && !characters.isEmpty()) {
+                character = characters.get(0).getCharacter();
+            }
+        }
+
+        // 2. 이미지 및 이름 설정
         String homeImageUrl = null;
         String aiImageUrl = null;
         String characterName = null;
@@ -114,32 +140,26 @@ public class UserServiceImpl implements UserService {
     public void updateMyInfo(UserUpdateRequestDto dto) {
         User user = getCurrentUser();
 
-        // 1. 닉네임 유일성 검사
         if (dto.nickname() != null && !user.getNickname().equals(dto.nickname())) {
             if (userRepository.existsByNickname(dto.nickname())) {
                 throw new IllegalArgumentException("이미 사용 중인 닉네임입니다.");
             }
         }
 
-        // 2. '최종 데이터' 상태 조합
         String nextNickname = (dto.nickname() != null) ? dto.nickname() : user.getNickname();
         UserType nextUserType = (dto.userType() != null) ? dto.userType() : user.getUserType();
         Integer nextEntranceYear = (dto.entranceYear() != null) ? dto.entranceYear() : user.getEntranceYear();
         Integer nextGrade = (dto.grade() != null) ? dto.grade() : user.getGrade();
         EnrollmentStatus nextStatus = (dto.enrollmentStatus() != null) ? dto.enrollmentStatus() : user.getEnrollmentStatus();
 
-        // 3. '최종 데이터' 유효성 검사
         validateUpdateInfo(nextUserType, nextEntranceYear, nextGrade, nextStatus);
 
-        // 4. 학적 정보가 아닌 값들(e.g., 졸업생->재학생)을 정제
         Integer finalEntranceYear = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD) ? nextEntranceYear : null;
         EnrollmentStatus finalStatus = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD) ? nextStatus : null;
         Integer finalGrade = (finalStatus == EnrollmentStatus.ENROLLED || finalStatus == EnrollmentStatus.LEAVE_OF_ABSENCE || finalStatus == EnrollmentStatus.MILITARY_LEAVE) ? nextGrade : null;
 
-        // 5. DB 업데이트
         user.update(nextNickname, nextUserType, finalEntranceYear, finalGrade, finalStatus);
 
-        // 6. 학과 정보 업데이트
         if (dto.departments() != null) {
             userDepartmentRepository.deleteAllByUser(user);
             dto.departments().forEach(deptInfo -> {
@@ -155,9 +175,6 @@ public class UserServiceImpl implements UserService {
         }
     }
 
-    /**
-     * 회원정보 수정 DTO 조건부 유효성 검사 헬퍼 메서드
-     */
     private void validateUpdateInfo(UserType userType, Integer entranceYear, Integer grade, EnrollmentStatus status) {
         if (userType == UserType.UNDERGRAD || userType == UserType.GRAD) {
             if (Objects.isNull(entranceYear)) {
@@ -275,5 +292,16 @@ public class UserServiceImpl implements UserService {
         User user = getCurrentUser();
         return signatureRepository.findPetitionsSignedByUser(user, pageable)
                 .map(PetitionResponseDto::fromForList);
+    }
+
+    // 👇 [신규] 캐릭터 변경 로직 구현
+    @Override
+    @Transactional
+    public void updateMyCharacter(CharacterUpdateRequestDto dto) {
+        User user = getCurrentUser();
+        Character character = characterRepository.findById(dto.characterId())
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 캐릭터입니다."));
+        
+        user.updateCurrentCharacter(character.getId());
     }
 }

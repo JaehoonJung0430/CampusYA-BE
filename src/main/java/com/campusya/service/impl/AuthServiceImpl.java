@@ -35,6 +35,8 @@ import org.springframework.security.core.context.SecurityContextHolder; // 👈 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.repository.character.CampusCharacterRepository; // 👈 [추가]
+import com.campusya.domain.character.CampusCharacter;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -61,6 +63,7 @@ public class AuthServiceImpl implements AuthService {
     private final CharacterImageRepository characterImageRepository;
     private final BoardRepository boardRepository;
     private final BoardPinRepository boardPinRepository;
+    private final CampusCharacterRepository campusCharacterRepository;
 
     // --- Redis Key Prefixes --- //
     private static final String AUTH_CODE_PREFIX = "AuthCode_";
@@ -178,8 +181,11 @@ public class AuthServiceImpl implements AuthService {
         String profileData = dto.nickname() + ":" + encodedPassword;
         redisUtil.setData(REG_PROFILE_PREFIX + email, profileData, 10);
         
-        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(campusId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 캠퍼스의 캐릭터를 찾을 수 없습니다."));
+        Character character = campusCharacterRepository.findFirstByCampusIdAndIsDefaultTrue(campusId)
+                .map(CampusCharacter::getCharacter)
+                .orElseGet(() -> campusCharacterRepository.findFirstByCampusId(campusId)
+                        .map(CampusCharacter::getCharacter)
+                        .orElseThrow(() -> new IllegalArgumentException("해당 캠퍼스의 캐릭터를 찾을 수 없습니다.")));
         
         CharacterImage characterImage = characterImageRepository.findFirstByCharacterAndTypeOrderByIdAsc(character, CharacterImageType.HOME)
                 .orElseThrow(() -> new IllegalArgumentException("캐릭터 이미지를 찾을 수 없습니다."));

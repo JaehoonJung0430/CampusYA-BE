@@ -1,59 +1,50 @@
 package com.campusya.service.impl;
 
-// 👇 --- 모든 필수 import 구문 --- 👇
-import com.campusya.domain.ai.AiHistory;
+import com.campusya.domain.ai.AiChatMessage;
+import com.campusya.domain.ai.AiChatRoom;
 import com.campusya.domain.ai.AiUsageLog;
 import com.campusya.domain.board.post.Post;
+import com.campusya.domain.character.AiGreeting;
+import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.character.Character;
-import com.campusya.domain.character.AiGreeting; // 👈 [신규]
-import com.campusya.domain.character.CharacterImage; // 👈 [신규]
-import com.campusya.domain.enums.CharacterImageType; // 👈 [신규]
+import com.campusya.domain.character.CharacterImage;
+import com.campusya.domain.enums.*;
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.user.User;
-import com.campusya.dto.ai.AiAskRequestDto;
-import com.campusya.dto.ai.AiAskResponseDto;
-import com.campusya.dto.ai.AiHistoryResponseDto;
-import com.campusya.dto.ai.AiSourceDto;
-import com.campusya.dto.ai.RandomGreetingResponseDto; // 👈 [신규]
-import com.campusya.repository.ai.AiHistoryRepository;
-import com.campusya.repository.ai.AiUsageLogRepository;
+import com.campusya.dto.ai.*;
+import com.campusya.repository.ai.*;
 import com.campusya.repository.board.post.PostRepository;
-import com.campusya.repository.character.AiGreetingRepository; // 👈 [신규]
-import com.campusya.repository.character.CharacterImageRepository; // 👈 [신규]
-import com.campusya.repository.character.CharacterRepository;
+import com.campusya.repository.character.*;
 import com.campusya.repository.notice.NoticeRepository;
+import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AiService;
+import com.campusya.util.LlmRouter;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.genai.types.GenerateContentResponseUsageMetadata;
+
+// [README 기준 Imports]
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
-import com.google.genai.types.GenerateContentResponseUsageMetadata;
+
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.campusya.domain.enums.UserType;
-import com.campusya.domain.enums.EnrollmentStatus;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
-import java.util.Random; // 👈 [신규]
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
-// 👆 --- 모든 필수 import 구문 --- 👆
 
 @Service
 @RequiredArgsConstructor
@@ -64,8 +55,8 @@ public class AiServiceImpl implements AiService {
     private final ObjectMapper objectMapper;
     private final Random random = new Random();
 
-    private static final int POST_SCORE_THRESHOLD = 3;
-    private static final int NOTICE_SCORE_THRESHOLD = 2;
+    // Vertex AI 모델명 (Flash lite 2.0)
+    private static final String TITLE_GENERATION_MODEL = "gemini-2.0-flash-lite";
 
     @Builder
     private record RetrievedContext(String contextString, List<AiSourceDto> sources) {
@@ -74,344 +65,247 @@ public class AiServiceImpl implements AiService {
             if (sources == null) sources = new ArrayList<>();
         }
     }
-    
-    private record ScoredContent<T>(T content, long score) {}
+
+    private record ScoredContent(AiSourceDto content, double score, String type) {}
 
     private final UserRepository userRepository;
     private final PostRepository postRepository;
     private final NoticeRepository noticeRepository;
-    private final AiHistoryRepository aiHistoryRepository;
+    private final PetitionRepository petitionRepository;
+    private final AiChatRoomRepository aiChatRoomRepository;
+    private final AiChatMessageRepository aiChatMessageRepository;
     private final AiUsageLogRepository aiUsageLogRepository;
     private final CharacterRepository characterRepository;
     private final AiGreetingRepository aiGreetingRepository;
     private final CharacterImageRepository characterImageRepository;
-    private final Client geminiClient;
+    private final CampusCharacterRepository campusCharacterRepository;
+    private final Client client;
+    private final LlmRouter llmRouter;
 
     @Value("${ai.google.chat.model-name}")
-    private String modelName;
+    private String mainModelName;
 
-    @Transactional
+    // --- [1] 채팅방 관리 ---
     @Override
-    public AiAskResponseDto askAi(AiAskRequestDto dto) {
+    public Page<AiChatRoomResponseDto> getMyChatRooms(Pageable pageable) {
         User user = getCurrentUser();
-        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
-                .orElseThrow(() -> new IllegalStateException("해당 캠퍼스의 캐릭터 정보를 찾을 수 없습니다."));
+        return aiChatRoomRepository.findAllByUserOrderByUpdatedAtDesc(user, pageable)
+                .map(AiChatRoomResponseDto::from);
+    }
 
-        checkTokenLimit(user);
-        String recentHistory = getRecentHistory(user);
-        
-        RetrievedContext ragResult = RetrievedContext.builder().build();
-        if (dto.searchInternalData() != null && dto.searchInternalData()) {
-            ragResult = retrieveAndRankContext(dto.question(), user.getCampus().getId());
+    @Override
+    public Page<AiChatMessageResponseDto> getChatMessages(Long roomId, Pageable pageable) {
+        User user = getCurrentUser();
+        AiChatRoom chatRoom = aiChatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new IllegalArgumentException("채팅방을 찾을 수 없습니다."));
+
+        if (!chatRoom.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException("본인의 채팅방만 조회할 수 있습니다.");
+        }
+        return aiChatMessageRepository.findAllByChatRoomOrderByCreatedAtDesc(chatRoom, pageable)
+                .map(msg -> AiChatMessageResponseDto.from(msg, objectMapper));
+    }
+
+    // --- [2] 채팅 로직 (Vertex AI 적용) ---
+    @Override
+    @Transactional
+    public AiChatMessageResponseDto chat(AiAskRequestDto dto) {
+        User user = getCurrentUser();
+        AiChatRoom chatRoom;
+
+        if (dto.roomId() == null) {
+            Character character = null;
+            if (user.getCurrentCharacterId() != null) character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
+            if (character == null) {
+                List<CampusCharacter> chars = campusCharacterRepository.findAllByCampusId(user.getCampus().getId());
+                character = chars.stream().filter(CampusCharacter::getIsDefault).map(CampusCharacter::getCharacter).findFirst().orElseGet(() -> chars.isEmpty() ? null : chars.get(0).getCharacter());
+            }
+            chatRoom = AiChatRoom.builder().user(user).character(character).title("새로운 대화").build();
+            aiChatRoomRepository.save(chatRoom);
+        } else {
+            chatRoom = aiChatRoomRepository.findById(dto.roomId()).orElseThrow(() -> new IllegalArgumentException("채팅방 없음"));
+            if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("권한 없음");
         }
 
-        String finalPrompt = buildFinalPrompt(user, character, recentHistory, ragResult.contextString(), dto.question());
+        saveMessage(chatRoom, "USER", dto.question(), null);
 
-        GenerateContentConfig generationConfig = GenerateContentConfig.builder()
-                .maxOutputTokens(4096)
-                .build();
+        AiRoutingResponse routing = llmRouter.classify(dto.question());
+        RetrievedContext ragResult = routing.needsSearch() ? smartRetrieve(dto.question(), user.getCampus().getId(), routing) : new RetrievedContext(null, List.of());
 
-        GenerateContentResponse response = geminiClient.models.generateContent(modelName, finalPrompt, generationConfig);
-        String answer = response.text();
-
-        // 
-        // 👈 [수정] saveAiHistory 호출 시 RAG 결과(sources)도 함께 전달
-        AiHistory savedHistory = saveAiHistory(user, dto.question(), answer, ragResult.sources());
-        //
+        // [수정] 누락된 recentHistory 변수 정의 복구
+        String recentHistory = getRecentContext(chatRoom);
         
-        logTokenUsage(user, savedHistory, response.usageMetadata().orElse(null));
+        String finalPrompt = buildFinalPrompt(user, chatRoom, recentHistory, ragResult.contextString(), dto.question());
 
-        return AiAskResponseDto.builder()
-                .aiHistoryId(savedHistory.getId())
-                .answer(answer)
-                .sources(ragResult.sources())
-                .build();
+        String answer;
+        GenerateContentResponse response;
+        try {
+            GenerateContentConfig config = GenerateContentConfig.builder()
+                    .maxOutputTokens(4096)
+                    .temperature(0.7f)
+                    .build();
+
+            response = client.models.generateContent(mainModelName, finalPrompt, config);
+            answer = response.text();
+
+        } catch (Exception e) {
+            log.error("AI Error", e);
+            throw new RuntimeException("AI 답변 생성 실패", e);
+        }
+
+        String jsonSources = null;
+        try {
+            if (!ragResult.sources().isEmpty()) jsonSources = objectMapper.writeValueAsString(ragResult.sources());
+        } catch (Exception e) {}
+        
+        AiChatMessage savedAnswer = saveMessage(chatRoom, "ASSISTANT", answer, jsonSources);
+
+        if ("새로운 대화".equals(chatRoom.getTitle())) {
+            CompletableFuture.runAsync(() -> generateAndSaveTitle(chatRoom.getId(), dto.question()));
+        }
+
+        logTokenUsage(user, chatRoom, response);
+
+        return AiChatMessageResponseDto.from(savedAnswer, objectMapper);
     }
 
-    @Override
-    public Page<AiHistoryResponseDto> getAiHistory(Pageable pageable) {
-        User user = getCurrentUser();
-        return aiHistoryRepository.findAllByUserOrderByCreatedAtDesc(user, pageable)
-                // 
-                // 👈 [수정] from 메서드에 objectMapper를 전달하여 JSON을 파싱하도록 함
-                .map(history -> AiHistoryResponseDto.from(history, objectMapper));
-                //
+    private void generateAndSaveTitle(Long chatRoomId, String firstQuestion) {
+        try {
+            Thread.sleep(1000);
+            String prompt = "Summarize into a noun title under 15 chars: " + firstQuestion;
+            GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
+            String title = response.text().trim().replace("\"", "");
+            
+            aiChatRoomRepository.findById(chatRoomId).ifPresent(room -> {
+                room.updateTitle(title);
+                aiChatRoomRepository.save(room);
+            });
+        } catch (Exception e) {
+            log.error("Title Gen Error", e);
+        }
     }
-    
-    /**
-     * [신규] Task 2: 랜덤 인사말 및 홈 캐릭터 이미지 조회
-     */
+
+    private void updateChatRoomTitle(Long chatRoomId, String title) {
+        // 트랜잭션 처리를 위해 별도 서비스 메서드로 분리하거나, 여기서 Repository 호출
+        aiChatRoomRepository.findById(chatRoomId).ifPresent(room -> {
+            room.updateTitle(title);
+            aiChatRoomRepository.save(room);
+        });
+    }
+
+    private void logTokenUsage(User user, AiChatRoom room, GenerateContentResponse response) {
+        // response.usageMetadata()는 Optional을 반환함 (에러 로그 기반 확인)
+        response.usageMetadata().ifPresent(metadata -> {
+            // 내부 메서드들도 Optional<Integer> 반환 (Javadoc 기준)
+            int p = metadata.promptTokenCount().orElse(0);
+            int c = metadata.candidatesTokenCount().orElse(0);
+            int t = metadata.totalTokenCount().orElse(0);
+
+            AiUsageLog usageLog = AiUsageLog.builder()
+                    .user(user)
+                    .chatRoom(room)
+                    .promptTokens(p)
+                    .completionTokens(c)
+                    .totalTokens(t)
+                    .usageDate(LocalDate.now())
+                    .build();
+            
+            aiUsageLogRepository.save(usageLog);
+        });
+    }
+
+    // --- [3] RAG 및 유틸리티 (기존 로직 유지) ---
+    private RetrievedContext smartRetrieve(String question, Long campusId, AiRoutingResponse routing) {
+        List<ScoredContent> candidates = new ArrayList<>();
+        String keywordQuery = String.join(" | ", routing.keywords());
+
+        if (routing.intents().contains(AiSearchType.NOTICE)) {
+            List<Notice> notices = noticeRepository.findByKeywordFTS(keywordQuery, campusId);
+            for (Notice n : notices) {
+                double score = calculateScore(routing.strategy(), 1.0, n.getViewCount() + n.getScrapCount() * 2, n.getCreatedAt().toLocalDate());
+                candidates.add(new ScoredContent(AiSourceDto.from(n), score, "NOTICE"));
+            }
+        }
+        if (routing.intents().contains(AiSearchType.POST)) {
+            List<Post> posts = postRepository.findByKeywordFTS(keywordQuery, campusId);
+            for (Post p : posts) {
+                double score = calculateScore(routing.strategy(), 0.8, p.getViewCount() + p.getLikeCount() + p.getScrapCount() * 2, p.getCreatedAt().toLocalDate());
+                candidates.add(new ScoredContent(AiSourceDto.from(p), score, "POST"));
+            }
+        }
+
+        List<AiSourceDto> finalSources = candidates.stream()
+                .sorted(Comparator.comparingDouble(ScoredContent::score).reversed())
+                .limit(4)
+                .map(ScoredContent::content)
+                .collect(Collectors.toList());
+
+        String contextStr = finalSources.stream()
+                .map(s -> String.format("[%s] %s (링크: %s)", s.sourceType(), s.title(), s.originalUrl()))
+                .collect(Collectors.joining("\n\n"));
+
+        return new RetrievedContext(contextStr, finalSources);
+    }
+
+    private double calculateScore(AiSearchStrategy strategy, double similarity, double popularity, LocalDate date) {
+        double recencyScore = 1.0 / (1.0 + (ChronoUnit.DAYS.between(date, LocalDate.now()) / 30.0));
+        return (similarity * strategy.getSimWeight()) + (Math.log1p(popularity) * strategy.getPopWeight()) + (recencyScore * strategy.getRecWeight());
+    }
+
+    private AiChatMessage saveMessage(AiChatRoom room, String role, String content, String sources) {
+        return aiChatMessageRepository.save(AiChatMessage.builder().chatRoom(room).role(role).content(content).sources(sources).build());
+    }
+
+    private String getRecentContext(AiChatRoom room) {
+        List<AiChatMessage> messages = aiChatMessageRepository.findTop4ByChatRoomOrderByCreatedAtDesc(room);
+        Collections.reverse(messages);
+        StringBuilder sb = new StringBuilder();
+        if (room.getSummary() != null) sb.append("[요약] ").append(room.getSummary()).append("\n\n");
+        for (AiChatMessage msg : messages) {
+            sb.append(msg.getRole().equals("USER") ? "User: " : "AI: ").append(msg.getContent()).append("\n");
+        }
+        return sb.toString();
+    }
+
     @Override
     public RandomGreetingResponseDto getRandomGreeting() {
         User user = getCurrentUser();
-        Character character = characterRepository.findFirstByCampusIdOrderByIdAsc(user.getCampus().getId())
-                .orElse(null);
+        Long campusId = user.getCampus().getId();
+        Character character = null;
 
-        String greeting;
-        String imageUrl;
-        String defaultGreeting = "환영합니다! 오늘은 어떤 걸 도와드릴까요?";
-        String defaultImage = User.DEFAULT_PROFILE_IMAGE_URL;
-
+        if (user.getCurrentCharacterId() != null) {
+            character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
+        }
         if (character == null) {
-            // Case 1: 캠퍼스에 캐릭터가 배정되지 않음
-            greeting = defaultGreeting;
-            imageUrl = defaultImage;
-        } else {
-            // Case 2: 캐릭터가 있음 -> 랜덤 인사말 조회
-            List<AiGreeting> greetings = aiGreetingRepository.findAllByCharacterAndIsActiveTrue(character);
-            if (greetings.isEmpty()) {
-                greeting = defaultGreeting;
-            } else {
-                greeting = greetings.get(random.nextInt(greetings.size())).getMessage();
-            }
-
-            // Case 3: 캐릭터가 있음 -> 랜덤 'HOME' 이미지 조회
-            List<CharacterImage> images = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
-            if (images.isEmpty()) {
-                imageUrl = defaultImage;
-            } else {
-                imageUrl = images.get(random.nextInt(images.size())).getImageUrl();
-            }
+            List<CampusCharacter> characters = campusCharacterRepository.findAllByCampusId(campusId);
+            character = characters.stream().filter(CampusCharacter::getIsDefault).map(CampusCharacter::getCharacter).findFirst()
+                    .orElseGet(() -> characters.isEmpty() ? null : characters.get(0).getCharacter());
         }
 
-        return RandomGreetingResponseDto.builder()
-                .aiGreeting(greeting)
-                .homeCharacterImageUrl(imageUrl)
-                .build();
+        String greeting = "환영합니다!", imageUrl = User.DEFAULT_PROFILE_IMAGE_URL;
+        if (character != null) {
+            List<AiGreeting> greetings = aiGreetingRepository.findAllByCharacterAndIsActiveTrue(character);
+            if (!greetings.isEmpty()) greeting = greetings.get(random.nextInt(greetings.size())).getMessage();
+            List<CharacterImage> images = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
+            if (!images.isEmpty()) imageUrl = images.get(random.nextInt(images.size())).getImageUrl();
+        }
+        return RandomGreetingResponseDto.builder().aiGreeting(greeting).homeCharacterImageUrl(imageUrl).build();
     }
-    
-    // --- (Helper Methods) ---
+
+    private String buildFinalPrompt(User user, AiChatRoom room, String history, String context, String question) {
+        Character c = room.getCharacter();
+        String rag = (context != null && !context.isEmpty()) ? "\n[참고 자료]\n" + context : "";
+        return String.format("[페르소나: %s(%s)]\n%s님(%s)\n%s\n%s\n\n[질문]\n%s",
+                c.getName(), c.getTone(), user.getNickname(), getUserStatusDescription(user), history, rag, question);
+    }
+
+    private String getUserStatusDescription(User user) {
+        return user.getUserType() == UserType.UNDERGRAD && user.getEnrollmentStatus() == EnrollmentStatus.ENROLLED 
+                ? user.getGrade() + "학년" : "학생";
+    }
 
     private User getCurrentUser() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByEmail(email).orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
-    }
-
-    private void checkTokenLimit(User user) {
-        Integer usedTokens = aiUsageLogRepository.findTotalTokensUsedTodayByUser(user, LocalDate.now());
-        usedTokens = (usedTokens == null) ? 0 : usedTokens;
-        if (usedTokens >= user.getDailyTokenLimit()) {
-            throw new IllegalStateException("일일 토큰 사용량을 모두 소진했습니다. 내일 다시 시도해주세요.");
-        }
-    }
-
-    // 👇 [수정] retrieveAndRankContext 메소드 (campusId 파라미터 추가)
-    private RetrievedContext retrieveAndRankContext(String question, Long campusId) {
-        List<String> keywords = Arrays.asList(question.toLowerCase().split("\\s+"));
-        String ftsQuery = String.join(" | ", keywords); 
-
-        // 👇 [수정] FTS 쿼리 헬퍼 메소드 호출부를 단순화합니다.
-        List<Post> posts = postRepository.findByKeywordFTS(ftsQuery, campusId);
-        List<Notice> notices = noticeRepository.findByKeywordFTS(ftsQuery, campusId);
-
-        // 3. 관련도 필터링 및 정렬
-        List<Post> rankedPosts = posts.stream()
-                .map(post -> {
-                    String fullText = (post.getTitle() + " " + post.getContent()).toLowerCase();
-                    long score = keywords.stream().mapToLong(keyword -> countOccurrences(fullText, keyword)).sum();
-                    return new ScoredContent<>(post, score);
-                })
-                .filter(scored -> scored.score() >= POST_SCORE_THRESHOLD)
-                .sorted(
-                    Comparator.comparing((ScoredContent<Post> p) -> p.content().getLikeCount()).reversed()
-                              .thenComparingLong(ScoredContent::score).reversed()
-                )
-                .limit(3)
-                .map(ScoredContent::content)
-                .toList();
-
-        List<Notice> rankedNotices = notices.stream()
-                .map(notice -> {
-                    String fullText = (notice.getTitle() + " " + notice.getSummary()).toLowerCase();
-                    long score = keywords.stream().mapToLong(keyword -> countOccurrences(fullText, keyword)).sum();
-                    return new ScoredContent<>(notice, score);
-                })
-                .filter(scored -> scored.score() >= NOTICE_SCORE_THRESHOLD)
-                .sorted(
-                    Comparator.comparingLong((ScoredContent<Notice> n) -> n.score()).reversed()
-                              .thenComparing(n -> n.content().getCreatedAt()).reversed()
-                )
-                .limit(2)
-                .map(ScoredContent::content)
-                .toList();
-
-        // 4. 프롬프트 생성
-        String postContext = rankedPosts.stream()
-                .map(p -> "게시글 제목: " + p.getTitle() + "\n내용: " + p.getContent())
-                .collect(Collectors.joining("\n\n"));
-        String noticeContext = rankedNotices.stream()
-                .map(n -> "공지사항 제목: " + n.getTitle() + "\n내용: " + n.getSummary())
-                .collect(Collectors.joining("\n\n"));
-
-        String contextString = Stream.of(postContext, noticeContext).filter(s -> !s.isEmpty()).collect(Collectors.joining("\n\n---\n\n"));
-
-        // 5. 출처 생성
-        List<AiSourceDto> sources = new ArrayList<>();
-        rankedPosts.forEach(post -> sources.add(AiSourceDto.from(post)));
-        rankedNotices.forEach(notice -> sources.add(AiSourceDto.from(notice)));
-        
-        return new RetrievedContext(contextString, sources);
-    }
-
-    private long countOccurrences(String text, String keyword) {
-        long count = 0;
-        if (keyword == null || keyword.isEmpty() || text == null || text.isEmpty()) {
-            return 0;
-        }
-        int index = text.indexOf(keyword);
-        while (index != -1) {
-            count++;
-            index = text.indexOf(keyword, index + keyword.length());
-        }
-        return count;
-    }
-
-    private String getRecentHistory(User user) {
-        List<AiHistory> historyList = aiHistoryRepository.findTop3ByUserOrderByIdDesc(user);
-        Collections.reverse(historyList);
-        
-        StringBuilder historyBuilder = new StringBuilder();
-        historyList.forEach(history -> {
-            historyBuilder.append("사용자: ").append(history.getQuestion()).append("\n");
-            historyBuilder.append("AI: ").append(history.getAnswer()).append("\n");
-        });
-        return historyBuilder.toString();
-    }
-
-    /**
-     * AI에게 전달할 최종 프롬프트를 구성합니다.
-     */
-    private String buildFinalPrompt(User user, Character character, String recentHistory, String context, String question) {
-        
-        // 1. 사용자의 현재 상태를 동적으로 생성 (e.g., "3학년 재학 중이셔", "교수님이셔")
-        String userStatus = getUserStatusDescription(user); 
-
-        // 2. AI 페르소나, 사용자 정보, 임무를 명확히 분리
-        String personalInfo = String.format(
-                "[AI 페르소나]\n" +
-                "너의 이름은 '%s'이고, '%s' 말투를 사용하는 %s. " +
-                "항상 대학교 동기처럼 친절하고 명확하게 답변해줘.\n\n" +
-                "[사용자 정보]\n" +
-                "너는 지금 '%s'님과 대화하고 있어. " +
-                "'%s'님은 %s %s 소속이고, %s.",
-                character.getName(), character.getTone(), character.getPersonality(),
-                user.getNickname(),
-                user.getNickname(),
-                user.getCampus().getSchool().getName(),
-                user.getCampus().getName(),
-                userStatus // 👈 "3학년 재학 중이셔" 등이 여기에 적용됨
-        );
-
-        String historyContext = "";
-        if (recentHistory != null && !recentHistory.isEmpty()) {
-            historyContext = "\n\n[이전 대화 기록]\n" + recentHistory;
-        }
-
-        String ragContext;
-        if (context != null && !context.isEmpty()) {
-            // [수정] 1. RAG (searchInternalData=true)
-            // 자료에 없어도 일반 지식으로 답변하도록 규칙 변경
-            ragContext = "\n\n[참고 자료 및 규칙]\n" +
-                         "**최대한 아래 [참고 자료]를 바탕으로** 답변해줘. " +
-                         "만약 자료에 내용이 없다면, 너의 일반 지식을 사용해서 답변해도 좋아.\n" +
-                         "자료를 참고해서 답변한 경우에는, 답변 마지막에 **반드시 [출처] 태그를 사용**해서 참고한 자료의 제목을 명시해줘.\n\n" +
-                         "[참고 자료]\n" + context;
-        } else {
-            // [수정] 2. 일반 대화 (searchInternalData=false)
-            // 참고 자료가 없을 때 (일반 대화 시)의 규칙
-            ragContext = "\n\n[규칙]\n" +
-                         "너의 일반 지식을 바탕으로 자유롭게 답변해줘.";
-        }
-
-        return personalInfo +
-               historyContext +
-               ragContext +
-               "\n\n---\n\n" +
-               "[질문]\n" + question;
-    }
-
-    /**
-     * [신규] 사용자의 타입과 학적 상태에 따라 AI에게 전달할 '상태 설명'을 동적으로 생성합니다.
-     * (e.g., "3학년 재학 중이셔", "졸업생이셔", "교수님이셔")
-     */
-    private String getUserStatusDescription(User user) {
-        UserType type = user.getUserType();
-        EnrollmentStatus status = user.getEnrollmentStatus(); // Null 가능
-        Integer grade = user.getGrade(); // Null 가능
-
-        switch (type) {
-            case PROFESSOR:
-                return "교수님이셔.";
-            case STAFF:
-                return "교직원이셔.";
-            case ETC:
-                return "관계자분이셔.";
-
-            case UNDERGRAD:
-            case GRAD:
-                // 학생 또는 대학원생
-                if (status == null) {
-                    return "학생이셔."; // (데이터 규칙상 이 경우는 없어야 하지만, 방어 코드)
-                }
-                
-                switch (status) {
-                    case GRADUATED:
-                        return "졸업생이셔."; // (grade는 null)
-                    case DROPPED_OUT:
-                        return "자퇴생이셔."; // (grade는 null)
-                    case ENROLLED:
-                        return String.format("%d학년 재학 중이셔.", grade); 
-                    case LEAVE_OF_ABSENCE:
-                        return String.format("%d학년 휴학 중이셔.", grade);
-                    case MILITARY_LEAVE:
-                        return String.format("%d학년 군휴학 중이셔.", grade);
-                    default:
-                        return "학생이셔.";
-                }
-
-            default:
-                return "사용자셔.";
-        }
-    }
-    
-    /**
-     * [수정] AiHistory 저장 시 RAG 출처(sources) 목록을 JSON 문자열로 직렬화하여 함께 저장
-     */
-    private AiHistory saveAiHistory(User user, String question, String answer, List<AiSourceDto> sources) {
-        String jsonSources = null;
-        if (sources != null && !sources.isEmpty()) {
-            try {
-                // 👈 [신규] List<AiSourceDto>를 JSON 문자열로 변환
-                jsonSources = objectMapper.writeValueAsString(sources);
-            } catch (Exception e) {
-                // 👈 [신규] 직렬화 실패 시 에러 로깅 (DB에는 null로 저장됨)
-                log.error("AiHistory 'sources' JSON 직렬화 실패 (User: {}): {}", user.getId(), e.getMessage());
-            }
-        }
-        
-        AiHistory history = AiHistory.builder()
-                .user(user)
-                .question(question)
-                .answer(answer)
-                .sources(jsonSources) // 👈 [신규] JSON 문자열 저장
-                .build();
-        return aiHistoryRepository.save(history);
-    }
-
-    private void logTokenUsage(User user, AiHistory history, GenerateContentResponseUsageMetadata usageMetadata) {
-        int promptTokens = 0;
-        int completionTokens = 0;
-        int totalTokens = 0;
-
-        if (usageMetadata != null) {
-            promptTokens = usageMetadata.promptTokenCount().orElse(0);
-            completionTokens = usageMetadata.candidatesTokenCount().orElse(0);
-            totalTokens = usageMetadata.totalTokenCount().orElse(0);
-        }
-
-        AiUsageLog usageLog = AiUsageLog.builder()
-                .user(user).aiHistory(history).promptTokens(promptTokens)
-                .completionTokens(completionTokens).totalTokens(totalTokens).build();
-        aiUsageLogRepository.save(usageLog);
+        return userRepository.findByEmail(SecurityContextHolder.getContext().getAuthentication().getName())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
     }
 }

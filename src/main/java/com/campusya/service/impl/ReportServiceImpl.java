@@ -1,7 +1,7 @@
 // src/main/java/com/campusya/service/impl/ReportServiceImpl.java
 package com.campusya.service.impl;
 
-import com.campusya.domain.ai.AiHistory;
+import com.campusya.domain.ai.AiChatMessage;
 import com.campusya.domain.board.comment.Comment;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.enums.ReportTargetType;
@@ -11,7 +11,7 @@ import com.campusya.domain.report.ReportReason;
 import com.campusya.domain.user.User;
 import com.campusya.dto.report.ReportCreateRequestDto;
 import com.campusya.dto.report.ReportReasonResponseDto;
-import com.campusya.repository.ai.AiHistoryRepository;
+import com.campusya.repository.ai.AiChatMessageRepository;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.petition.PetitionRepository; // 👈 [추가] Import 필요
@@ -38,7 +38,7 @@ public class ReportServiceImpl implements ReportService {
     private final UserRepository userRepository;
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
-    private final AiHistoryRepository aiHistoryRepository;
+    private final AiChatMessageRepository aiChatMessageRepository;
     private final PetitionRepository petitionRepository; // 👈 [추가] 의존성 주입 필드 추가
 
     private static final int POST_REPORT_THRESHOLD = 10;
@@ -95,10 +95,13 @@ public class ReportServiceImpl implements ReportService {
             comment.markAsReported(COMMENT_REPORT_THRESHOLD);
 
         } else if (dto.targetType() == ReportTargetType.AI_RESPONSE) {
-            AiHistory history = aiHistoryRepository.findById(dto.targetId())
+            // 👇 [수정] AiHistory -> AiChatMessage로 변경
+            AiChatMessage message = aiChatMessageRepository.findById(dto.targetId())
                     .orElseThrow(() -> new IllegalArgumentException("신고할 AI 대화 내용을 찾을 수 없습니다."));
             
-            if (!history.getUser().getId().equals(reporter.getId())) {
+            // 🚨 [보안] 본인의 AI 대화만 신고 가능 (프라이버시 보호)
+            // Message -> ChatRoom -> User 순서로 접근
+            if (!message.getChatRoom().getUser().getId().equals(reporter.getId())) {
                 throw new AccessDeniedException("본인의 AI 대화 내용만 신고할 수 있습니다.");
             }
 
