@@ -8,6 +8,7 @@ import com.campusya.dto.petition.PetitionResponseDto; // 👈 [필수] 추가
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
 import com.campusya.dto.user.PasswordUpdateRequestDto;
+import com.campusya.dto.character.CharacterUpdateRequestDto;
 import com.campusya.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -192,5 +193,12 @@ public class UserController {
     @GetMapping("/me/signed-petitions")
     public ResponseEntity<Page<PetitionResponseDto>> getMySignedPetitions(@ParameterObject Pageable pageable) {
         return ResponseEntity.ok(userService.getMySignedPetitions(pageable));
+    }
+
+    @Operation(summary = "내 메인 캐릭터 변경", description = "홈 화면과 AI 채팅 기본값으로 사용할 캐릭터를 변경합니다.")
+    @PatchMapping("/me/character")
+    public ResponseEntity<Void> updateMyCharacter(@RequestBody @Validated CharacterUpdateRequestDto dto) {
+        userService.updateMyCharacter(dto);
+        return ResponseEntity.ok().build();
     }
 }
