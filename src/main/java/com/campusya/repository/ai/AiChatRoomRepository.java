@@ -5,11 +5,12 @@ import com.campusya.domain.user.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
 
-@Repository
 public interface AiChatRoomRepository extends JpaRepository<AiChatRoom, Long> {
     
-    // 내 채팅방 목록 조회 (최신 업데이트순 정렬)
-    Page<AiChatRoom> findAllByUserOrderByUpdatedAtDesc(User user, Pageable pageable);
+    // [기존] findAllByUserOrderByUpdatedAtDesc -> [삭제]
+
+    // [변경] 고정된 방(IsPinned=true)이 먼저 오고, 그 안에서 최신순 정렬
+    // (True가 1, False가 0으로 취급되므로 Desc하면 True가 위로 옴)
+    Page<AiChatRoom> findAllByUserOrderByIsPinnedDescUpdatedAtDesc(User user, Pageable pageable);
 }

@@ -1,9 +1,8 @@
-// src/main/java/com/campusya/service/impl/HomeServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.character.AiGreeting;
-import com.campusya.domain.character.CampusCharacter; // 👈 [신규]
+import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.enums.CharacterImageType;
@@ -11,12 +10,11 @@ import com.campusya.domain.user.User;
 import com.campusya.dto.home.BoardHomeDto;
 import com.campusya.dto.home.HomeResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
-import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.repository.board.BoardRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.character.AiGreetingRepository;
-import com.campusya.repository.character.CampusCharacterRepository; // 👈 [신규]
+import com.campusya.repository.character.CampusCharacterRepository;
 import com.campusya.repository.character.CharacterImageRepository;
 import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
@@ -43,7 +41,7 @@ public class HomeServiceImpl implements HomeService {
     private final NoticeRepository noticeRepository;
     private final BoardRepository boardRepository; 
     private final PostRepository postRepository;
-    private final CampusCharacterRepository campusCharacterRepository; // 👈 [신규] 주입
+    private final CampusCharacterRepository campusCharacterRepository;
 
     private final Random random = new Random();
 
@@ -52,34 +50,26 @@ public class HomeServiceImpl implements HomeService {
         User user = getCurrentUser();
         Long campusId = user.getCampus().getId();
 
-        // 1. 캐릭터 결정 로직 (AiServiceImpl과 동일하게 맞춤)
+        // 1. 캐릭터 결정 로직
         Character character = null;
 
-        // 1-1. 유저가 선택한 캐릭터가 있는지 확인
         if (user.getCurrentCharacterId() != null) {
             character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
         }
 
-        // 1-2. 없다면 캠퍼스의 기본(Default) 캐릭터 조회
         if (character == null) {
             List<CampusCharacter> characters = campusCharacterRepository.findAllByCampusId(campusId);
-            
             character = characters.stream()
-                    .filter(CampusCharacter::getIsDefault) // 👈 [수정] CampusCharacter의 메서드 사용
+                    .filter(CampusCharacter::getIsDefault)
                     .map(CampusCharacter::getCharacter)
                     .findFirst()
-                    .orElse(null);
-            
-            // 1-3. 기본도 없으면 아무거나 하나 선택
-            if (character == null && !characters.isEmpty()) {
-                character = characters.get(0).getCharacter();
-            }
+                    .orElseGet(() -> characters.isEmpty() ? null : characters.get(0).getCharacter());
         }
 
         // 2. 캐릭터 정보를 바탕으로 UserResponseDto 생성
         UserResponseDto userInfo = buildUserResponseDto(user, character);
 
-        // 3. 캐릭터 정보를 바탕으로 AI 인사말 조회 (랜덤)
+        // 3. 캐릭터 정보를 바탕으로 AI 인사말 조회
         String aiGreeting = getAiGreeting(character);
 
         // 4. 최신 공지사항 5개 조회
@@ -122,17 +112,16 @@ public class HomeServiceImpl implements HomeService {
         if (character != null) {
             characterName = character.getName();
             
-            // [수정] HOME 이미지는 여러 개일 수 있으므로 랜덤 선택 (없으면 null)
+            // [수정] HOME 이미지는 랜덤
             List<CharacterImage> homeImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
             if (!homeImages.isEmpty()) {
                 homeImageUrl = homeImages.get(random.nextInt(homeImages.size())).getImageUrl();
+            } else {
+                homeImageUrl = character.getSelectionImageUrl(); // 없으면 대표 이미지
             }
 
-            // [수정] AI 이미지는 대표 이미지 하나만 쓰거나, 얘도 랜덤 (보통 채팅방 프사는 고정이 좋으므로 첫 번째 사용)
-            List<CharacterImage> aiImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.AI);
-            if (!aiImages.isEmpty()) {
-                aiImageUrl = aiImages.get(0).getImageUrl(); // AI 프사는 고정 (첫 번째)
-            }
+            // [수정] AI 이미지는 대표 이미지(selectionImageUrl) 사용 (CharacterImageType.AI 삭제됨)
+            aiImageUrl = character.getSelectionImageUrl();
         }
 
         return UserResponseDto.builder()
@@ -148,9 +137,6 @@ public class HomeServiceImpl implements HomeService {
                 .grade(user.getGrade())
                 .entranceYear(user.getEntranceYear())
                 .enrollmentStatus(user.getEnrollmentStatus())
-                .departments(user.getDepartments().stream()
-                        .map(UserDepartmentResponseDto::from)
-                        .collect(Collectors.toList()))
                 .build();
     }
 

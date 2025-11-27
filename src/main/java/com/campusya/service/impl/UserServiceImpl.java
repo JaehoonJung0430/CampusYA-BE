@@ -1,9 +1,8 @@
-// src/main/java/com/campusya/service/impl/UserServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
-import com.campusya.domain.character.CampusCharacter; // 👈 [신규] 추가
+import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.enums.CharacterImageType;
 import com.campusya.domain.enums.EnrollmentStatus;
 import com.campusya.domain.enums.UserType;
@@ -19,7 +18,7 @@ import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
-import com.campusya.dto.character.CharacterUpdateRequestDto; // 👈 [신규] 추가
+import com.campusya.dto.character.CharacterUpdateRequestDto;
 import com.campusya.repository.board.comment.CommentLikeRepository;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostLikeRepository;
@@ -27,7 +26,7 @@ import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.board.post.PostScrapRepository;
 import com.campusya.repository.character.CharacterImageRepository;
 import com.campusya.repository.character.CharacterRepository;
-import com.campusya.repository.character.CampusCharacterRepository; // 👈 [신규] 추가
+import com.campusya.repository.character.CampusCharacterRepository;
 import com.campusya.repository.notice.NoticeScrapRepository;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
@@ -47,8 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.List; // 👈 [필수] 이 import가 빠져서 에러가 났습니다.
+import java.util.List;
 import java.util.Objects;
+import java.util.Random;
 import java.util.stream.Collectors;
 
 @Service
@@ -61,7 +61,7 @@ public class UserServiceImpl implements UserService {
     private final UserDepartmentRepository userDepartmentRepository;
     private final CharacterRepository characterRepository;
     private final CharacterImageRepository characterImageRepository;
-    private final CampusCharacterRepository campusCharacterRepository; // 👈 [신규] 주입
+    private final CampusCharacterRepository campusCharacterRepository;
     private final RedisUtil redisUtil;
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
@@ -73,6 +73,7 @@ public class UserServiceImpl implements UserService {
     private final PostScrapRepository postScrapRepository;
     private final PetitionRepository petitionRepository;
     private final SignatureRepository signatureRepository;
+    private final Random random = new Random();
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -98,11 +99,7 @@ public class UserServiceImpl implements UserService {
                     .filter(CampusCharacter::getIsDefault)
                     .map(CampusCharacter::getCharacter)
                     .findFirst()
-                    .orElse(null);
-             
-             if (character == null && !characters.isEmpty()) {
-                character = characters.get(0).getCharacter();
-            }
+                    .orElseGet(() -> characters.isEmpty() ? null : characters.get(0).getCharacter());
         }
 
         // 2. 이미지 및 이름 설정
@@ -112,10 +109,17 @@ public class UserServiceImpl implements UserService {
 
         if (character != null) {
             characterName = character.getName();
-            homeImageUrl = characterImageRepository.findFirstByCharacterAndTypeOrderByIdAsc(character, CharacterImageType.HOME)
-                    .map(CharacterImage::getImageUrl).orElse(null);
-            aiImageUrl = characterImageRepository.findFirstByCharacterAndTypeOrderByIdAsc(character, CharacterImageType.AI)
-                    .map(CharacterImage::getImageUrl).orElse(null);
+            
+            // [수정] HOME 이미지는 랜덤
+            List<CharacterImage> homeImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
+            if (!homeImages.isEmpty()) {
+                homeImageUrl = homeImages.get(random.nextInt(homeImages.size())).getImageUrl();
+            } else {
+                homeImageUrl = character.getSelectionImageUrl();
+            }
+
+            // [수정] AI 이미지는 대표 이미지로 고정 (CharacterImageType.AI 삭제됨)
+            aiImageUrl = character.getSelectionImageUrl();
         }
 
         return UserResponseDto.builder()
@@ -294,7 +298,6 @@ public class UserServiceImpl implements UserService {
                 .map(PetitionResponseDto::fromForList);
     }
 
-    // 👇 [신규] 캐릭터 변경 로직 구현
     @Override
     @Transactional
     public void updateMyCharacter(CharacterUpdateRequestDto dto) {

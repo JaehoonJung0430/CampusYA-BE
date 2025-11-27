@@ -28,7 +28,6 @@ public class AiChatRoom {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    // 이 채팅방이 생성될 때 선택된 캐릭터 (박제용)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "character_id", nullable = false)
     private Character character;
@@ -36,17 +35,17 @@ public class AiChatRoom {
     private String title;
 
     @Column(columnDefinition = "TEXT")
-    private String summary; // 대화 맥락 요약본
+    private String summary;
 
     private Boolean isPinned = false;
     
-    private String lastMessageContent; // 목록 미리보기용
+    private String lastMessageContent;
 
     @CreatedDate
     private LocalDateTime createdAt;
 
     @LastModifiedDate
-    private LocalDateTime updatedAt; // 정렬 기준 (최신 대화순)
+    private LocalDateTime updatedAt;
 
     @Builder
     public AiChatRoom(User user, Character character, String title) {
