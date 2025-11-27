@@ -1,4 +1,4 @@
-#  CampusYa API Server (Backend)
+\#  CampusYa API Server (Backend)
 
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.java.net/)
 [![Spring](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?style=for-the-badge&logo=spring&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -29,7 +29,7 @@ CampusYa: 대학생을 위한 AI 기반 생활 도우미 & 커뮤니티 플랫�
 * **File Storage:** AWS S3
 * **Authentication:** Spring Security & JWT (Access/Refresh Token)
 * **API Docs:** Springdoc (Swagger-UI)
-* **AI:** Google Gemini (`gemini-1.5-flash`)
+* **AI:** Google Gemini
 
 ---
 

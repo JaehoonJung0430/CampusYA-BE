@@ -12,10 +12,6 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-/**
- * AI API 호출 시 사용된 토큰 양을 기록하는 로그 엔티티입니다.
- * 일일 사용량 제한, 비용 관리 등에 사용될 수 있습니다.
- */
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -31,28 +27,30 @@ public class AiUsageLog {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    // 👇 [수정] 기존 AiHistory 대신 채팅방(AiChatRoom) ID를 저장합니다.
+    // (채팅방이 삭제되더라도 로그는 남아야 할 수도 있으므로 nullable 허용, 혹은 FK 제약조건에 따라 정책 결정)
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "ai_history_id", nullable = false)
-    private AiHistory aiHistory;
-
-    private Integer promptTokens = 0;
-    private Integer completionTokens = 0;
-    private Integer totalTokens = 0;
+    @JoinColumn(name = "chat_room_id")
+    private AiChatRoom chatRoom;
 
     @Column(nullable = false)
     private LocalDate usageDate;
+
+    private int promptTokens;     // 입력 토큰 (질문 + RAG 데이터)
+    private int completionTokens; // 출력 토큰 (답변)
+    private int totalTokens;      // 합계
 
     @CreatedDate
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
     @Builder
-    public AiUsageLog(User user, AiHistory aiHistory, Integer promptTokens, Integer completionTokens, Integer totalTokens) {
+    public AiUsageLog(User user, AiChatRoom chatRoom, LocalDate usageDate, int promptTokens, int completionTokens, int totalTokens) {
         this.user = user;
-        this.aiHistory = aiHistory;
+        this.chatRoom = chatRoom;
+        this.usageDate = usageDate;
         this.promptTokens = promptTokens;
         this.completionTokens = completionTokens;
         this.totalTokens = totalTokens;
-        this.usageDate = LocalDate.now();
     }
 }
