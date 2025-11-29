@@ -58,6 +58,7 @@ public class AiServiceImpl implements AiService {
     private static final String TITLE_GENERATION_MODEL = "gemini-2.0-flash-lite";
     // 요약용 모델
     private static final String SUMMARY_MODEL = "gemini-2.0-flash-lite";
+    private static final String EMBEDDING_MODEL = "gemini-embedding-001";
 
     @Builder
     private record RetrievedContext(String contextString, List<AiSourceDto> sources) {
@@ -310,24 +311,129 @@ public class AiServiceImpl implements AiService {
         });
     }
 
-    private RetrievedContext smartRetrieve(String question, Long campusId, AiRoutingResponse routing) {
-        List<ScoredContent> candidates = new ArrayList<>();
-        String keywordQuery = String.join(" | ", routing.keywords());
+    @Override
+    public List<Double> generateEmbedding(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            // SDK 호출
+            var response = client.models.embedContent(EMBEDDING_MODEL, text, null);
+            
+            // 1. 응답에 embeddings 리스트가 있는지 확인
+            if (response.embeddings().isPresent() && !response.embeddings().get().isEmpty()) {
+                
+                // 2. 첫 번째 ContentEmbedding 객체 가져오기
+                var firstEmbedding = response.embeddings().get().get(0);
+                
+                // 3. [에러 수정] values()가 Optional을 반환하므로 orElse(null) 등으로 처리해야 함
+                List<Float> floatList = firstEmbedding.values().orElse(null);
+                
+                if (floatList == null) {
+                    return null;
+                }
 
+                // 4. Float -> Double 변환
+                return floatList.stream()
+                        .map(Float::doubleValue)
+                        .collect(Collectors.toList());
+            }
+            return null;
+
+        } catch (Exception e) {
+            log.error("Embedding Generation Failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private RetrievedContext smartRetrieve(String question, Long campusId, AiRoutingResponse routing) {
+        // 1. 질문을 벡터로 변환
+        List<Double> questionVector = generateEmbedding(question);
+        String vectorStr = (questionVector != null) ? questionVector.toString() : null;
+
+        List<ScoredContent> candidates = new ArrayList<>();
+        
+        // 키워드 전처리 (공백 쪼개기)
+        String keywordQuery = routing.keywords().stream()
+                .map(k -> k.trim().split("\\s+"))
+                .flatMap(Arrays::stream)
+                .filter(k -> !k.isBlank())
+                .distinct()
+                .collect(Collectors.joining(" | "));
+
+        // --- [1] 데이터 수집 및 점수 계산 ---
+        
+        // A. 공지사항 (Notice)
         if (routing.intents().contains(AiSearchType.NOTICE)) {
+            // 키워드 검색
             noticeRepository.findByKeywordFTS(keywordQuery, campusId).forEach(n -> 
-                candidates.add(new ScoredContent(AiSourceDto.from(n), calculateScore(routing.strategy(), 1.0, n.getViewCount() + n.getScrapCount() * 2, n.getCreatedAt().toLocalDate()), "NOTICE")));
+                candidates.add(new ScoredContent(AiSourceDto.from(n), 
+                    calculateScore(routing.strategy(), 1.0, n.getViewCount(), n.getCreatedAt().toLocalDate()), "NOTICE")));
+            
+            // 벡터 검색 (가중치 2.0)
+            if (vectorStr != null) {
+                noticeRepository.findByVectorSimilarity(vectorStr, campusId).forEach(n -> 
+                    candidates.add(new ScoredContent(AiSourceDto.from(n), 
+                        calculateScore(routing.strategy(), 2.0, n.getViewCount(), n.getCreatedAt().toLocalDate()), "NOTICE")));
+            }
         }
+
+        // B. 게시글 (Post)
         if (routing.intents().contains(AiSearchType.POST)) {
+            // 키워드 검색
             postRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p -> 
-                candidates.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 0.8, p.getViewCount() + p.getLikeCount() + p.getScrapCount() * 2, p.getCreatedAt().toLocalDate()), "POST")));
+                candidates.add(new ScoredContent(AiSourceDto.from(p), 
+                    calculateScore(routing.strategy(), 0.8, p.getLikeCount(), p.getCreatedAt().toLocalDate()), "POST")));
+            
+            // 벡터 검색 (가중치 1.5)
+            if (vectorStr != null) {
+                postRepository.findByVectorSimilarity(vectorStr, campusId).forEach(p -> 
+                    candidates.add(new ScoredContent(AiSourceDto.from(p), 
+                        calculateScore(routing.strategy(), 1.5, p.getLikeCount(), p.getCreatedAt().toLocalDate()), "POST")));
+            }
         }
+        
+        // C. 청원 (Petition)
+        if (routing.intents().contains(AiSearchType.PETITION)) {
+            // 1. 키워드 검색 (FTS)
+            petitionRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p ->
+                 candidates.add(new ScoredContent(AiSourceDto.from(p), 
+                     calculateScore(routing.strategy(), 1.2, p.getSignatureCount(), p.getCreatedAt().toLocalDate()), "PETITION")));
+             
+            // 2. 벡터 검색 (Vector Similarity)
+            if (vectorStr != null) {
+                petitionRepository.findByVectorSimilarity(vectorStr, campusId).forEach(p ->
+                    candidates.add(new ScoredContent(AiSourceDto.from(p), 
+                        calculateScore(routing.strategy(), 1.8, p.getSignatureCount(), p.getCreatedAt().toLocalDate()), "PETITION"))); // 벡터 가중치 1.8
+            }
+        }
+
+        // --- [2] 필터링 및 정렬 (핵심 품질 관리) ---
+        
+        // 최소 점수 (Threshold): 이 점수보다 낮으면 "관련 없음"으로 간주하고 버림
+        // 데이터가 적을 땐 0.2~0.5, 많아지면 1.0 이상으로 상향 조정 권장
+        double MIN_SCORE_THRESHOLD = 0.3; 
 
         List<AiSourceDto> finalSources = candidates.stream()
+                .distinct() // ScoredContent Record의 equals/hashCode에 의존 (같은 ID면 중복 제거됨)
+                .filter(c -> c.score() > MIN_SCORE_THRESHOLD) // 👈 쓰레기 데이터 제거
                 .sorted(Comparator.comparingDouble(ScoredContent::score).reversed())
-                .limit(4).map(ScoredContent::content).collect(Collectors.toList());
-        
-        String contextStr = finalSources.stream().map(s -> String.format("[%s] %s (링크: %s)", s.sourceType(), s.title(), s.originalUrl())).collect(Collectors.joining("\n\n"));
+                .limit(4) // 상위 4개만 채택
+                .map(ScoredContent::content)
+                .distinct() // DTO 기준 중복 제거 (혹시 모를 중복 방지)
+                .collect(Collectors.toList());
+
+        // --- [3] 프롬프트 주입용 텍스트 생성 ---
+        // 이제 복잡한 함수 없이 스트림으로 깔끔하게 처리
+        String contextStr = finalSources.stream()
+                .map(s -> String.format("[%s] %s\n- 정보: %s\n- 링크: %s", 
+                        s.sourceType(), 
+                        s.title(), 
+                        s.metaInfo(), // 👈 DTO에서 미리 만든 예쁜 정보를 그대로 사용
+                        (s.originalUrl() != null ? s.originalUrl() : "(링크 없음)")
+                ))
+                .collect(Collectors.joining("\n\n"));
+            
         return new RetrievedContext(contextStr, finalSources);
     }
     

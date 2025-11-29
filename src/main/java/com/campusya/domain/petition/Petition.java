@@ -11,6 +11,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
+import com.campusya.config.converter.DoubleListToVectorConverter;
+import org.hibernate.annotations.ColumnTransformer;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList; // 👈 추가
@@ -81,12 +83,21 @@ public class Petition extends BaseEntity {
     @ColumnDefault("false")
     private Boolean isHidden = false;
 
-    @Column(columnDefinition = "vector(768)") 
-    private List<Double> embedding; 
+    @Convert(converter = DoubleListToVectorConverter.class)
+    @Column(columnDefinition = "vector(3072)")
+    @ColumnTransformer(write = "?::vector") // 👈 핵심: DB에 넣을 때 강제 형변환
+    private List<Double> embedding;
+
+    // [추가] 생성자 혹은 빌더에 embedding 필드 추가 필요 (또는 아래 메서드 사용)
+    public void updateEmbedding(List<Double> embedding) {
+        this.embedding = embedding;
+    }
     
     // 👇 [추가] 이미지 리스트 매핑
     @OneToMany(mappedBy = "petition", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<PetitionImage> images = new ArrayList<>();
+
+    
 
     @Builder
     public Petition(Campus campus, User user, String title, String content, PetitionCategory category, LocalDateTime startDate, LocalDateTime endDate) {

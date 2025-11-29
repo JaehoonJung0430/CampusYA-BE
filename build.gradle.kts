@@ -6,7 +6,7 @@ plugins {
 
 group = "com.campusya"
 version = "0.0.1-SNAPSHOT"
-description = "CampusYa MVP – 대학 생활 도우미 AI 서비스"
+description = "CampusYA MVP – 대학 생활 도우미 AI 서비스"
 
 java {
 	toolchain {
@@ -41,6 +41,7 @@ dependencies {
 	implementation("io.github.cdimascio:java-dotenv:5.2.2")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6")
 	implementation("org.springframework.boot:spring-boot-starter-data-redis")
+	implementation("io.hypersistence:hypersistence-utils-hibernate-63:3.9.0")
 	
 	// JWT 라이브러리
     implementation("io.jsonwebtoken:jjwt-api:0.11.5")

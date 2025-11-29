@@ -30,4 +30,11 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
 
     // 👇 [수정] 강제 정렬 제거 (OrderByCreatedAtDesc 삭제)
     Page<Notice> findAllByCampusIdAndTitleContainingIgnoreCase(Long campusId, String title, Pageable pageable);
+
+    // [신규] 벡터 검색 (유사도 순 정렬)
+    // embedding 컬럼이 NULL이 아닌 것 중에서 가장 가까운 순서대로 조회
+    @Query(value = "SELECT * FROM notice n " +
+                   "WHERE n.campus_id = :campusId AND n.embedding IS NOT NULL " +
+                   "ORDER BY n.embedding <-> cast(:embedding as vector) LIMIT 4", nativeQuery = true)
+    List<Notice> findByVectorSimilarity(@Param("embedding") String embedding, @Param("campusId") Long campusId);
 }

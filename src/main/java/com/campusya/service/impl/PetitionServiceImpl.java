@@ -1,4 +1,3 @@
-// src/main/java/com/campusya/service/impl/PetitionServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.enums.PetitionCategory;
@@ -13,11 +12,11 @@ import com.campusya.dto.petition.SignatureCreateRequestDto;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
 import com.campusya.repository.user.UserRepository;
+import com.campusya.service.AiService; // 👈 Import 확인
 import com.campusya.service.PetitionService;
 import com.campusya.service.S3UploadService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,7 +28,6 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +38,8 @@ public class PetitionServiceImpl implements PetitionService {
     private final SignatureRepository signatureRepository;
     private final UserRepository userRepository;
     private final S3UploadService s3UploadService;
+    
+    private final AiService aiService; // 👈 [추가] 필드 선언 필수!
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -80,6 +80,14 @@ public class PetitionServiceImpl implements PetitionService {
         }
         
         petitionRepository.save(petition);
+
+        // 2. 임베딩 생성 (즉시 실행)
+        String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
+        List<Double> vector = aiService.generateEmbedding(textToEmbed);
+        
+        if (vector != null) {
+            petition.updateEmbedding(vector); 
+        }
     }
 
     @Override
@@ -102,13 +110,11 @@ public class PetitionServiceImpl implements PetitionService {
                 petitions = petitionRepository.findAllByCampusId(campusId, pageable);
             }
         }
-
-        // 👇 [수정] 목록 조회용 경량화 메서드(fromForList) 사용
         return petitions.map(PetitionResponseDto::fromForList);
     }
 
     @Override
-    @Transactional // 👈 [중요] 조회수 변경 사항(UPDATE 쿼리)이 DB에 반영되려면 Transactional이 필수입니다.
+    @Transactional
     public PetitionResponseDto getPetitionDetail(Long petitionId) {
         User user = getCurrentUser();
         Petition petition = petitionRepository.findById(petitionId)
@@ -118,12 +124,8 @@ public class PetitionServiceImpl implements PetitionService {
             throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
         }
 
-        // 👇 [추가] 조회수 1 증가
         petition.increaseViewCount();
-
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
-        
-        // 내 글인지 확인
         boolean isMine = petition.getUser().getId().equals(user.getId());
         
         return PetitionResponseDto.fromForDetail(petition, isAgreed, null, isMine);
