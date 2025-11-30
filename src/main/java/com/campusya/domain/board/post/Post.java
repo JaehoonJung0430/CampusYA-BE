@@ -11,6 +11,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import com.campusya.config.converter.DoubleListToVectorConverter;
+import org.hibernate.annotations.ColumnTransformer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +49,9 @@ public class Post extends BaseEntity {
     @Column(columnDefinition = "jsonb")
     private Map<String, Object> metadata;
 
-    @Column(columnDefinition = "vector(768)")
+    @Convert(converter = DoubleListToVectorConverter.class)
+    @Column(columnDefinition = "vector(3072)")
+    @ColumnTransformer(write = "?::vector") // 👈 추가
     private List<Double> embedding;
 
     @Column(nullable = false)
@@ -119,6 +123,11 @@ public class Post extends BaseEntity {
 
     public void addImage(PostImage image) {
         this.images.add(image);
+    }
+
+    // [추가] 임베딩 업데이트 편의 메서드
+    public void updateEmbedding(List<Double> embedding) {
+        this.embedding = embedding;
     }
 
     public void update(PostUpdateRequestDto dto) {

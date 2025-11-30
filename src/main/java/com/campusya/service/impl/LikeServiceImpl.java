@@ -1,4 +1,3 @@
-// src/main/java/com/campusya/service/impl/LikeServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.board.comment.Comment;
@@ -12,15 +11,19 @@ import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostLikeRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.user.UserRepository;
+import com.campusya.service.AiService; // 👈 [추가]
 import com.campusya.service.LikeService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException; // 👈 [중요] 예외 처리
+import lombok.extern.slf4j.Slf4j; // 👈 [추가]
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
+@Slf4j // 👈 [추가]
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -31,6 +34,8 @@ public class LikeServiceImpl implements LikeService {
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
+    
+    private final AiService aiService; // 👈 [추가] AI 서비스 주입
 
     // --- Helper: 현재 로그인 유저 조회 ---
     private User getCurrentUser() {
@@ -64,6 +69,9 @@ public class LikeServiceImpl implements LikeService {
                     .build();
             postLikeRepository.save(newLike);
             post.increaseLikeCount();
+
+            // ✨ [핵심] 좋아요 수가 늘어났을 때만 AI 임베딩 조건 체크
+            checkAndGenerateEmbedding(post);
         }
 
         return LikeResponseDto.builder()
@@ -77,8 +85,7 @@ public class LikeServiceImpl implements LikeService {
         Comment comment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new IllegalArgumentException("댓글을 찾을 수 없습니다."));
 
-        // 🚨 [보안] 타 캠퍼스 댓글 좋아요 차단 (IDOR 방지)
-        // Comment -> Post -> Board -> Campus 순으로 접근하여 검증
+        // 🚨 [보안] 타 캠퍼스 댓글 좋아요 차단
         if (!comment.getPost().getBoard().getCampus().getId().equals(user.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스 댓글에는 좋아요를 누를 수 없습니다.");
         }
@@ -86,11 +93,9 @@ public class LikeServiceImpl implements LikeService {
         Optional<CommentLike> existingLike = commentLikeRepository.findByCommentAndUser(comment, user);
 
         if (existingLike.isPresent()) {
-            // 취소
             commentLikeRepository.delete(existingLike.get());
             comment.decreaseLikeCount();
         } else {
-            // 생성
             CommentLike newLike = CommentLike.builder()
                     .comment(comment)
                     .user(user)
@@ -102,5 +107,29 @@ public class LikeServiceImpl implements LikeService {
         return LikeResponseDto.builder()
                 .likeCount(comment.getLikeCount())
                 .build();
+    }
+
+    // 👇 [신규] 임베딩 생성 로직 (PostService와 동일한 로직)
+    private void checkAndGenerateEmbedding(Post post) {
+        // 이미 임베딩이 있으면 중복 생성 방지
+        if (post.getEmbedding() != null) return;
+
+        // 조건: 좋아요 10개 이상 OR 스크랩 5개 이상
+        if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
+            String textToEmbed = "제목: " + post.getTitle() + "\n내용: " + post.getContent();
+            
+            log.info("🚀 [LikeService] Generating embedding for Hot Post ID: {}", post.getId());
+            
+            try {
+                List<Double> vector = aiService.generateEmbedding(textToEmbed);
+                if (vector != null) {
+                    post.updateEmbedding(vector);
+                    // Dirty Checking으로 자동 저장됨
+                    log.info("✅ Embedding saved via Like Trigger");
+                }
+            } catch (Exception e) {
+                log.error("❌ Embedding generation failed", e);
+            }
+        }
     }
 }

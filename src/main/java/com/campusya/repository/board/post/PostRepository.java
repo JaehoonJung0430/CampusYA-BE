@@ -16,29 +16,29 @@ import java.util.Optional;
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
 
-    // 1. [수정] 이름에서 'OrderByCreatedAtDesc' 제거 -> Pageable 정렬 사용
+    // 1. 게시판별 조회
     Page<Post> findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalse(Long boardId, Pageable pageable);
     
-    // 2. [수정] 이름에서 'OrderByCreatedAtDesc' 제거
+    // 2. 게시판 내 검색
     Page<Post> findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalse(Long boardId, String title, Pageable pageable);
 
-    // 3. [수정] 쿼리에서 'ORDER BY' 제거
+    // 3. 캠퍼스 전체 검색 (JPQL)
     @Query("SELECT p FROM Post p " +
            "JOIN p.board b " +
            "WHERE b.campus.id = :campusId " +
            "AND (LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR LOWER(p.content) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
            "AND p.isDeleted = false " +
-           "AND p.isHidden = false") // 👈 ORDER BY 제거됨
+           "AND p.isHidden = false")
     Page<Post> searchByCampusAndKeyword(@Param("campusId") Long campusId, @Param("keyword") String keyword, Pageable pageable);
 
-    // 4. [수정] 이름에서 'OrderByCreatedAtDesc' 제거
+    // 4. 캠퍼스 전체 조회
     Page<Post> findAllByBoard_Campus_IdAndIsDeletedFalseAndIsHiddenFalse(Long campusId, Pageable pageable);
 
-    // 5. (HomeService용 - 단건 조회라 정렬 조건 유지)
+    // 5. 최신글 조회 (HomeService용)
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
 
-    // 6. AI 검색용 (Native Query - 유지)
+    // 6. AI 키워드 검색 (Native FTS)
     @Query(value = "SELECT p.* FROM post p " +
             "JOIN board b ON p.board_id = b.board_id " +
             "WHERE (to_tsvector('simple', coalesce(p.title,'')) || ' ' || to_tsvector('simple', coalesce(p.content,''))) " +
@@ -48,9 +48,20 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             nativeQuery = true)
     List<Post> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusId") Long campusId);
 
-    // 7. 인기글 조회 (정렬 조건 유지 - 인기글 기준이므로)
+    // 👇 [신규] 7. AI 벡터 검색 (Native Vector Search)
+    // Board 테이블과 JOIN하여 캠퍼스를 필터링하고, 벡터 거리(Euclidean Distance <->) 순으로 정렬
+    @Query(value = "SELECT p.* FROM post p " +
+                   "JOIN board b ON p.board_id = b.board_id " +
+                   "WHERE b.campus_id = :campusId " +
+                   "AND p.embedding IS NOT NULL " +
+                   "AND p.is_deleted = false AND p.is_hidden = false " +
+                   "ORDER BY p.embedding <-> cast(:embedding as vector) LIMIT 4", 
+           nativeQuery = true)
+    List<Post> findByVectorSimilarity(@Param("embedding") String embedding, @Param("campusId") Long campusId);
+
+    // 8. 인기글 조회
     Page<Post> findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(int likeCount, Pageable pageable);
 
-    // 8. 내가 쓴 글 조회 (정렬 조건 유지 - 내 활동은 항상 최신순)
+    // 9. 내가 쓴 글 조회
     Page<Post> findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(User user, Pageable pageable);
 }
