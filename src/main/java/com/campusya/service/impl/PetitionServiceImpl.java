@@ -160,9 +160,5 @@ public class PetitionServiceImpl implements PetitionService {
 
         petitionRepository.incrementSignatureCount(petitionId);
         petition = petitionRepository.findById(petitionId).orElseThrow();
-        if (petition.getSignatureCount() >= petition.getSignatureGoal() && petition.getStatus() == PetitionStatus.ONGOING) {
-            // 상태 변경 (이건 Java 로직 유지 가능)
-            petition.updateStatus(PetitionStatus.WAITING);
-        }
     }
 }

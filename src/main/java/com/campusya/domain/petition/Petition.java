@@ -108,10 +108,10 @@ public class Petition extends BaseEntity {
         this.isHidden = false;
     }
 
-    // [기존 addSignature 로직 삭제 -> Service에서 Atomic Update로 처리]
+    // [수정] 서명이 추가되어도 상태를 바꾸지 않음 (단순 카운팅만 - 실제 카운팅은 DB 쿼리로 함)
     public void addSignature() {
-        // 더 이상 Java 객체에서 숫자를 올리지 않음 (DB에서 처리)
-        // this.signatureCount++; 
+        // ❌ 삭제: if (signatureCount >= goal) status = WAITING; 
+        // 이제 아무것도 하지 않음 (상태 변경은 스케줄러에게 위임)
     }
     
     // 👇 [신규] 상태 변경 메서드 추가 (Service에서 호출)

@@ -1,5 +1,6 @@
 package com.campusya.scheduler;
 
+import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.domain.petition.Petition;
 import com.campusya.repository.petition.PetitionRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,21 +22,35 @@ public class PetitionScheduler {
     // 매일 자정(00:00:00) 실행
     @Scheduled(cron = "0 0 0 * * *")
     @Transactional
-    public void expireOverduePetitions() {
-        log.info("청원 만료 처리 스케줄러 시작");
+    public void checkAndFinalizePetitions() {
+        log.info("청원 마감 및 상태 결정 스케줄러 시작");
         
         LocalDateTime now = LocalDateTime.now();
         
-        // 1. 마감일이 지났는데 아직 'ONGOING' 상태인 청원 조회
-        List<Petition> expiredPetitions = petitionRepository.findExpiredPetitions(now);
+        // 1. 마감일(endDate)이 지났는데, 아직도 'ONGOING'(진행중) 상태인 청원들을 모두 조회
+        // (Repository 쿼리: WHERE status = 'ONGOING' AND end_date < :now)
+        List<Petition> finishedPetitions = petitionRepository.findExpiredPetitions(now);
         
-        // 2. 상태를 'EXPIRED'로 일괄 변경 (Dirty Checking)
-        int count = 0;
-        for (Petition petition : expiredPetitions) {
-            petition.expire(); // Entity 메서드 호출
-            count++;
+        int successCount = 0;
+        int failCount = 0;
+
+        for (Petition petition : finishedPetitions) {
+            // 2. [핵심 로직] 목표 달성 여부 확인
+            if (petition.getSignatureCount() >= petition.getSignatureGoal()) {
+                // Case A: 목표 달성 -> '답변 대기(WAITING)' 상태로 변경
+                petition.updateStatus(PetitionStatus.WAITING);
+                successCount++;
+                log.info("청원 성공 (ID: {}): 목표 {}명 / 달성 {}명", 
+                        petition.getId(), petition.getSignatureGoal(), petition.getSignatureCount());
+            } else {
+                // Case B: 목표 미달 -> '기간 만료(EXPIRED)' 상태로 변경 (실패 처리)
+                petition.expire(); // status = EXPIRED
+                failCount++;
+                log.info("청원 실패 (ID: {}): 목표 {}명 / 달성 {}명", 
+                        petition.getId(), petition.getSignatureGoal(), petition.getSignatureCount());
+            }
         }
         
-        log.info("총 {}건의 청원이 만료 처리되었습니다.", count);
+        log.info("스케줄러 완료: 성공(대기전환) {}건, 실패(만료) {}건", successCount, failCount);
     }
 }
