@@ -63,7 +63,8 @@ public class NoticeServiceImpl implements NoticeService {
             throw new AccessDeniedException("타 캠퍼스의 공지사항은 조회할 수 없습니다.");
         }
 
-        notice.increaseViewCount();
+        noticeRepository.incrementViewCount(noticeId);
+        notice = noticeRepository.findById(noticeId).orElseThrow();
 
         boolean isScrapped = noticeScrapRepository.existsByNoticeAndUser(notice, user); // 👈 변경
 
@@ -81,25 +82,26 @@ public class NoticeServiceImpl implements NoticeService {
             throw new AccessDeniedException("타 캠퍼스의 공지사항은 스크랩할 수 없습니다.");
         }
 
-        Optional<NoticeScrap> existingScrap = noticeScrapRepository.findByNoticeAndUser(notice, user); // 👈 변경
+        Optional<NoticeScrap> existingScrap = noticeScrapRepository.findByNoticeAndUser(notice, user);
         boolean isScrapped;
 
         if (existingScrap.isPresent()) {
             noticeScrapRepository.delete(existingScrap.get());
-            notice.decreaseScrapCount(); // 👈 변경
+            noticeScrapRepository.flush(); // 👈 [핵심] flush 추가
+            noticeRepository.decrementScrapCount(noticeId);
             isScrapped = false;
         } else {
-            NoticeScrap newScrap = NoticeScrap.builder()
-                    .notice(notice)
-                    .user(user)
-                    .build();
+            NoticeScrap newScrap = NoticeScrap.builder().notice(notice).user(user).build();
             noticeScrapRepository.save(newScrap);
-            notice.increaseScrapCount(); // 👈 변경
+            noticeScrapRepository.flush(); // 👈 [핵심] flush 추가
+            noticeRepository.incrementScrapCount(noticeId);
             isScrapped = true;
         }
+        
+        Notice updatedNotice = noticeRepository.findById(noticeId).orElse(notice);
 
         return ScrapResponseDto.builder()
-                .scrapCount(notice.getScrapCount())
+                .scrapCount(updatedNotice.getScrapCount())
                 .isScrapped(isScrapped)
                 .build();
     }

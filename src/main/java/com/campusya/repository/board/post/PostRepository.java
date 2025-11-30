@@ -6,6 +6,7 @@ import com.campusya.domain.user.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying; // 👈 추가
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -35,7 +36,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     // 4. 캠퍼스 전체 조회
     Page<Post> findAllByBoard_Campus_IdAndIsDeletedFalseAndIsHiddenFalse(Long campusId, Pageable pageable);
 
-    // 5. 최신글 조회 (HomeService용)
+    // 5. 최신글 조회
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
 
     // 6. AI 키워드 검색 (Native FTS)
@@ -48,8 +49,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             nativeQuery = true)
     List<Post> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusId") Long campusId);
 
-    // 👇 [신규] 7. AI 벡터 검색 (Native Vector Search)
-    // Board 테이블과 JOIN하여 캠퍼스를 필터링하고, 벡터 거리(Euclidean Distance <->) 순으로 정렬
+    // 7. AI 벡터 검색
     @Query(value = "SELECT p.* FROM post p " +
                    "JOIN board b ON p.board_id = b.board_id " +
                    "WHERE b.campus_id = :campusId " +
@@ -64,4 +64,25 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     // 9. 내가 쓴 글 조회
     Page<Post> findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(User user, Pageable pageable);
+
+    // 👇 [신규] Atomic Updates
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Post p SET p.viewCount = p.viewCount + 1 WHERE p.id = :postId")
+    void incrementViewCount(@Param("postId") Long postId);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Post p SET p.likeCount = p.likeCount + 1 WHERE p.id = :postId")
+    void incrementLikeCount(@Param("postId") Long postId);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Post p SET p.likeCount = p.likeCount - 1 WHERE p.id = :postId AND p.likeCount > 0")
+    void decrementLikeCount(@Param("postId") Long postId);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Post p SET p.scrapCount = p.scrapCount + 1 WHERE p.id = :postId")
+    void incrementScrapCount(@Param("postId") Long postId);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Post p SET p.scrapCount = p.scrapCount - 1 WHERE p.id = :postId AND p.scrapCount > 0")
+    void decrementScrapCount(@Param("postId") Long postId);
 }
