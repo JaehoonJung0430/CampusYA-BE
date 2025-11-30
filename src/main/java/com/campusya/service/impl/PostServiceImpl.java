@@ -119,7 +119,8 @@ public class PostServiceImpl implements PostService {
         }
 
         // 1. 조회수 증가
-        post.increaseViewCount();
+        postRepository.incrementViewCount(postId);
+        post = postRepository.findById(postId).orElseThrow();
 
         // 2. 상태 확인 (좋아요, 스크랩)
         boolean isPostLiked = postLikeRepository.existsByPostAndUser(post, currentUser);
@@ -247,23 +248,24 @@ public class PostServiceImpl implements PostService {
 
         if (existingScrap.isPresent()) {
             postScrapRepository.delete(existingScrap.get());
-            post.decreaseScrapCount();
+            postScrapRepository.flush(); // 👈 [핵심] flush 추가
+            postRepository.decrementScrapCount(postId);
             isScrapped = false;
         } else {
-            PostScrap newScrap = PostScrap.builder()
-                    .post(post)
-                    .user(user)
-                    .build();
+            PostScrap newScrap = PostScrap.builder().post(post).user(user).build();
             postScrapRepository.save(newScrap);
-            post.increaseScrapCount();
+            postScrapRepository.flush(); // 👈 [핵심] flush 추가
+            postRepository.incrementScrapCount(postId);
             isScrapped = true;
 
-            // ✨ [핵심] 스크랩 수가 증가했을 때만 AI 임베딩 조건 체크
-            checkAndGenerateEmbedding(post);
+            Post updatedPost = postRepository.findById(postId).orElseThrow();
+            checkAndGenerateEmbedding(updatedPost);
         }
+        
+        Post updatedPost = postRepository.findById(postId).orElse(post);
 
         return ScrapResponseDto.builder()
-                .scrapCount(post.getScrapCount())
+                .scrapCount(updatedPost.getScrapCount())
                 .isScrapped(isScrapped)
                 .build();
     }

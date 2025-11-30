@@ -124,7 +124,8 @@ public class PetitionServiceImpl implements PetitionService {
             throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
         }
 
-        petition.increaseViewCount();
+        petitionRepository.incrementViewCount(petitionId);
+        petition = petitionRepository.findById(petitionId).orElseThrow();
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
         boolean isMine = petition.getUser().getId().equals(user.getId());
         
@@ -157,6 +158,7 @@ public class PetitionServiceImpl implements PetitionService {
                 .build();
         signatureRepository.save(signature);
 
-        petition.addSignature();
+        petitionRepository.incrementSignatureCount(petitionId);
+        petition = petitionRepository.findById(petitionId).orElseThrow();
     }
 }

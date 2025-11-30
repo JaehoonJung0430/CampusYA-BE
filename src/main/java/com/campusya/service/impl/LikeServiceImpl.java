@@ -50,7 +50,6 @@ public class LikeServiceImpl implements LikeService {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
-        // 🚨 [보안] 타 캠퍼스 게시글 좋아요 차단 (IDOR 방지)
         if (!post.getBoard().getCampus().getId().equals(user.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스 게시글에는 좋아요를 누를 수 없습니다.");
         }
@@ -58,24 +57,28 @@ public class LikeServiceImpl implements LikeService {
         Optional<PostLike> existingLike = postLikeRepository.findByPostAndUser(post, user);
 
         if (existingLike.isPresent()) {
-            // 이미 좋아요가 있으면 -> 취소 (삭제)
             postLikeRepository.delete(existingLike.get());
-            post.decreaseLikeCount();
+            postLikeRepository.flush(); // 👈 [핵심] 삭제 쿼리를 즉시 DB로 전송!
+            postRepository.decrementLikeCount(postId);
         } else {
-            // 좋아요가 없으면 -> 생성
             PostLike newLike = PostLike.builder()
                     .post(post)
                     .user(user)
                     .build();
             postLikeRepository.save(newLike);
-            post.increaseLikeCount();
+            postLikeRepository.flush(); // 👈 [핵심] 저장 쿼리를 즉시 DB로 전송!
+            postRepository.incrementLikeCount(postId);
 
-            // ✨ [핵심] 좋아요 수가 늘어났을 때만 AI 임베딩 조건 체크
-            checkAndGenerateEmbedding(post);
+            // 좋아요 수가 늘어났을 때만 AI 임베딩 조건 체크 (다시 조회해서 정확한 카운트 확인)
+            Post updatedPost = postRepository.findById(postId).orElseThrow();
+            checkAndGenerateEmbedding(updatedPost);
         }
+        
+        // 최신 카운트 반환을 위해 post 다시 조회 (선택 사항이나 정확도를 위해 권장)
+        Post updatedPost = postRepository.findById(postId).orElse(post);
 
         return LikeResponseDto.builder()
-                .likeCount(post.getLikeCount())
+                .likeCount(updatedPost.getLikeCount())
                 .build();
     }
 
@@ -94,18 +97,22 @@ public class LikeServiceImpl implements LikeService {
 
         if (existingLike.isPresent()) {
             commentLikeRepository.delete(existingLike.get());
-            comment.decreaseLikeCount();
+            commentLikeRepository.flush(); // 👈 [핵심] flush 추가
+            commentRepository.decrementLikeCount(commentId);
         } else {
             CommentLike newLike = CommentLike.builder()
                     .comment(comment)
                     .user(user)
                     .build();
             commentLikeRepository.save(newLike);
-            comment.increaseLikeCount();
+            commentLikeRepository.flush(); // 👈 [핵심] flush 추가
+            commentRepository.incrementLikeCount(commentId);
         }
+        
+        Comment updatedComment = commentRepository.findById(commentId).orElse(comment);
 
         return LikeResponseDto.builder()
-                .likeCount(comment.getLikeCount())
+                .likeCount(updatedComment.getLikeCount())
                 .build();
     }
 
