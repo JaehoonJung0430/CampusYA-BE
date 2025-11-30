@@ -7,7 +7,7 @@ import java.util.List;
 
 public interface AiService {
 
-    AiChatMessageResponseDto chat(AiAskRequestDto dto);
+    AiAskResponseDto chat(AiAskRequestDto dto);
 
     Page<AiChatRoomResponseDto> getMyChatRooms(Pageable pageable);
     
