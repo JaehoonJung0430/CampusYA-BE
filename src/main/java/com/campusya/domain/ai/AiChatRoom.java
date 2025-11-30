@@ -1,23 +1,19 @@
 package com.campusya.domain.ai;
 
 import com.campusya.domain.character.Character;
+import com.campusya.domain.common.BaseEntity;
+import com.campusya.domain.enums.AiSourceType; // 👈 추가
 import com.campusya.domain.user.User;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
-import java.time.LocalDateTime;
 
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@EntityListeners(AuditingEntityListener.class)
-public class AiChatRoom {
+public class AiChatRoom extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -32,42 +28,46 @@ public class AiChatRoom {
     @JoinColumn(name = "character_id", nullable = false)
     private Character character;
 
+    @Column(length = 50)
     private String title;
+
+    private String lastMessageContent;
 
     @Column(columnDefinition = "TEXT")
     private String summary;
 
     private Boolean isPinned = false;
-    
-    private String lastMessageContent;
 
-    @CreatedDate
-    private LocalDateTime createdAt;
+    // 👇 [신규] 연결된 소스 정보 추가
+    @Enumerated(EnumType.STRING)
+    private AiSourceType sourceType;
 
-    @LastModifiedDate
-    private LocalDateTime updatedAt;
+    private Long sourceId;
 
     @Builder
-    public AiChatRoom(User user, Character character, String title) {
+    public AiChatRoom(User user, Character character, String title, AiSourceType sourceType, Long sourceId) {
         this.user = user;
         this.character = character;
         this.title = title;
         this.isPinned = false;
-    }
-
-    public void updateTitle(String title) {
-        this.title = title;
-    }
-    
-    public void updateSummary(String summary) {
-        this.summary = summary;
+        // 👇 소스 정보 초기화
+        this.sourceType = sourceType;
+        this.sourceId = sourceId;
     }
 
     public void updateLastMessage(String content) {
         this.lastMessageContent = content;
     }
 
+    public void updateSummary(String summary) {
+        this.summary = summary;
+    }
+
     public void togglePin() {
         this.isPinned = !this.isPinned;
+    }
+
+    public void updateTitle(String title) {
+        this.title = title;
     }
 }

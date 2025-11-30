@@ -3,34 +3,41 @@ package com.campusya.service.impl;
 import com.campusya.domain.ai.AiChatMessage;
 import com.campusya.domain.ai.AiChatRoom;
 import com.campusya.domain.ai.AiUsageLog;
+import com.campusya.domain.board.post.Post;
+import com.campusya.domain.character.AiGreeting;
 import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.character.Character;
-import com.campusya.domain.character.AiGreeting;
 import com.campusya.domain.character.CharacterImage;
-import com.campusya.domain.enums.*;
+import com.campusya.domain.enums.AiSearchStrategy;
+import com.campusya.domain.enums.AiSearchType;
+import com.campusya.domain.enums.AiSourceType; // 👈 추가
+import com.campusya.domain.enums.CharacterImageType;
+import com.campusya.domain.enums.EnrollmentStatus;
+import com.campusya.domain.enums.UserType;
 import com.campusya.domain.notice.Notice;
-import com.campusya.domain.board.post.Post;
+import com.campusya.domain.petition.Petition;
 import com.campusya.domain.user.User;
 import com.campusya.dto.ai.*;
-import com.campusya.repository.ai.*;
+import com.campusya.repository.ai.AiChatMessageRepository;
+import com.campusya.repository.ai.AiChatRoomRepository;
+import com.campusya.repository.ai.AiUsageLogRepository;
 import com.campusya.repository.board.post.PostRepository;
-import com.campusya.repository.character.*;
+import com.campusya.repository.character.AiGreetingRepository;
+import com.campusya.repository.character.CampusCharacterRepository;
+import com.campusya.repository.character.CharacterImageRepository;
+import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AiService;
 import com.campusya.util.LlmRouter;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
-import com.google.genai.types.GenerateContentResponseUsageMetadata;
-
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,21 +50,21 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AiServiceImpl implements AiService {
 
-    private static final Logger log = LoggerFactory.getLogger(AiServiceImpl.class);
     private final ObjectMapper objectMapper;
     private final Random random = new Random();
 
-    // 2.0 Flash Lite (Router, Title용)
     private static final String TITLE_GENERATION_MODEL = "gemini-2.0-flash-lite";
-    // 요약용 모델
     private static final String SUMMARY_MODEL = "gemini-2.0-flash-lite";
+    private static final String EMBEDDING_MODEL = "gemini-embedding-001";
 
     @Builder
     private record RetrievedContext(String contextString, List<AiSourceDto> sources) {
@@ -83,14 +90,16 @@ public class AiServiceImpl implements AiService {
     private final Client client;
     private final LlmRouter llmRouter;
 
+    // 변수명 aiExecutor -> aiTaskExecutor로 통일 (Config Bean 이름과 일치)
+    private final Executor aiTaskExecutor; 
+
     @Value("${ai.google.chat.model-name}")
     private String mainModelName;
 
-    // --- [1] 채팅방 관리 ---
+    // ... (조회 메서드들) ...
     @Override
     public Page<AiChatRoomResponseDto> getMyChatRooms(Pageable pageable) {
         User user = getCurrentUser();
-        // 핀 고정 우선 정렬
         return aiChatRoomRepository.findAllByUserOrderByIsPinnedDescUpdatedAtDesc(user, pageable)
                 .map(AiChatRoomResponseDto::from);
     }
@@ -100,10 +109,7 @@ public class AiServiceImpl implements AiService {
         User user = getCurrentUser();
         AiChatRoom chatRoom = aiChatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("채팅방을 찾을 수 없습니다."));
-
-        if (!chatRoom.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("본인의 채팅방만 조회할 수 있습니다.");
-        }
+        if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("본인의 채팅방만 조회할 수 있습니다.");
         return aiChatMessageRepository.findAllByChatRoomOrderByCreatedAtDesc(chatRoom, pageable)
                 .map(msg -> AiChatMessageResponseDto.from(msg, objectMapper));
     }
@@ -113,10 +119,7 @@ public class AiServiceImpl implements AiService {
         User user = getCurrentUser();
         AiChatRoom chatRoom = aiChatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("채팅방을 찾을 수 없습니다."));
-
-        if (!chatRoom.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("본인의 채팅방만 조회할 수 있습니다.");
-        }
+        if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("본인의 채팅방만 조회할 수 있습니다.");
         return AiChatRoomDetailResponseDto.from(chatRoom);
     }
 
@@ -126,229 +129,21 @@ public class AiServiceImpl implements AiService {
         User user = getCurrentUser();
         AiChatRoom chatRoom = aiChatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("채팅방을 찾을 수 없습니다."));
-
-        if (!chatRoom.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("권한이 없습니다.");
-        }
+        if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("권한이 없습니다.");
         chatRoom.togglePin();
     }
 
     @Override
     @Transactional
     public void updateChatRoomTitle(Long roomId, String newTitle) {
-        if (newTitle == null || newTitle.trim().isEmpty()) {
-            throw new IllegalArgumentException("제목은 비어있을 수 없습니다.");
-        }
+        if (newTitle == null || newTitle.trim().isEmpty()) throw new IllegalArgumentException("제목은 비어있을 수 없습니다.");
         User user = getCurrentUser();
         AiChatRoom chatRoom = aiChatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("채팅방을 찾을 수 없습니다."));
-
-        if (!chatRoom.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("권한이 없습니다.");
-        }
+        if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("권한이 없습니다.");
         chatRoom.updateTitle(newTitle);
     }
 
-    // --- [2] 채팅 로직 ---
-    @Override
-    @Transactional
-    public AiChatMessageResponseDto chat(AiAskRequestDto dto) {
-        User user = getCurrentUser();
-        AiChatRoom chatRoom;
-
-        if (dto.roomId() == null) {
-            Character character = null;
-            if (user.getCurrentCharacterId() != null) {
-                character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
-            }
-            if (character == null) {
-                List<CampusCharacter> chars = campusCharacterRepository.findAllByCampusId(user.getCampus().getId());
-                character = chars.stream()
-                        .filter(CampusCharacter::getIsDefault)
-                        .map(CampusCharacter::getCharacter)
-                        .findFirst()
-                        .orElseGet(() -> chars.isEmpty() ? null : chars.get(0).getCharacter());
-            }
-            chatRoom = AiChatRoom.builder().user(user).character(character).title("새로운 대화").build();
-            aiChatRoomRepository.save(chatRoom);
-        } else {
-            chatRoom = aiChatRoomRepository.findById(dto.roomId()).orElseThrow(() -> new IllegalArgumentException("채팅방 없음"));
-            if (!chatRoom.getUser().getId().equals(user.getId())) throw new AccessDeniedException("권한 없음");
-        }
-
-        saveMessage(chatRoom, "USER", dto.question(), null);
-
-        // 1. 히스토리 먼저 조회 (라우터용)
-        String recentHistory = getRecentContext(chatRoom);
-
-        // 2. 라우팅 (히스토리 포함)
-        AiRoutingResponse routing = llmRouter.classify(dto.question(), recentHistory);
-        RetrievedContext ragResult = routing.needsSearch() ? 
-                smartRetrieve(dto.question(), user.getCampus().getId(), routing) : new RetrievedContext(null, List.of());
-
-        // 3. 프롬프트 생성
-        String finalPrompt = buildFinalPrompt(user, chatRoom, recentHistory, ragResult.contextString(), dto.question());
-
-        String answer;
-        GenerateContentResponse response;
-        try {
-            GenerateContentConfig config = GenerateContentConfig.builder()
-                    .maxOutputTokens(4096)
-                    .temperature(0.7f)
-                    .build();
-
-            response = client.models.generateContent(mainModelName, finalPrompt, config);
-            answer = response.text();
-
-        } catch (Exception e) {
-            log.error("AI Error", e);
-            throw new RuntimeException("AI 답변 생성 실패", e);
-        }
-
-        String jsonSources = null;
-        try {
-            if (!ragResult.sources().isEmpty()) jsonSources = objectMapper.writeValueAsString(ragResult.sources());
-        } catch (Exception e) {}
-        
-        AiChatMessage savedAnswer = saveMessage(chatRoom, "ASSISTANT", answer, jsonSources);
-
-        // [비동기 작업]
-        // 1. 제목 생성 (첫 대화일 때만)
-        if ("새로운 대화".equals(chatRoom.getTitle())) {
-            Long roomId = chatRoom.getId();
-            String firstQ = dto.question();
-            CompletableFuture.runAsync(() -> generateAndSaveTitle(roomId, firstQ));
-        }
-        
-        // 2. 요약 업데이트 (항상)
-        Long roomId = chatRoom.getId();
-        String q = dto.question();
-        String a = answer;
-        String oldSummary = chatRoom.getSummary(); 
-        CompletableFuture.runAsync(() -> generateSummaryAsync(roomId, oldSummary, q, a));
-
-        // 3. 미리보기 업데이트
-        String preview = answer.length() > 100 ? answer.substring(0, 100) : answer;
-        chatRoom.updateLastMessage(preview);
-
-        logTokenUsage(user, chatRoom, response);
-
-        return AiChatMessageResponseDto.from(savedAnswer, objectMapper);
-    }
-
-    // [제목 자동 생성] - 한국어 강제 & 충돌 방지 적용
-    private void generateAndSaveTitle(Long chatRoomId, String firstQuestion) {
-        try {
-            Thread.sleep(1000); 
-
-            AiChatRoom room = aiChatRoomRepository.findById(chatRoomId).orElse(null);
-            if (room == null) return;
-
-            // 충돌 방지: 사용자가 이미 제목을 바꿨다면 AI는 빠진다.
-            if (!"새로운 대화".equals(room.getTitle())) {
-                return;
-            }
-
-            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. " +
-                            "조건: 1. 한국어로 작성할 것. 2. 15자 이내의 명사형으로 끝날 것. 3. 따옴표 없이 텍스트만 출력할 것.\n" +
-                            "질문: " + firstQuestion;
-            
-            GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
-            String title = response.text().trim().replace("\"", "");
-            
-            if ("새로운 대화".equals(room.getTitle())) {
-                room.updateTitle(title);
-                aiChatRoomRepository.save(room);
-            }
-        } catch (Exception e) {
-            log.error("Title Gen Error", e);
-        }
-    }
-
-    // [요약 자동 생성]
-    private void generateSummaryAsync(Long chatRoomId, String oldSummary, String question, String answer) {
-        try {
-            Thread.sleep(500); 
-            
-            String prompt = String.format(
-                "Update the conversation summary based on the new turn.\n" +
-                "[Old Summary]: %s\n" +
-                "[User]: %s\n" +
-                "[AI]: %s\n\n" +
-                "Output a concise summary of the entire conversation context in Korean (under 200 chars).",
-                (oldSummary == null ? "None" : oldSummary), question, answer
-            );
-
-            GenerateContentResponse response = client.models.generateContent(SUMMARY_MODEL, prompt, null);
-            String newSummary = response.text().trim();
-
-            aiChatRoomRepository.findById(chatRoomId).ifPresent(room -> {
-                room.updateSummary(newSummary);
-                aiChatRoomRepository.save(room);
-            });
-        } catch (Exception e) {
-            log.error("Summary Gen Error", e);
-        }
-    }
-
-    private void logTokenUsage(User user, AiChatRoom room, GenerateContentResponse response) {
-        response.usageMetadata().ifPresent(metadata -> {
-            int p = metadata.promptTokenCount().orElse(0);
-            int c = metadata.candidatesTokenCount().orElse(0);
-            int t = metadata.totalTokenCount().orElse(0);
-
-            AiUsageLog usageLog = AiUsageLog.builder()
-                    .user(user)
-                    .chatRoom(room)
-                    .promptTokens(p)
-                    .completionTokens(c)
-                    .totalTokens(t)
-                    .usageDate(LocalDate.now())
-                    .build();
-            
-            aiUsageLogRepository.save(usageLog);
-        });
-    }
-
-    private RetrievedContext smartRetrieve(String question, Long campusId, AiRoutingResponse routing) {
-        List<ScoredContent> candidates = new ArrayList<>();
-        String keywordQuery = String.join(" | ", routing.keywords());
-
-        if (routing.intents().contains(AiSearchType.NOTICE)) {
-            noticeRepository.findByKeywordFTS(keywordQuery, campusId).forEach(n -> 
-                candidates.add(new ScoredContent(AiSourceDto.from(n), calculateScore(routing.strategy(), 1.0, n.getViewCount() + n.getScrapCount() * 2, n.getCreatedAt().toLocalDate()), "NOTICE")));
-        }
-        if (routing.intents().contains(AiSearchType.POST)) {
-            postRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p -> 
-                candidates.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 0.8, p.getViewCount() + p.getLikeCount() + p.getScrapCount() * 2, p.getCreatedAt().toLocalDate()), "POST")));
-        }
-
-        List<AiSourceDto> finalSources = candidates.stream()
-                .sorted(Comparator.comparingDouble(ScoredContent::score).reversed())
-                .limit(4).map(ScoredContent::content).collect(Collectors.toList());
-        
-        String contextStr = finalSources.stream().map(s -> String.format("[%s] %s (링크: %s)", s.sourceType(), s.title(), s.originalUrl())).collect(Collectors.joining("\n\n"));
-        return new RetrievedContext(contextStr, finalSources);
-    }
-    
-    private double calculateScore(AiSearchStrategy strategy, double similarity, double popularity, LocalDate date) {
-        double recencyScore = 1.0 / (1.0 + (ChronoUnit.DAYS.between(date, LocalDate.now()) / 30.0));
-        return (similarity * strategy.getSimWeight()) + (Math.log1p(popularity) * strategy.getPopWeight()) + (recencyScore * strategy.getRecWeight());
-    }
-
-    private AiChatMessage saveMessage(AiChatRoom room, String role, String content, String sources) {
-        return aiChatMessageRepository.save(AiChatMessage.builder().chatRoom(room).role(role).content(content).sources(sources).build());
-    }
-
-    private String getRecentContext(AiChatRoom room) {
-        List<AiChatMessage> messages = aiChatMessageRepository.findTop4ByChatRoomOrderByCreatedAtDesc(room);
-        Collections.reverse(messages);
-        StringBuilder sb = new StringBuilder();
-        if (room.getSummary() != null) sb.append("[요약] ").append(room.getSummary()).append("\n\n");
-        for (AiChatMessage msg : messages) sb.append(msg.getRole().equals("USER") ? "User: " : "AI: ").append(msg.getContent()).append("\n");
-        return sb.toString();
-    }
-    
     @Override
     public RandomGreetingResponseDto getRandomGreeting() {
         User user = getCurrentUser();
@@ -369,64 +164,415 @@ public class AiServiceImpl implements AiService {
         }
         return RandomGreetingResponseDto.builder().aiGreeting(greeting).homeCharacterImageUrl(imageUrl).build();
     }
-    
-    private String buildFinalPrompt(User user, AiChatRoom room, String history, String context, String question) {
+
+    // --- [2] 채팅 로직 (최종 완성) ---
+    @Override
+    @Transactional
+    public AiAskResponseDto chat(AiAskRequestDto dto) {
+        User user = getCurrentUser();
+        
+        // 1. 채팅방 생성 또는 조회 (Context Persistence 적용)
+        AiChatRoom chatRoom = getOrCreateChatRoom(user, dto);
+
+        saveMessage(chatRoom, "USER", dto.question(), null);
+
+        // 2. 히스토리 조회
+        String recentHistory = getRecentContext(chatRoom);
+
+        // 3. [Base] 특정 문서 컨텍스트 가져오기
+        RetrievedContext specificContext = null;
+        String expansionKeyword = ""; 
+
+        // 사용자가 명시적으로 지정한 경우
+        if (dto.refNoticeId() != null || dto.refPostId() != null || dto.refPetitionId() != null) {
+            specificContext = fetchSpecificContext(dto.refNoticeId(), dto.refPostId(), dto.refPetitionId());
+            if (!specificContext.sources().isEmpty()) {
+                expansionKeyword = specificContext.sources().get(0).title();
+            }
+        } 
+        // 방에 이미 연결된 소스가 있다면 자동 로드 (이어하기)
+        else if (chatRoom.getSourceType() != null && chatRoom.getSourceId() != null) {
+            if (chatRoom.getSourceType() == AiSourceType.NOTICE) {
+                specificContext = fetchSpecificContext(chatRoom.getSourceId(), null, null);
+            } else if (chatRoom.getSourceType() == AiSourceType.POST) {
+                specificContext = fetchSpecificContext(null, chatRoom.getSourceId(), null);
+            } else if (chatRoom.getSourceType() == AiSourceType.PETITION) {
+                specificContext = fetchSpecificContext(null, null, chatRoom.getSourceId());
+            }
+            
+            if (specificContext != null && !specificContext.sources().isEmpty()) {
+                expansionKeyword = specificContext.sources().get(0).title();
+            }
+        }
+
+        // 4. [Router] 검색 여부 판단
+        boolean forceSearch = dto.forceSearch() != null && dto.forceSearch();
+        AiRoutingResponse routing;
+        
+        if (forceSearch) {
+             routing = new AiRoutingResponse(List.of(AiSearchType.NOTICE, AiSearchType.POST, AiSearchType.PETITION), List.of(dto.question().split(" ")), AiSearchStrategy.ACCURACY, true, "Force search");
+        } else {
+             routing = llmRouter.classify(dto.question(), recentHistory);
+        }
+        
+        // 5. [RAG] 검색 수행 (조건부)
+        RetrievedContext ragResult = new RetrievedContext("", new ArrayList<>());
+        if (routing.needsSearch()) {
+            String queryForSearch = dto.question();
+            if (!expansionKeyword.isEmpty()) queryForSearch += " " + expansionKeyword;
+            ragResult = smartRetrieve(queryForSearch, user.getCampus().getId(), routing);
+        }
+
+        // 6. [Combine] 컨텍스트 병합
+        String combinedContextString = "";
+        List<AiSourceDto> combinedSources = new ArrayList<>();
+        
+        if (specificContext != null) {
+            combinedContextString += "[사용자가 보고 있는 문서 (최우선 참조)]\n" + specificContext.contextString() + "\n\n";
+            combinedSources.addAll(specificContext.sources());
+        }
+        
+        if (!ragResult.sources().isEmpty()) {
+            combinedContextString += "[추가 검색 결과]\n" + ragResult.contextString();
+            for (AiSourceDto s : ragResult.sources()) {
+                boolean isDuplicate = combinedSources.stream().anyMatch(existing -> existing.targetId().equals(s.targetId()) && existing.sourceType() == s.sourceType());
+                if (!isDuplicate) combinedSources.add(s);
+            }
+        }
+        
+        RetrievedContext finalContext = new RetrievedContext(combinedContextString, combinedSources);
+
+        // 7. 프롬프트 생성
+        boolean hasSpecificContext = (specificContext != null);
+        String finalPrompt = buildFinalPrompt(user, chatRoom, recentHistory, finalContext, dto.question(), routing.needsSearch(), hasSpecificContext);
+        
+        // ✂️ [최적화] Content 제거
+        List<AiSourceDto> lightweightSources = finalContext.sources().stream()
+            .map(s -> AiSourceDto.builder()
+                    .sourceType(s.sourceType())
+                    .targetId(s.targetId())
+                    .title(s.title())
+                    .content(null)
+                    .originalUrl(s.originalUrl())
+                    .metaInfo(s.metaInfo())
+                    .build())
+            .collect(Collectors.toList());
+
+        // 8. LLM 호출
+        String answer;
+        GenerateContentResponse response;
+        try {
+            GenerateContentConfig config = GenerateContentConfig.builder().maxOutputTokens(4096).temperature(0.7f).build();
+            response = client.models.generateContent(mainModelName, finalPrompt, config);
+            answer = response.text();
+        } catch (Exception e) {
+            log.error("AI Error", e);
+            throw new RuntimeException("AI 답변 생성 실패", e);
+        }
+
+        // 9. 저장 및 후처리
+        String jsonSources = null;
+        try { if (!lightweightSources.isEmpty()) jsonSources = objectMapper.writeValueAsString(lightweightSources); } catch (Exception e) {}
+        AiChatMessage savedAnswer = saveMessage(chatRoom, "ASSISTANT", answer, jsonSources);
+
+        if ("새로운 대화".equals(chatRoom.getTitle())) {
+            Long roomId = chatRoom.getId();
+            String firstQ = dto.question();
+            CompletableFuture.runAsync(() -> generateAndSaveTitle(roomId, firstQ), aiTaskExecutor);
+        }
+        
+        Long roomId = chatRoom.getId();
+        String q = dto.question();
+        String a = answer;
+        String oldSummary = chatRoom.getSummary(); 
+        CompletableFuture.runAsync(() -> generateSummaryAsync(roomId, oldSummary, q, a), aiTaskExecutor);
+
+        chatRoom.updateLastMessage(answer.length() > 100 ? answer.substring(0, 100) : answer);
+        logTokenUsage(user, chatRoom, response);
+
+        return AiAskResponseDto.from(savedAnswer, lightweightSources);
+    }
+
+    // --- Helper Methods ---
+
+    private AiChatRoom getOrCreateChatRoom(User user, AiAskRequestDto dto) {
+        if (dto.roomId() != null) {
+            AiChatRoom room = aiChatRoomRepository.findById(dto.roomId())
+                    .orElseThrow(() -> new IllegalArgumentException("채팅방을 찾을 수 없습니다."));
+            if (!room.getUser().getId().equals(user.getId())) throw new AccessDeniedException("권한 없음");
+            return room;
+        }
+
+        AiSourceType sourceType = null;
+        Long sourceId = null;
+        String initialTitle = "새로운 대화";
+
+        if (dto.refNoticeId() != null) {
+            sourceType = AiSourceType.NOTICE;
+            sourceId = dto.refNoticeId();
+            initialTitle = noticeRepository.findById(sourceId).map(Notice::getTitle).orElse("공지사항 질문");
+        } else if (dto.refPostId() != null) {
+            sourceType = AiSourceType.POST;
+            sourceId = dto.refPostId();
+            initialTitle = postRepository.findById(sourceId).map(Post::getTitle).orElse("게시글 질문");
+        } else if (dto.refPetitionId() != null) {
+            sourceType = AiSourceType.PETITION;
+            sourceId = dto.refPetitionId();
+            initialTitle = petitionRepository.findById(sourceId).map(Petition::getTitle).orElse("청원 질문");
+        }
+
+        if (sourceType != null && sourceId != null) {
+            Optional<AiChatRoom> existingRoom = aiChatRoomRepository.findByUserAndSourceTypeAndSourceId(user, sourceType, sourceId);
+            if (existingRoom.isPresent()) {
+                return existingRoom.get();
+            }
+        }
+
+        Character character = null;
+        if (user.getCurrentCharacterId() != null) {
+            character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
+        }
+        if (character == null) {
+            List<CampusCharacter> chars = campusCharacterRepository.findAllByCampusId(user.getCampus().getId());
+            character = chars.stream().filter(CampusCharacter::getIsDefault).map(CampusCharacter::getCharacter).findFirst().orElseGet(() -> chars.isEmpty() ? null : chars.get(0).getCharacter());
+        }
+
+        AiChatRoom newRoom = AiChatRoom.builder()
+                .user(user)
+                .character(character)
+                .title(initialTitle)
+                .sourceType(sourceType)
+                .sourceId(sourceId)
+                .build();
+        
+        return aiChatRoomRepository.save(newRoom);
+    }
+
+    private RetrievedContext smartRetrieve(String question, Long campusId, AiRoutingResponse routing) {
+        List<Double> questionVector = generateEmbedding(question);
+        String vectorStr = (questionVector != null) ? questionVector.toString() : null;
+
+        String keywordQuery = routing.keywords().stream()
+                .map(k -> k.trim().split("\\s+"))
+                .flatMap(Arrays::stream)
+                .filter(k -> !k.isBlank())
+                .distinct()
+                .collect(Collectors.joining(" | "));
+
+        List<CompletableFuture<List<ScoredContent>>> futures = new ArrayList<>();
+
+        if (routing.intents().contains(AiSearchType.NOTICE)) {
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                List<ScoredContent> list = new ArrayList<>();
+                noticeRepository.findByKeywordFTS(keywordQuery, campusId).forEach(n -> 
+                    list.add(new ScoredContent(AiSourceDto.from(n), calculateScore(routing.strategy(), 1.0, n.getViewCount(), n.getCreatedAt().toLocalDate()), "NOTICE")));
+                if (vectorStr != null) {
+                    noticeRepository.findByVectorSimilarity(vectorStr, campusId).forEach(n -> 
+                        list.add(new ScoredContent(AiSourceDto.from(n), calculateScore(routing.strategy(), 2.0, n.getViewCount(), n.getCreatedAt().toLocalDate()), "NOTICE")));
+                }
+                return list;
+            }, aiTaskExecutor));
+        }
+
+        if (routing.intents().contains(AiSearchType.POST)) {
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                List<ScoredContent> list = new ArrayList<>();
+                postRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p -> 
+                    list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 0.8, p.getLikeCount(), p.getCreatedAt().toLocalDate()), "POST")));
+                if (vectorStr != null) {
+                    postRepository.findByVectorSimilarity(vectorStr, campusId).forEach(p -> 
+                        list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 1.5, p.getLikeCount(), p.getCreatedAt().toLocalDate()), "POST")));
+                }
+                return list;
+            }, aiTaskExecutor));
+        }
+
+        if (routing.intents().contains(AiSearchType.PETITION)) {
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                List<ScoredContent> list = new ArrayList<>();
+                petitionRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p ->
+                     list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 1.2, p.getSignatureCount(), p.getCreatedAt().toLocalDate()), "PETITION")));
+                if (vectorStr != null) {
+                    petitionRepository.findByVectorSimilarity(vectorStr, campusId).forEach(p ->
+                        list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 1.8, p.getSignatureCount(), p.getCreatedAt().toLocalDate()), "PETITION")));
+                }
+                return list;
+            }, aiTaskExecutor));
+        }
+
+        List<ScoredContent> allCandidates = futures.stream()
+                .map(CompletableFuture::join)
+                .flatMap(List::stream)
+                .collect(Collectors.toList());
+
+        double MIN_SCORE_THRESHOLD = 0.3; 
+
+        List<AiSourceDto> finalSources = allCandidates.stream()
+                .distinct()
+                .filter(c -> c.score() > MIN_SCORE_THRESHOLD)
+                .sorted(Comparator.comparingDouble(ScoredContent::score).reversed())
+                .limit(4)
+                .map(ScoredContent::content)
+                .distinct()
+                .collect(Collectors.toList());
+
+        String contextStr = finalSources.stream()
+                .map(s -> String.format("[%s] %s\n- 내용: %s\n- 정보: %s\n- 링크: %s", 
+                        s.sourceType(), s.title(), s.content(), s.metaInfo(), 
+                        (s.originalUrl() != null ? s.originalUrl() : "(링크 없음)")))
+                .collect(Collectors.joining("\n\n"));
+            
+        return new RetrievedContext(contextStr, finalSources);
+    }
+
+    private String buildFinalPrompt(User user, AiChatRoom room, String history, RetrievedContext ragResult, String question, boolean isSchoolQuery, boolean hasSpecificContext) {
         Character c = room.getCharacter();
         String userStatus = getUserStatusDescription(user); 
 
         String persona = String.format(
                 "너의 이름은 '%s'이고, '%s' 말투를 사용하는 %s야. " +
-                "너는 %s의 AI 캠퍼스 도우미로서, 학생들에게 친절하고 명확하게 정보를 제공해야 해. " +
-                "딱딱한 기계음이 아니라, 실제 학교 선배나 조교처럼 자연스럽게 대화해줘.",
+                "너는 %s의 AI 캠퍼스 도우미로서, 학생들에게 친절하고 명확하게 정보를 제공해야 해.",
                 c.getName(), c.getTone(), c.getPersonality(),
                 user.getCampus().getSchool().getName()
         );
 
         String userContext = String.format(
-                "[사용자 정보]\n" +
-                "- 이름: %s\n" +
-                "- 소속: %s %s\n" +
-                "- 신분: %s\n" +
-                "사용자가 질문을 하면 이 정보를 바탕으로 개인화된 답변을 해줘.",
-                user.getNickname(),
-                user.getCampus().getSchool().getName(),
-                user.getCampus().getName(),
-                userStatus
+                "[사용자 정보]\n- 이름: %s\n- 소속: %s %s\n- 신분: %s",
+                user.getNickname(), user.getCampus().getSchool().getName(), user.getCampus().getName(), userStatus
         );
 
         String ragSection;
-        if (context != null && !context.isEmpty()) {
+        if (hasSpecificContext) {
             ragSection = String.format(
-                    "[검색된 참고 자료 (RAG Context)]\n" +
-                    "사용자 질문과 관련된 학교 공지사항이나 커뮤니티 글을 찾았어. 아래 내용을 바탕으로 답변해줘.\n" +
-                    "---------------------\n" +
-                    "%s\n" +
-                    "---------------------\n" +
-                    "**답변 규칙:**\n" +
-                    "1. 참고 자료의 내용을 우선적으로 활용해서 답변해줘.\n" +
-                    "2. 자료 내용을 인용할 때는 [출처]를 명확히 밝혀줘. (예: '...라고 공지사항에 나와있어.')\n" +
-                    "3. 자료에 없는 내용은 '찾아보았지만 관련 공지가 없어. 추가로 확인해볼게'라고 솔직하게 말해줘.",
-                    context
-            );
+                    "[참고 자료]\n%s\n" +
+                    "**[중요 지침]:**\n" +
+                    "1. 사용자가 **현재 보고 있는 문서**를 최우선으로 참고해.\n" +
+                    "2. 사용자가 '이 공지', '이 글', '여기' 등으로 지칭하면 무조건 **[사용자가 보고 있는 문서]**를 의미하는 것으로 간주해.\n" +
+                    "3. 만약 **[추가 검색 결과]**가 있다면, 이를 활용해서 답변을 확장해.\n" +
+                    "4. 질문이 문서 내용과 무관하면 솔직하게 모른다고 해.", 
+                    ragResult.contextString());
+        } else if (isSchoolQuery && !ragResult.sources().isEmpty()) {
+            ragSection = String.format(
+                    "[검색된 자료]\n%s\n" +
+                    "**[지침]:** 위 자료를 최우선으로 사용하여 팩트 기반의 답변을 제공해. 자료의 출처(공지, 게시글 등)도 명확히 밝혀줘.", 
+                    ragResult.contextString());
+        } else if (isSchoolQuery && ragResult.sources().isEmpty()) {
+            ragSection = "[시스템 알림]\n" +
+                         "사용자의 질문에 대해 DB를 검색했으나 관련 문서를 찾지 못했어.\n" +
+                         "**[지침]:**\n" +
+                         "1. 질문이 팩트(일정/규정) 관련이면 '학교 데이터에 정보가 없다'고 솔직하게 답해.\n" +
+                         "2. 질문이 일상/조언 관련이면 검색 결과 없음을 무시하고 페르소나(%s)로 자연스럽게 대화해.".formatted(c.getName());
         } else {
-            ragSection = "[참고 자료 없음]\n" +
-                         "관련된 공지사항이나 게시글을 찾지 못했어. " +
-                         "너의 일반적인 지식을 활용해서 답변해줘.";
+            ragSection = "[참고 자료 없음] 일상 대화 모드로 답변해. DB 검색을 수행하지 않았어.";
         }
 
-        String historySection = "";
-        if (history != null && !history.isEmpty()) {
-            historySection = "[이전 대화 기록]\n" + history;
-        }
+        String historySection = (history != null && !history.isEmpty()) ? "[이전 대화 기록]\n" + history : "";
 
         return String.format(
-                "%s\n\n%s\n\n%s\n\n%s\n\n" +
-                "이제 아래 사용자 질문에 답변해줘.\n" +
-                "[질문]: %s",
+                "%s\n\n%s\n\n%s\n\n%s\n\n[질문]: %s",
                 persona, userContext, ragSection, historySection, question
         );
     }
-    
+
+    private RetrievedContext fetchSpecificContext(Long noticeId, Long postId, Long petitionId) {
+        List<AiSourceDto> sources = new ArrayList<>();
+        StringBuilder contextBuilder = new StringBuilder();
+
+        if (noticeId != null) {
+            Notice notice = noticeRepository.findById(noticeId).orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다. id=" + noticeId));
+            AiSourceDto sourceDto = AiSourceDto.from(notice, true);
+            sources.add(sourceDto);
+            contextBuilder.append("[사용자가 보고 있는 공지사항]\n").append(String.format("[%s] %s\n- 내용: %s\n- 정보: %s\n- 링크: %s", sourceDto.sourceType(), sourceDto.title(), sourceDto.content(), sourceDto.metaInfo(), sourceDto.originalUrl()));
+        }
+        if (postId != null) {
+            Post post = postRepository.findById(postId).orElseThrow(() -> new IllegalArgumentException("해당 게시글을 찾을 수 없습니다. id=" + postId));
+            AiSourceDto sourceDto = AiSourceDto.from(post, true);
+            sources.add(sourceDto);
+            contextBuilder.append("[사용자가 보고 있는 게시글]\n").append(String.format("[%s] %s\n- 내용: %s\n- 정보: %s", sourceDto.sourceType(), sourceDto.title(), sourceDto.content(), sourceDto.metaInfo()));
+        }
+        if (petitionId != null) {
+            Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다. id=" + petitionId));
+            AiSourceDto sourceDto = AiSourceDto.from(petition, true);
+            sources.add(sourceDto);
+            contextBuilder.append("[사용자가 보고 있는 청원]\n").append(String.format("[%s] %s\n- 내용: %s\n- 정보: %s", sourceDto.sourceType(), sourceDto.title(), sourceDto.content(), sourceDto.metaInfo()));
+        }
+        return new RetrievedContext(contextBuilder.toString(), sources);
+    }
+
+    @Override
+    public List<Double> generateEmbedding(String text) {
+        if (text == null || text.trim().isEmpty()) return null;
+        try {
+            var response = client.models.embedContent(EMBEDDING_MODEL, text, null);
+            if (response.embeddings().isPresent() && !response.embeddings().get().isEmpty()) {
+                var firstEmbedding = response.embeddings().get().get(0);
+                List<Float> floatList = firstEmbedding.values().orElse(null);
+                if (floatList == null) return null;
+                return floatList.stream().map(Float::doubleValue).collect(Collectors.toList());
+            }
+            return null;
+        } catch (Exception e) {
+            log.error("Embedding Generation Failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private double calculateScore(AiSearchStrategy strategy, double similarity, double popularity, LocalDate date) {
+        double recencyScore = 1.0 / (1.0 + (ChronoUnit.DAYS.between(date, LocalDate.now()) / 30.0));
+        return (similarity * strategy.getSimWeight()) + (Math.log1p(popularity) * strategy.getPopWeight()) + (recencyScore * strategy.getRecWeight());
+    }
+
+    private AiChatMessage saveMessage(AiChatRoom room, String role, String content, String sources) {
+        return aiChatMessageRepository.save(AiChatMessage.builder().chatRoom(room).role(role).content(content).sources(sources).build());
+    }
+
+    private String getRecentContext(AiChatRoom room) {
+        List<AiChatMessage> messages = aiChatMessageRepository.findTop4ByChatRoomOrderByCreatedAtDesc(room);
+        Collections.reverse(messages);
+        StringBuilder sb = new StringBuilder();
+        if (room.getSummary() != null) sb.append("[요약] ").append(room.getSummary()).append("\n\n");
+        for (AiChatMessage msg : messages) sb.append(msg.getRole().equals("USER") ? "User: " : "AI: ").append(msg.getContent()).append("\n");
+        return sb.toString();
+    }
+
+    private void generateAndSaveTitle(Long chatRoomId, String firstQuestion) {
+        try {
+            AiChatRoom room = aiChatRoomRepository.findById(chatRoomId).orElse(null);
+            if (room == null || !"새로운 대화".equals(room.getTitle())) return;
+            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 15자 이내 명사형, 따옴표 제외.\n질문: " + firstQuestion;
+            GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
+            String title = response.text().trim().replace("\"", "");
+            room.updateTitle(title);
+            aiChatRoomRepository.save(room);
+        } catch (Exception e) {
+            log.error("Title Gen Error", e);
+        }
+    }
+
+    private void generateSummaryAsync(Long chatRoomId, String oldSummary, String question, String answer) {
+        try {
+            String prompt = String.format("Update summary.\n[Old]: %s\n[User]: %s\n[AI]: %s\nOutput Korean summary (under 200 chars).", 
+                    (oldSummary == null ? "None" : oldSummary), question, answer);
+            GenerateContentResponse response = client.models.generateContent(SUMMARY_MODEL, prompt, null);
+            String newSummary = response.text().trim();
+            aiChatRoomRepository.findById(chatRoomId).ifPresent(room -> {
+                room.updateSummary(newSummary);
+                aiChatRoomRepository.save(room);
+            });
+        } catch (Exception e) {
+            log.error("Summary Gen Error", e);
+        }
+    }
+
+    private void logTokenUsage(User user, AiChatRoom room, GenerateContentResponse response) {
+        response.usageMetadata().ifPresent(metadata -> {
+            int p = metadata.promptTokenCount().orElse(0);
+            int c = metadata.candidatesTokenCount().orElse(0);
+            int t = metadata.totalTokenCount().orElse(0);
+            aiUsageLogRepository.save(AiUsageLog.builder().user(user).chatRoom(room).promptTokens(p).completionTokens(c).totalTokens(t).usageDate(LocalDate.now()).build());
+        });
+    }
+
     private String getUserStatusDescription(User user) {
         return user.getUserType() == UserType.UNDERGRAD && user.getEnrollmentStatus() == EnrollmentStatus.ENROLLED 
                 ? user.getGrade() + "학년" : "학생";

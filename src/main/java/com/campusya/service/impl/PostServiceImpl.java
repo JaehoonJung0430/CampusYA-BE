@@ -32,6 +32,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import com.campusya.dto.like.LikeResponseDto; // 👈 Like DTO import 확인
+import com.campusya.service.AiService; // 👈 AiService import
+import com.campusya.domain.board.post.PostLike; // 👈 Entity import
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -44,6 +48,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -58,6 +63,7 @@ public class PostServiceImpl implements PostService {
     private final PostLikeRepository postLikeRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final PostScrapRepository postScrapRepository; // 👈 [신규] 주입
+    private final AiService aiService;
 
     private static final int HOT_POST_LIKE_THRESHOLD = 10;
 
@@ -232,7 +238,6 @@ public class PostServiceImpl implements PostService {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
-        // [보안] 타 캠퍼스 게시글 스크랩 차단
         if (!post.getBoard().getCampus().getId().equals(user.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스의 게시글은 스크랩할 수 없습니다.");
         }
@@ -252,12 +257,34 @@ public class PostServiceImpl implements PostService {
             postScrapRepository.save(newScrap);
             post.increaseScrapCount();
             isScrapped = true;
+
+            // ✨ [핵심] 스크랩 수가 증가했을 때만 AI 임베딩 조건 체크
+            checkAndGenerateEmbedding(post);
         }
 
         return ScrapResponseDto.builder()
                 .scrapCount(post.getScrapCount())
                 .isScrapped(isScrapped)
                 .build();
+    }
+
+    @Transactional
+    public void checkAndGenerateEmbedding(Post post) {
+        // 이미 임베딩이 있으면 패스
+        if (post.getEmbedding() != null) return;
+
+        // 조건: 좋아요 10개 OR 스크랩 5개 이상 (수치 조정 가능)
+        if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
+            String textToEmbed = "제목: " + post.getTitle() + "\n내용: " + post.getContent();
+            
+            // AI 호출 (비용 발생하므로 로그 찍기)
+            log.info("Generating embedding for Popular Post ID: {}", post.getId());
+            List<Double> vector = aiService.generateEmbedding(textToEmbed);
+            
+            if (vector != null) {
+                post.updateEmbedding(vector);
+            }
+        }
     }
 
     // --- 헬퍼 메소드 (buildCommentTree, getNicknameForComment) ---

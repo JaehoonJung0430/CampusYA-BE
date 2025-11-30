@@ -8,6 +8,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
+import com.campusya.config.converter.DoubleListToVectorConverter;
+import org.hibernate.annotations.ColumnTransformer;
 
 import java.util.List;
 
@@ -46,8 +48,15 @@ public class Notice extends BaseEntity {
     @ColumnDefault("0")
     private Integer scrapCount = 0;
 
-    @Column(columnDefinition = "vector(768)")
+    @Convert(converter = DoubleListToVectorConverter.class)
+    @Column(columnDefinition = "vector(3072)")
+    @ColumnTransformer(write = "?::vector") // 👈 추가
     private List<Double> embedding;
+
+    // [추가] 임베딩 업데이트 편의 메서드
+    public void updateEmbedding(List<Double> embedding) {
+        this.embedding = embedding;
+    }
 
     @Builder
     public Notice(Campus campus, String title, String summary, String originalUrl, String content) {

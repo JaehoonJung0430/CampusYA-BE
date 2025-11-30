@@ -40,7 +40,7 @@ public class AiController {
                description = "**[새 채팅]** `roomId`를 `null`로 보내면 새 방을 만들고 답변합니다.\n" +
                              "**[이어하기]** `roomId`를 넣어서 보내면 해당 방에서 대화를 이어갑니다.")
     @PostMapping("/chat")
-    public ResponseEntity<AiChatMessageResponseDto> chat(@RequestBody @Validated AiAskRequestDto dto) {
+    public ResponseEntity<AiAskResponseDto> chat(@RequestBody AiAskRequestDto dto) {
         return ResponseEntity.ok(aiService.chat(dto));
     }
 

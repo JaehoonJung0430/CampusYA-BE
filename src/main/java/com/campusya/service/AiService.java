@@ -3,10 +3,11 @@ package com.campusya.service;
 import com.campusya.dto.ai.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import java.util.List;
 
 public interface AiService {
 
-    AiChatMessageResponseDto chat(AiAskRequestDto dto);
+    AiAskResponseDto chat(AiAskRequestDto dto);
 
     Page<AiChatRoomResponseDto> getMyChatRooms(Pageable pageable);
     
@@ -20,4 +21,6 @@ public interface AiService {
     void toggleChatRoomPin(Long roomId);
 
     void updateChatRoomTitle(Long roomId, String newTitle);
+
+    List<Double> generateEmbedding(String text);
 }
