@@ -42,6 +42,7 @@ dependencies {
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6")
 	implementation("org.springframework.boot:spring-boot-starter-data-redis")
 	implementation("io.hypersistence:hypersistence-utils-hibernate-63:3.9.0")
+	implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 	
 	// JWT 라이브러리
     implementation("io.jsonwebtoken:jjwt-api:0.11.5")
