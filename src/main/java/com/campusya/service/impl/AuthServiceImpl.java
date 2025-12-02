@@ -121,7 +121,10 @@ public class AuthServiceImpl implements AuthService {
 
         SimpleMailMessage message = new SimpleMailMessage();
         message.setTo(email);
-        message.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
+
+        message.setFrom("CampusYA Team <admin@campusya.kr>");
+
+        message.setSubject("[CampusYA] 회원가입 이메일 인증번호입니다.");
         message.setText("인증번호: " + authCode);
         mailSender.send(message);
     }
@@ -427,7 +430,10 @@ public class AuthServiceImpl implements AuthService {
 
         SimpleMailMessage message = new SimpleMailMessage();
         message.setTo(email);
-        message.setSubject("[CampusYa] 비밀번호 재설정 인증번호입니다.");
+
+        message.setFrom("CampusYA Team <admin@campusya.kr>");
+
+        message.setSubject("[CampusYA] 비밀번호 재설정 인증번호입니다.");
         message.setText("인증번호: " + authCode);
         mailSender.send(message);
     }
