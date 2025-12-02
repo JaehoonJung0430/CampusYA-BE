@@ -7,19 +7,26 @@ import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+
+import java.net.URI; // 👈 추가된 import
 
 @Configuration
 public class S3Config {
 
-    // application.yml을 거쳐 .env의 값을 주입받습니다.
-    @Value("${AWS_S3_REGION}")
+    // 👇 [변경] .env의 R2 관련 키 이름으로 변경
+    @Value("${CLOUD_AWS_REGION_STATIC}")
     private String region;
 
-    @Value("${AWS_ACCESS_KEY_ID}")
+    @Value("${CLOUD_AWS_CREDENTIALS_ACCESS-KEY}")
     private String accessKey;
 
-    @Value("${AWS_SECRET_ACCESS_KEY}")
+    @Value("${CLOUD_AWS_CREDENTIALS_SECRET-KEY}")
     private String secretKey;
+
+    // 👇 [신규] R2 Endpoint 주입
+    @Value("${CLOUD_AWS_S3_ENDPOINT}")
+    private String endpoint;
 
     @Bean
     public S3Client s3Client() {
@@ -28,6 +35,12 @@ public class S3Config {
                 .credentialsProvider(StaticCredentialsProvider.create(
                         AwsBasicCredentials.create(accessKey, secretKey)
                 ))
+                // 👇 [핵심] AWS 주소 대신 Cloudflare R2 주소로 강제 변경
+                .endpointOverride(URI.create(endpoint))
+                // R2 호환성을 위해 Path Style Access 강제 설정 (필수)
+                .serviceConfiguration(S3Configuration.builder()
+                        .pathStyleAccessEnabled(true)
+                        .build())
                 .build();
     }
 }

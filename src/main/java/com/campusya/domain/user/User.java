@@ -25,7 +25,7 @@ import java.util.List;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends BaseEntity {
 
-    public static final String DEFAULT_PROFILE_IMAGE_URL = "https://campusya-storage.s3.ap-northeast-2.amazonaws.com/profile/default_profile.png";
+    public static final String DEFAULT_PROFILE_IMAGE_URL = "https://pub-9a60f1a4a9804c9d800f9d7903db87de.r2.dev/profile/default_profile.png";
     private static final int DEFAULT_DAILY_TOKEN_LIMIT = 50000;
     private Long currentCharacterId;
 
