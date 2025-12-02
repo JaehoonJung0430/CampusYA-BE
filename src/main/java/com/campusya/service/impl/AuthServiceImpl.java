@@ -37,6 +37,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.campusya.repository.character.CampusCharacterRepository; // 👈 [추가]
 import com.campusya.domain.character.CampusCharacter;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -64,6 +68,7 @@ public class AuthServiceImpl implements AuthService {
     private final BoardRepository boardRepository;
     private final BoardPinRepository boardPinRepository;
     private final CampusCharacterRepository campusCharacterRepository;
+    private final SpringTemplateEngine templateEngine;
 
     // --- Redis Key Prefixes --- //
     private static final String AUTH_CODE_PREFIX = "AuthCode_";
@@ -119,11 +124,28 @@ public class AuthServiceImpl implements AuthService {
         String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + email, redisValue, DEFAULT_CODE_EXPIRATION_MIN);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(email);
-        message.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
-        message.setText("인증번호: " + authCode);
-        mailSender.send(message);
+        try {
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            // 두 번째 인자 true는 멀티파트(이미지 등) 지원 여부, 세 번째는 인코딩
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+
+            // Thymeleaf Context에 인증번호 주입
+            Context context = new Context();
+            context.setVariable("authCode", authCode); // HTML의 ${authCode} 부분
+
+            // HTML 렌더링
+            String htmlContent = templateEngine.process("auth-email", context);
+
+            helper.setTo(email);
+            helper.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
+            helper.setText(htmlContent, true); // true = HTML 모드
+            helper.setFrom("CampusYa Team <admin@campusya.kr>");
+
+            mailSender.send(mimeMessage);
+        } catch (Exception e) {
+            // 로그를 남기고 예외를 다시 던지거나 처리
+            throw new RuntimeException("이메일 발송 중 오류가 발생했습니다.", e);
+        }
     }
 
     @Override
@@ -425,11 +447,26 @@ public class AuthServiceImpl implements AuthService {
         String authCode = createAuthCode();
         redisUtil.setData(RESET_PW_CODE_PREFIX + email, authCode, DEFAULT_CODE_EXPIRATION_MIN);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(email);
-        message.setSubject("[CampusYa] 비밀번호 재설정 인증번호입니다.");
-        message.setText("인증번호: " + authCode);
-        mailSender.send(message);
+        try {
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+
+            // Thymeleaf Context 설정 (같은 템플릿 재사용)
+            Context context = new Context();
+            context.setVariable("authCode", authCode);
+            
+            // 템플릿 처리
+            String htmlContent = templateEngine.process("auth-email", context);
+
+            helper.setTo(email);
+            helper.setSubject("[CampusYa] 비밀번호 재설정 인증번호입니다.");
+            helper.setText(htmlContent, true); // HTML 모드
+            helper.setFrom("CampusYa Team <admin@campusya.kr>");
+
+            mailSender.send(mimeMessage);
+        } catch (Exception e) {
+            throw new RuntimeException("이메일 발송 중 오류가 발생했습니다.", e);
+        }
     }
 
     @Override
