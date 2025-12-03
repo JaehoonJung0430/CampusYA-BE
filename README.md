@@ -1,4 +1,4 @@
-# 📘 CampusYa API Server (Backend)
+# 📘 CampusYA API Server (Backend)
 
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.java.net/)
 [![Spring](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?style=for-the-badge&logo=spring&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -7,7 +7,7 @@
 [![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)](https://redis.io)
 [![Google Gemini](https://img.shields.io/badge/AI-Gemini_2.0_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://deepmind.google/technologies/gemini/)
 
-**CampusYa**: 대학생을 위한 AI 기반 생활 도우미 & 커뮤니티 플랫폼의 **백엔드 API 서버**입니다.
+**CampusYA**: 대학생을 위한 AI 기반 생활 도우미 & 커뮤니티 플랫폼의 **백엔드 API 서버**입니다.
 최신 **RAG (Retrieval-Augmented Generation)** 기술을 적용하여, 학교 공지사항과 커뮤니티 정보를 기반으로 환각(Hallucination) 없는 정확한 답변을 제공합니다.
 
 ---
