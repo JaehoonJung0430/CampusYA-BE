@@ -38,7 +38,7 @@
 | **Build Tool** | Gradle (Kotlin DSL) | Dependency Management |
 | **Database** | PostgreSQL (Supabase) | RDB & Vector Store (`pgvector`) |
 | **Cache / Auth** | Redis (Upstash) | Token Storage & Caching |
-| **File Storage** | AWS S3 | Image Uploads |
+| **File Storage** | Cloudflare R2 | Image Uploads |
 | **AI Engine** | Google Gemini | Chat (2.0 Flash) & Embedding (Multilingual-002) |
 | **API Docs** | Springdoc | Swagger UI |
 
@@ -53,8 +53,8 @@
 
 ```env
 # 1. Database (PostgreSQL)
-DB_URL=jdbc:postgresql://[your-host]:5432/postgres
-DB_USER=postgres
+DB_URL=jdbc:postgresql://[your-host]:6543/postgres
+DB_USER=postgres.[postgres user]
 DB_PASSWORD=[your-db-password]
 
 # 2. Redis
@@ -66,15 +66,22 @@ REDIS_PASSWORD=[your-redis-password]
 GMAIL_USER=[your-gmail]@gmail.com
 GMAIL_PASSWORD=[your-app-password]
 
-# 4. AWS S3 Storage
+# 4. Storage (Cloudflare R2 - AWS S3 호환)
 AWS_S3_BUCKET_NAME=[your-bucket-name]
 AWS_S3_REGION=ap-northeast-2
 AWS_ACCESS_KEY_ID=[your-access-key]
 AWS_SECRET_ACCESS_KEY=[your-secret-key]
 
-# 5. Security & AI
-JWT_SECRET_KEY=[Your-Secure-JWT-Key-64bytes+]
-GCP_PROJECT_ID=[Your-Google-Cloud-Project-ID]
+# R2 Public Domain (이미지 조회용)
+R2_PUBLIC_DOMAIN=[R2-publi-domain]
+
+# 5. Security (JWT)
+JWT_SECRET_KEY=[your-secret-key]
+
+# 6. AI (Google Vertex AI)
+# - Google Cloud Platform 프로젝트 ID
+GCP_PROJECT_ID=campusya-2025
+# (중요: service-account-key.json 파일이 프로젝트 루트에 있어야 함)
 ````
 
 #### B. Google Cloud 인증 (필수!)
