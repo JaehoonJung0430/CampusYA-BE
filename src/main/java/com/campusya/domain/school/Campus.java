@@ -1,6 +1,7 @@
 package com.campusya.domain.school;
 
 import com.campusya.domain.common.BaseEntity;
+import com.campusya.domain.enums.CampusType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -28,13 +29,20 @@ public class Campus extends BaseEntity {
     @Column(nullable = false)
     private String name;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private CampusType type;
+
     private String noticeBoardUrl;
 
     private Boolean isCrawlingAllowed;
 
     @Builder
-    public Campus(School school, String name) {
+    public Campus(School school, String name, CampusType type, String noticeBoardUrl, Boolean isCrawlingAllowed) {
         this.school = school;
         this.name = name;
+        this.type = type != null ? type : CampusType.GENERAL; // 기본값 GENERAL
+        this.noticeBoardUrl = noticeBoardUrl;
+        this.isCrawlingAllowed = isCrawlingAllowed;
     }
 }
