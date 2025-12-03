@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Collections;
 
 @Service
 @RequiredArgsConstructor
@@ -94,20 +95,25 @@ public class PetitionServiceImpl implements PetitionService {
     public Page<PetitionResponseDto> getPetitions(PetitionStatus status, PetitionCategory category, String query, Pageable pageable) {
         User user = getCurrentUser();
         Long campusId = user.getCampus().getId();
+        
+        // 🔹 [핵심] Repository 호환을 위해 List로 변환
+        List<Long> targetCampusIds = Collections.singletonList(campusId);
 
         Page<Petition> petitions;
 
         if (query != null && !query.isBlank()) {
-            petitions = petitionRepository.searchPetitions(campusId, query, status, category, pageable);
+            // searchPetitions: campusId(Long) -> campusIds(List<Long>) 변경됨
+            petitions = petitionRepository.searchPetitions(targetCampusIds, query, status, category, pageable);
         } else {
+            // findAll... 메서드들도 모두 List<Long>을 받도록 변경됨
             if (status != null && category != null) {
-                petitions = petitionRepository.findAllByCampusIdAndStatusAndCategory(campusId, status, category, pageable);
+                petitions = petitionRepository.findAllByCampusIdInAndStatusAndCategory(targetCampusIds, status, category, pageable);
             } else if (status != null) {
-                petitions = petitionRepository.findAllByCampusIdAndStatus(campusId, status, pageable);
+                petitions = petitionRepository.findAllByCampusIdInAndStatus(targetCampusIds, status, pageable);
             } else if (category != null) {
-                petitions = petitionRepository.findAllByCampusIdAndCategory(campusId, category, pageable);
+                petitions = petitionRepository.findAllByCampusIdInAndCategory(targetCampusIds, category, pageable);
             } else {
-                petitions = petitionRepository.findAllByCampusId(campusId, pageable);
+                petitions = petitionRepository.findAllByCampusIdIn(targetCampusIds, pageable);
             }
         }
         return petitions.map(PetitionResponseDto::fromForList);

@@ -17,8 +17,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.service.impl.SchoolServiceImpl;
 
 import java.util.Optional;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -28,6 +30,7 @@ public class NoticeServiceImpl implements NoticeService {
     private final NoticeRepository noticeRepository;
     private final NoticeScrapRepository noticeScrapRepository; // 👈 변경
     private final UserRepository userRepository;
+    private final SchoolServiceImpl schoolService;
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -38,15 +41,15 @@ public class NoticeServiceImpl implements NoticeService {
     @Override
     public Page<NoticeListResponseDto> getNotices(String query, Pageable pageable) {
         User user = getCurrentUser();
-        Long campusId = user.getCampus().getId();
+        
+        // 🔹 [수정] 다중 캠퍼스 ID 조회
+        List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
 
         Page<Notice> notices;
         if (query == null || query.isBlank()) {
-            // 👇 [수정] 변경된 메서드 호출
-            notices = noticeRepository.findAllByCampusId(campusId, pageable);
+            notices = noticeRepository.findAllByCampusIdIn(targetIds, pageable);
         } else {
-            // 👇 [수정] 변경된 메서드 호출
-            notices = noticeRepository.findAllByCampusIdAndTitleContainingIgnoreCase(campusId, query, pageable);
+            notices = noticeRepository.findAllByCampusIdInAndTitleContainingIgnoreCase(targetIds, query, pageable);
         }
 
         return notices.map(NoticeListResponseDto::from);
