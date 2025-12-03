@@ -45,6 +45,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.service.impl.SchoolServiceImpl;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -52,6 +53,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
+import java.util.Collections;
 
 @Slf4j
 @Service
@@ -61,6 +63,7 @@ public class AiServiceImpl implements AiService {
 
     private final ObjectMapper objectMapper;
     private final Random random = new Random();
+    private final SchoolServiceImpl schoolService;
 
     private static final String TITLE_GENERATION_MODEL = "gemini-2.0-flash-lite";
     private static final String SUMMARY_MODEL = "gemini-2.0-flash-lite";
@@ -205,6 +208,9 @@ public class AiServiceImpl implements AiService {
             }
         }
 
+        List<Long> noticeTargetIds = schoolService.getAccessibleCampusIds(user);
+        List<Long> communityTargetIds = Collections.singletonList(user.getCampus().getId());
+
         // 4. [Router] 검색 여부 판단
         boolean forceSearch = dto.forceSearch() != null && dto.forceSearch();
         AiRoutingResponse routing;
@@ -220,7 +226,16 @@ public class AiServiceImpl implements AiService {
         if (routing.needsSearch()) {
             String queryForSearch = dto.question();
             if (!expansionKeyword.isEmpty()) queryForSearch += " " + expansionKeyword;
-            ragResult = smartRetrieve(queryForSearch, user.getCampus().getId(), routing);
+
+            // 🔹 [수정] 검색 범위 분리 (핵심)
+            // 1. 공지사항용: [내 캠퍼스 + 공통] (예: 서울 + 본교)
+            List<Long> noticeScopeIds = schoolService.getAccessibleCampusIds(user);
+            
+            // 2. 게시글/청원용: [내 캠퍼스 ONLY] (예: 서울만)
+            List<Long> communityScopeIds = Collections.singletonList(user.getCampus().getId());
+
+            // 🔹 smartRetrieve에 두 리스트를 모두 전달
+            ragResult = smartRetrieve(queryForSearch, noticeScopeIds, communityScopeIds, routing);
         }
 
         // 6. [Combine] 컨텍스트 병합
@@ -348,7 +363,7 @@ public class AiServiceImpl implements AiService {
         return aiChatRoomRepository.save(newRoom);
     }
 
-    private RetrievedContext smartRetrieve(String question, Long campusId, AiRoutingResponse routing) {
+    private RetrievedContext smartRetrieve(String question, List<Long> noticeIds, List<Long> communityIds, AiRoutingResponse routing) {
         List<Double> questionVector = generateEmbedding(question);
         String vectorStr = (questionVector != null) ? questionVector.toString() : null;
 
@@ -361,39 +376,42 @@ public class AiServiceImpl implements AiService {
 
         List<CompletableFuture<List<ScoredContent>>> futures = new ArrayList<>();
 
+        // 1. 공지사항 검색 (NOTICE) -> noticeIds(확장 범위) 사용 👈
         if (routing.intents().contains(AiSearchType.NOTICE)) {
             futures.add(CompletableFuture.supplyAsync(() -> {
                 List<ScoredContent> list = new ArrayList<>();
-                noticeRepository.findByKeywordFTS(keywordQuery, campusId).forEach(n -> 
+                noticeRepository.findByKeywordFTS(keywordQuery, noticeIds).forEach(n -> 
                     list.add(new ScoredContent(AiSourceDto.from(n), calculateScore(routing.strategy(), 1.0, n.getViewCount(), n.getCreatedAt().toLocalDate()), "NOTICE")));
                 if (vectorStr != null) {
-                    noticeRepository.findByVectorSimilarity(vectorStr, campusId).forEach(n -> 
+                    noticeRepository.findByVectorSimilarity(vectorStr, noticeIds).forEach(n -> 
                         list.add(new ScoredContent(AiSourceDto.from(n), calculateScore(routing.strategy(), 2.0, n.getViewCount(), n.getCreatedAt().toLocalDate()), "NOTICE")));
                 }
                 return list;
             }, aiTaskExecutor));
         }
 
+        // 2. 게시글 검색 (POST) -> communityIds(단일 범위) 사용 👈
         if (routing.intents().contains(AiSearchType.POST)) {
             futures.add(CompletableFuture.supplyAsync(() -> {
                 List<ScoredContent> list = new ArrayList<>();
-                postRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p -> 
+                postRepository.findByKeywordFTS(keywordQuery, communityIds).forEach(p -> 
                     list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 0.8, p.getLikeCount(), p.getCreatedAt().toLocalDate()), "POST")));
                 if (vectorStr != null) {
-                    postRepository.findByVectorSimilarity(vectorStr, campusId).forEach(p -> 
+                    postRepository.findByVectorSimilarity(vectorStr, communityIds).forEach(p -> 
                         list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 1.5, p.getLikeCount(), p.getCreatedAt().toLocalDate()), "POST")));
                 }
                 return list;
             }, aiTaskExecutor));
         }
 
+        // 3. 청원 검색 (PETITION) -> communityIds(단일 범위) 사용 👈
         if (routing.intents().contains(AiSearchType.PETITION)) {
             futures.add(CompletableFuture.supplyAsync(() -> {
                 List<ScoredContent> list = new ArrayList<>();
-                petitionRepository.findByKeywordFTS(keywordQuery, campusId).forEach(p ->
+                petitionRepository.findByKeywordFTS(keywordQuery, communityIds).forEach(p ->
                      list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 1.2, p.getSignatureCount(), p.getCreatedAt().toLocalDate()), "PETITION")));
                 if (vectorStr != null) {
-                    petitionRepository.findByVectorSimilarity(vectorStr, campusId).forEach(p ->
+                    petitionRepository.findByVectorSimilarity(vectorStr, communityIds).forEach(p ->
                         list.add(new ScoredContent(AiSourceDto.from(p), calculateScore(routing.strategy(), 1.8, p.getSignatureCount(), p.getCreatedAt().toLocalDate()), "PETITION")));
                 }
                 return list;

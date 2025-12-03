@@ -29,6 +29,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
 
+// 🔹 [추가] 공통 캠퍼스 로직 사용을 위한 Import
+import com.campusya.service.impl.SchoolServiceImpl;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -42,6 +45,9 @@ public class HomeServiceImpl implements HomeService {
     private final BoardRepository boardRepository; 
     private final PostRepository postRepository;
     private final CampusCharacterRepository campusCharacterRepository;
+    
+    // 🔹 [추가] 공통 캠퍼스 ID 조회를 위해 주입
+    private final SchoolServiceImpl schoolService;
 
     private final Random random = new Random();
 
@@ -72,8 +78,12 @@ public class HomeServiceImpl implements HomeService {
         // 3. 캐릭터 정보를 바탕으로 AI 인사말 조회
         String aiGreeting = getAiGreeting(character);
 
-        // 4. 최신 공지사항 5개 조회
-        List<NoticeListResponseDto> recentNotices = noticeRepository.findTop5ByCampusIdOrderByCreatedAtDesc(campusId)
+        // 4. 최신 공지사항 5개 조회 (수정됨)
+        // 🔹 [수정] 단일 ID 대신 [내 캠퍼스 + 공통] 리스트 조회
+        List<Long> noticeTargetIds = schoolService.getAccessibleCampusIds(user);
+        
+        // 🔹 [수정] 메서드 이름 변경 (In 추가)
+        List<NoticeListResponseDto> recentNotices = noticeRepository.findTop5ByCampusIdInOrderByCreatedAtDesc(noticeTargetIds)
                 .stream()
                 .map(NoticeListResponseDto::from)
                 .collect(Collectors.toList());

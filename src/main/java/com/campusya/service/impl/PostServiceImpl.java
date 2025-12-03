@@ -5,7 +5,7 @@ import com.campusya.domain.board.comment.Comment;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.board.post.PostImage;
 import com.campusya.domain.board.post.PostAnonymousUser;
-import com.campusya.domain.board.post.PostScrap; // 👈 추가
+import com.campusya.domain.board.post.PostScrap;
 import com.campusya.domain.user.User;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
@@ -13,18 +13,20 @@ import com.campusya.dto.post.PostCreateRequestDto;
 import com.campusya.dto.post.PostCreateResponseDto;
 import com.campusya.dto.post.PostDetailResponseDto;
 import com.campusya.dto.post.PostUpdateRequestDto;
-import com.campusya.dto.scrap.ScrapResponseDto; // 👈 추가
+import com.campusya.dto.scrap.ScrapResponseDto;
 import com.campusya.repository.board.BoardRepository;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostAnonymousUserRepository;
 import com.campusya.repository.board.post.PostRepository;
-import com.campusya.repository.board.post.PostScrapRepository; // 👈 추가
+import com.campusya.repository.board.post.PostScrapRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.PostService;
 import com.campusya.service.S3UploadService;
 import com.campusya.repository.board.post.PostLikeRepository;
 import com.campusya.repository.board.comment.CommentLikeRepository;
+import com.campusya.service.AiService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -32,19 +34,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-import com.campusya.dto.like.LikeResponseDto; // 👈 Like DTO import 확인
-import com.campusya.service.AiService; // 👈 AiService import
-import com.campusya.domain.board.post.PostLike; // 👈 Entity import
-import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -62,18 +54,20 @@ public class PostServiceImpl implements PostService {
     private final PostAnonymousUserRepository postAnonymousUserRepository;
     private final PostLikeRepository postLikeRepository;
     private final CommentLikeRepository commentLikeRepository;
-    private final PostScrapRepository postScrapRepository; // 👈 [신규] 주입
+    private final PostScrapRepository postScrapRepository;
     private final AiService aiService;
 
     private static final int HOT_POST_LIKE_THRESHOLD = 10;
 
-    // ... (searchPosts는 기존과 동일) ...
     @Override
     public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        
         Long userCampusId = user.getCampus().getId();
+        // 🔹 [핵심] Repository 호환을 위해 단일 ID를 리스트로 변환 (게시판은 내 캠퍼스만 조회)
+        List<Long> targetCampusIds = Collections.singletonList(userCampusId);
 
         Page<Post> posts;
 
@@ -81,6 +75,7 @@ public class PostServiceImpl implements PostService {
             Board board = boardRepository.findById(boardId)
                     .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
 
+            // [유지] 타 캠퍼스 접근 원천 차단 (엄격 모드)
             if (!board.getCampus().getId().equals(userCampusId)) {
                 throw new AccessDeniedException("해당 게시판에 접근할 권한이 없습니다. (타 캠퍼스)");
             }
@@ -91,10 +86,13 @@ public class PostServiceImpl implements PostService {
                 posts = postRepository.findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalse(boardId, query, pageable);
             }
         } else {
+            // 통합 검색 (내 캠퍼스 안에서만)
             if (query == null || query.isBlank()) {
-                posts = postRepository.findAllByBoard_Campus_IdAndIsDeletedFalseAndIsHiddenFalse(userCampusId, pageable);
+                // 🔹 Repository 메서드가 IN절(List)을 받도록 변경되었으므로 targetCampusIds 전달
+                posts = postRepository.findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(targetCampusIds, pageable);
             } else {
-                posts = postRepository.searchByCampusAndKeyword(userCampusId, query, pageable);
+                // 🔹 Repository 메서드가 IN절(List)을 받도록 변경되었으므로 targetCampusIds 전달
+                posts = postRepository.searchByCampusIdsAndKeyword(targetCampusIds, query, pageable);
             }
         }
         return posts.map(PostListResponseDto::from);
