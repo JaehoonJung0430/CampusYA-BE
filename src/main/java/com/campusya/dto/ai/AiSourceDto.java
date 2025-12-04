@@ -71,14 +71,17 @@ public record AiSourceDto(
                     : truncate(notice.getContent());
         }
 
+        String categoryInfo = (notice.getCategory() != null) ? "[" + notice.getCategory() + "] " : "";
+        String meta = String.format("%s%s 작성 | 조회 %d", 
+                categoryInfo, notice.getCreatedAt().toLocalDate(), notice.getViewCount());
+
         return AiSourceDto.builder()
                 .sourceType(AiSourceType.NOTICE)
                 .targetId(notice.getId())
                 .title(notice.getTitle())
                 .content(text)
                 .originalUrl(notice.getOriginalUrl())
-                .metaInfo(String.format("%s 게시됨 | 조회 %d회", 
-                        notice.getCreatedAt().format(DATE_FMT), notice.getViewCount()))
+                .metaInfo(meta)
                 .build();
     }
 
