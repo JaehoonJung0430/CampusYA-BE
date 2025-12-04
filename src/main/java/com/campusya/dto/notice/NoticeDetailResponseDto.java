@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
 public record NoticeDetailResponseDto(
         @Schema(description = "공지사항 ID") Long noticeId,
         @Schema(description = "제목") String title,
+        @Schema(description = "공지사항 카테고리")String category,
+        @Schema(description = "AI 3줄 요약") String summary,
         @Schema(description = "본문 (Markdown)") String content,
         @Schema(description = "조회수") long viewCount,
         @Schema(description = "스크랩 수") int scrapCount, // 👈 수정
@@ -22,6 +24,8 @@ public record NoticeDetailResponseDto(
         return NoticeDetailResponseDto.builder()
                 .noticeId(notice.getId())
                 .title(notice.getTitle())
+                .category(notice.getCategory())
+                .summary(notice.getSummary())
                 .content(notice.getContent())
                 .viewCount(notice.getViewCount())
                 .scrapCount(notice.getScrapCount()) // 👈 수정
