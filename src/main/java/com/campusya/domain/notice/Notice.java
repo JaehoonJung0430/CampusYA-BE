@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 import com.campusya.config.converter.DoubleListToVectorConverter;
 import org.hibernate.annotations.ColumnTransformer;
+import io.hypersistence.utils.hibernate.type.json.JsonType;
 
 import java.util.List;
 
@@ -29,6 +30,9 @@ public class Notice extends BaseEntity {
 
     @Column(nullable = false)
     private String title;
+
+    @Column(length = 50)
+    private String category;
 
     @Column(nullable = false, length = 1000)
     private String summary;
@@ -59,11 +63,13 @@ public class Notice extends BaseEntity {
     }
 
     @Builder
-    public Notice(Campus campus, String title, String summary, String originalUrl, String content) {
+    public Notice(Campus campus, String title, String category, String content, String summary, String originalUrl, List<Double> embedding) {
         this.campus = campus;
         this.title = title;
+        this.category = category;
         this.summary = summary;
         this.originalUrl = originalUrl;
+        this.embedding = embedding;
         this.content = content;
         this.viewCount = 0L;
         this.scrapCount = 0; // 초기화
