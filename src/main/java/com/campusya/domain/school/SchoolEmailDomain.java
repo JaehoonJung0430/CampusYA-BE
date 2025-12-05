@@ -24,7 +24,7 @@ public class SchoolEmailDomain {
     @JoinColumn(name = "campus_id", nullable = false)
     private Campus campus;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false, unique = false)
     private String domain;
 
     @Builder
