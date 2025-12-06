@@ -19,6 +19,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.data.domain.Sort; // 👈 추가
+import org.springframework.data.web.PageableDefault;
+
+import java.util.List;
 
 @Tag(name = "Notice", description = "공지사항 조회 API")
 @RestController
@@ -28,26 +32,47 @@ public class NoticeController {
 
     private final NoticeService noticeService;
 
-    @Operation(summary = "공지사항 목록 조회", 
-               description = "공지사항 목록을 조회합니다. 정렬 기능을 제공합니다.")
+    @GetMapping("/categories")
+    @Operation(summary = "공지사항 카테고리 목록 조회", description = "현재 캠퍼스에 존재하는 카테고리 목록을 반환합니다. (예: ['학사', '장학', '취업'])")
+    public ResponseEntity<List<String>> getCategories() {
+        return ResponseEntity.ok(noticeService.getNoticeCategories());
+    }
+
     @GetMapping
+    @Operation(summary = "공지사항 목록 조회 (필터링/검색/정렬)", 
+               description = "카테고리, 검색어, 정렬 조건을 기반으로 공지사항을 조회합니다.")
     public ResponseEntity<Page<NoticeListResponseDto>> getNotices(
-            @Parameter(description = "검색할 공지사항 제목 키워드 (선택 사항)", example = "장학금") 
+            @Parameter(description = "카테고리 필터 (예: '장학', '학사'. 없으면 전체)") 
+            @RequestParam(required = false) String category,
+            
+            @Parameter(description = "검색어 (제목 기준)") 
             @RequestParam(required = false) String query,
             
-            // 👇 [수정] Enum 정렬
-            @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
+            @Parameter(description = "페이지 번호 (0부터 시작)") 
             @RequestParam(defaultValue = "0") int page,
-
-            @Parameter(description = "페이지 크기", example = "10")
+            
+            @Parameter(description = "페이지 크기 (기본 10)") 
             @RequestParam(defaultValue = "10") int size,
-
-            @Parameter(description = "정렬 기준 (기본값: LATEST)")
-            @RequestParam(defaultValue = "LATEST") NoticeSortType sort
+            
+            @Parameter(description = "정렬 기준 (LATEST: 최신순, OLDEST: 오래된순, POPULAR: 스크랩순, VIEW: 조회순)") 
+            @RequestParam(defaultValue = "LATEST") String sort
     ) {
-        Pageable pageable = PageRequest.of(page, size, sort.getSort());
-        Page<NoticeListResponseDto> notices = noticeService.getNotices(query, pageable);
-        return ResponseEntity.ok(notices);
+        // 1. 정렬 기준 매핑 (String -> Sort)
+        Sort sortObj = Sort.by(Sort.Direction.DESC, "createdAt"); // 기본: 최신순
+
+        if ("OLDEST".equalsIgnoreCase(sort)) {
+            sortObj = Sort.by(Sort.Direction.ASC, "createdAt");
+        } else if ("POPULAR".equalsIgnoreCase(sort) || "SCRAP".equalsIgnoreCase(sort)) {
+            sortObj = Sort.by(Sort.Direction.DESC, "scrapCount"); // 스크랩순
+        } else if ("VIEW".equalsIgnoreCase(sort)) {
+            sortObj = Sort.by(Sort.Direction.DESC, "viewCount"); // 조회순
+        }
+
+        // 2. Pageable 객체 생성
+        Pageable pageable = PageRequest.of(page, size, sortObj);
+
+        // 3. 서비스 호출
+        return ResponseEntity.ok(noticeService.getNotices(category, query, pageable));
     }
 
     @Operation(summary = "공지사항 상세 조회", 
