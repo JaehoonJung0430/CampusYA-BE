@@ -27,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.dto.user.UserDepartmentResponseDto;
 
 import java.util.List;
 import java.util.Map;
@@ -130,14 +131,23 @@ public class HomeServiceImpl implements HomeService {
 
         if (character != null) {
             characterName = character.getName();
+            
+            // HOME 이미지는 랜덤
             List<CharacterImage> homeImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
             if (!homeImages.isEmpty()) {
                 homeImageUrl = homeImages.get(random.nextInt(homeImages.size())).getImageUrl();
             } else {
                 homeImageUrl = character.getSelectionImageUrl();
             }
+
+            // AI 이미지는 대표 이미지
             aiImageUrl = character.getSelectionImageUrl();
         }
+
+        // 🔹 [추가] 학과 정보 매핑 로직
+        List<UserDepartmentResponseDto> departmentDtos = user.getDepartments().stream()
+                .map(UserDepartmentResponseDto::from)
+                .collect(Collectors.toList());
 
         return UserResponseDto.builder()
                 .nickname(user.getNickname())
@@ -152,6 +162,7 @@ public class HomeServiceImpl implements HomeService {
                 .grade(user.getGrade())
                 .entranceYear(user.getEntranceYear())
                 .enrollmentStatus(user.getEnrollmentStatus())
+                .departments(departmentDtos) // 👈 [핵심] 여기에 추가된 리스트를 넣어줘야 함!
                 .build();
     }
 
