@@ -52,4 +52,21 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
         LIMIT 5
         """, nativeQuery = true)
     List<Notice> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
+
+    // 1. [신규] 카테고리 목록 조회 (중복 제거, 해당 캠퍼스 글만)
+    @Query("SELECT DISTINCT n.category FROM Notice n WHERE n.campus.id IN :campusIds AND n.category IS NOT NULL ORDER BY n.category ASC")
+    List<String> findDistinctCategoriesByCampusIdIn(@Param("campusIds") List<Long> campusIds);
+
+    // 2. [신규] 통합 검색 (캠퍼스 + 카테고리 + 검색어)
+    // category가 null이면 전체 조회, keyword가 null이면 검색 안 함
+    @Query("SELECT n FROM Notice n " +
+           "WHERE n.campus.id IN :campusIds " +
+           "AND (:category IS NULL OR n.category = :category) " +
+           "AND (:keyword IS NULL OR LOWER(n.title) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+    Page<Notice> searchNotices(
+            @Param("campusIds") List<Long> campusIds,
+            @Param("category") String category,
+            @Param("keyword") String keyword,
+            Pageable pageable
+    );
 }
