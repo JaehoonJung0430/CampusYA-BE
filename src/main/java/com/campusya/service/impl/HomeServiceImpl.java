@@ -1,11 +1,13 @@
 package com.campusya.service.impl;
 
+import com.campusya.domain.board.Board;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.character.AiGreeting;
 import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.enums.CharacterImageType;
+import com.campusya.domain.notice.Notice;
 import com.campusya.domain.user.User;
 import com.campusya.dto.home.BoardHomeDto;
 import com.campusya.dto.home.HomeResponseDto;
@@ -20,17 +22,17 @@ import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.HomeService;
+import com.campusya.service.impl.SchoolServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.campusya.dto.user.UserDepartmentResponseDto;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.stream.Collectors;
-
-// 🔹 [추가] 공통 캠퍼스 로직 사용을 위한 Import
-import com.campusya.service.impl.SchoolServiceImpl;
 
 @Service
 @RequiredArgsConstructor
@@ -45,8 +47,6 @@ public class HomeServiceImpl implements HomeService {
     private final BoardRepository boardRepository; 
     private final PostRepository postRepository;
     private final CampusCharacterRepository campusCharacterRepository;
-    
-    // 🔹 [추가] 공통 캠퍼스 ID 조회를 위해 주입
     private final SchoolServiceImpl schoolService;
 
     private final Random random = new Random();
@@ -58,11 +58,9 @@ public class HomeServiceImpl implements HomeService {
 
         // 1. 캐릭터 결정 로직
         Character character = null;
-
         if (user.getCurrentCharacterId() != null) {
             character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
         }
-
         if (character == null) {
             List<CampusCharacter> characters = campusCharacterRepository.findAllByCampusId(campusId);
             character = characters.stream()
@@ -72,28 +70,41 @@ public class HomeServiceImpl implements HomeService {
                     .orElseGet(() -> characters.isEmpty() ? null : characters.get(0).getCharacter());
         }
 
-        // 2. 캐릭터 정보를 바탕으로 UserResponseDto 생성
+        // 2. UserResponseDto 생성
         UserResponseDto userInfo = buildUserResponseDto(user, character);
 
-        // 3. 캐릭터 정보를 바탕으로 AI 인사말 조회
+        // 3. AI 인사말 조회
         String aiGreeting = getAiGreeting(character);
 
-        // 4. 최신 공지사항 5개 조회 (수정됨)
-        // 🔹 [수정] 단일 ID 대신 [내 캠퍼스 + 공통] 리스트 조회
+        // 4. 최신 공지사항 5개 조회 (공통 캠퍼스 포함)
         List<Long> noticeTargetIds = schoolService.getAccessibleCampusIds(user);
-        
-        // 🔹 [수정] 메서드 이름 변경 (In 추가)
         List<NoticeListResponseDto> recentNotices = noticeRepository.findTop5ByCampusIdInOrderByCreatedAtDesc(noticeTargetIds)
                 .stream()
                 .map(NoticeListResponseDto::from)
                 .collect(Collectors.toList());
 
-        // 5. 게시판 목록 + 최신 글 1개
-        List<BoardHomeDto> boards = boardRepository.findAllByCampusIdOrderByIdAsc(campusId)
-                .stream()
+        // 5. [성능 최적화] 게시판 목록 + 최신 글 1개 (N+1 문제 해결)
+        // 5-1. 게시판 목록 조회
+        List<Board> boards = boardRepository.findAllByCampusIdOrderByIdAsc(campusId);
+        
+        // 5-2. 게시판 ID 목록 추출
+        List<Long> boardIds = boards.stream().map(Board::getId).toList();
+
+        // 5-3. 최신글 일괄 조회 (쿼리 1번)
+        List<Post> latestPosts = postRepository.findLatestPostsByBoardIds(boardIds);
+
+        // 5-4. 조회된 글을 Map으로 변환 (Key: BoardId, Value: Post)
+        Map<Long, Post> latestPostMap = latestPosts.stream()
+                .collect(Collectors.toMap(
+                        post -> post.getBoard().getId(),
+                        post -> post,
+                        (existing, replacement) -> existing
+                ));
+
+        // 5-5. 메모리 상에서 매핑하여 DTO 생성
+        List<BoardHomeDto> boardDtos = boards.stream()
                 .map(board -> {
-                    Post latestPost = postRepository.findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(board)
-                            .orElse(null);
+                    Post latestPost = latestPostMap.get(board.getId());
                     return BoardHomeDto.from(board, latestPost);
                 })
                 .collect(Collectors.toList());
@@ -102,12 +113,11 @@ public class HomeServiceImpl implements HomeService {
                 .userInfo(userInfo)
                 .aiGreeting(aiGreeting)
                 .recentNotices(recentNotices)
-                .boards(boards)
+                .boards(boardDtos)
                 .build();
     }
 
-    // --- Helper Methods ---
-
+    // ... (Helper Methods 기존 유지) ...
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
@@ -122,17 +132,22 @@ public class HomeServiceImpl implements HomeService {
         if (character != null) {
             characterName = character.getName();
             
-            // [수정] HOME 이미지는 랜덤
+            // HOME 이미지는 랜덤
             List<CharacterImage> homeImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
             if (!homeImages.isEmpty()) {
                 homeImageUrl = homeImages.get(random.nextInt(homeImages.size())).getImageUrl();
             } else {
-                homeImageUrl = character.getSelectionImageUrl(); // 없으면 대표 이미지
+                homeImageUrl = character.getSelectionImageUrl();
             }
 
-            // [수정] AI 이미지는 대표 이미지(selectionImageUrl) 사용 (CharacterImageType.AI 삭제됨)
+            // AI 이미지는 대표 이미지
             aiImageUrl = character.getSelectionImageUrl();
         }
+
+        // 🔹 [추가] 학과 정보 매핑 로직
+        List<UserDepartmentResponseDto> departmentDtos = user.getDepartments().stream()
+                .map(UserDepartmentResponseDto::from)
+                .collect(Collectors.toList());
 
         return UserResponseDto.builder()
                 .nickname(user.getNickname())
@@ -147,20 +162,14 @@ public class HomeServiceImpl implements HomeService {
                 .grade(user.getGrade())
                 .entranceYear(user.getEntranceYear())
                 .enrollmentStatus(user.getEnrollmentStatus())
+                .departments(departmentDtos) // 👈 [핵심] 여기에 추가된 리스트를 넣어줘야 함!
                 .build();
     }
 
     private String getAiGreeting(Character character) {
-        if (character == null) {
-            return "환영합니다!";
-        }
-
+        if (character == null) return "환영합니다!";
         List<AiGreeting> greetings = aiGreetingRepository.findAllByCharacterAndIsActiveTrue(character);
-        
-        if (greetings.isEmpty()) {
-            return "환영합니다!";
-        }
-        
+        if (greetings.isEmpty()) return "환영합니다!";
         return greetings.get(random.nextInt(greetings.size())).getMessage();
     }
 }

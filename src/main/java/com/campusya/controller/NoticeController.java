@@ -74,6 +74,7 @@ public class NoticeController {
         // 3. 서비스 호출
         return ResponseEntity.ok(noticeService.getNotices(category, query, pageable));
     }
+    
 
     @Operation(summary = "공지사항 상세 조회", 
                description = "공지사항의 상세 내용(Markdown 본문)을 조회합니다. 조회수가 1 증가합니다.")

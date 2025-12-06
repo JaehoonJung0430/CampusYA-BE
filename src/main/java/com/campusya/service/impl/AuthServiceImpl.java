@@ -137,9 +137,9 @@ public class AuthServiceImpl implements AuthService {
             String htmlContent = templateEngine.process("auth-email", context);
 
             helper.setTo(email);
-            helper.setSubject("[CampusYa] 회원가입 이메일 인증번호입니다.");
+            helper.setSubject("[CampusYA] 회원가입 이메일 인증번호입니다.");
             helper.setText(htmlContent, true); // true = HTML 모드
-            helper.setFrom("CampusYa Team <admin@campusya.kr>");
+            helper.setFrom("CampusYA Team <admin@campusya.kr>");
 
             mailSender.send(mimeMessage);
         } catch (Exception e) {
@@ -459,9 +459,9 @@ public class AuthServiceImpl implements AuthService {
             String htmlContent = templateEngine.process("auth-email", context);
 
             helper.setTo(email);
-            helper.setSubject("[CampusYa] 비밀번호 재설정 인증번호입니다.");
+            helper.setSubject("[CampusYA] 비밀번호 재설정 인증번호입니다.");
             helper.setText(htmlContent, true); // HTML 모드
-            helper.setFrom("CampusYa Team <admin@campusya.kr>");
+            helper.setFrom("CampusYA Team <admin@campusya.kr>");
 
             mailSender.send(mimeMessage);
         } catch (Exception e) {
