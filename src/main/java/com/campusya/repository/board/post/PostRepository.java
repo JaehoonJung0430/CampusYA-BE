@@ -85,4 +85,18 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Modifying(clearAutomatically = true)
     @Query("UPDATE Post p SET p.scrapCount = p.scrapCount - 1 WHERE p.id = :postId AND p.scrapCount > 0")
     void decrementScrapCount(@Param("postId") Long postId);
+
+    @Query(value = """
+        SELECT p.* FROM post p
+        INNER JOIN (
+            SELECT post_id, 
+                   ROW_NUMBER() OVER (PARTITION BY board_id ORDER BY created_at DESC) as rn
+            FROM post
+            WHERE board_id IN (:boardIds)
+              AND is_deleted = false 
+              AND is_hidden = false
+        ) ranked ON p.post_id = ranked.post_id
+        WHERE ranked.rn = 1
+    """, nativeQuery = true)
+    List<Post> findLatestPostsByBoardIds(@Param("boardIds") List<Long> boardIds);
 }
