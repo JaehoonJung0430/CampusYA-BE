@@ -39,23 +39,6 @@ public class NoticeServiceImpl implements NoticeService {
     }
 
     @Override
-    public Page<NoticeListResponseDto> getNotices(String query, Pageable pageable) {
-        User user = getCurrentUser();
-        
-        // 🔹 [수정] 다중 캠퍼스 ID 조회
-        List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
-
-        Page<Notice> notices;
-        if (query == null || query.isBlank()) {
-            notices = noticeRepository.findAllByCampusIdIn(targetIds, pageable);
-        } else {
-            notices = noticeRepository.findAllByCampusIdInAndTitleContainingIgnoreCase(targetIds, query, pageable);
-        }
-
-        return notices.map(NoticeListResponseDto::from);
-    }
-
-    @Override
     @Transactional
     public NoticeDetailResponseDto getNoticeDetail(Long noticeId) {
         User user = getCurrentUser();
@@ -107,5 +90,29 @@ public class NoticeServiceImpl implements NoticeService {
                 .scrapCount(updatedNotice.getScrapCount())
                 .isScrapped(isScrapped)
                 .build();
+    }
+
+    @Override
+    public List<String> getNoticeCategories() {
+        User user = getCurrentUser();
+        List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
+        
+        return noticeRepository.findDistinctCategoriesByCampusIdIn(targetIds);
+    }
+
+    @Override
+    public Page<NoticeListResponseDto> getNotices(String category, String query, Pageable pageable) {
+        User user = getCurrentUser();
+        List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
+
+        // 검색어가 빈 문자열("")로 들어오면 null로 처리 (쿼리 단순화)
+        String safeQuery = (query != null && !query.isBlank()) ? query : null;
+        // 카테고리가 "전체" 혹은 빈 문자열이면 null 처리
+        String safeCategory = (category != null && !category.isBlank() && !"전체".equals(category)) ? category : null;
+
+        // [핵심] 하나의 통합 쿼리로 해결
+        Page<Notice> notices = noticeRepository.searchNotices(targetIds, safeCategory, safeQuery, pageable);
+
+        return notices.map(NoticeListResponseDto::from);
     }
 }
