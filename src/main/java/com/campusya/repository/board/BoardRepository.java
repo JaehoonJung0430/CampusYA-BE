@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface BoardRepository extends JpaRepository<Board, Long> {
@@ -23,4 +24,7 @@ public interface BoardRepository extends JpaRepository<Board, Long> {
 
     // Type + TargetId로 조회 (MAJOR + '컴퓨터공학과', GRADE + '1' 등)
     List<Board> findAllByCampusIdAndTypeAndTargetId(Long campusId, BoardType type, String targetId);
+
+    // 👇 [추가] 특정 학년 게시판 '딱 하나'만 가져오는 메서드 (Optional 반환)
+    Optional<Board> findByCampusIdAndTypeAndTargetId(Long campusId, BoardType type, String targetId);
 }

@@ -325,8 +325,13 @@ public class AuthServiceImpl implements AuthService {
 
         // 3. 학년(GRADE) 게시판 조회
         if (user.getGrade() != null) {
-            String gradeTarget = (user.getGrade() >= 4) ? "4" : String.valueOf(user.getGrade());
-            boardsToPin.addAll(boardRepository.findAllByCampusIdAndTypeAndTargetId(campusId, BoardType.GRADE, gradeTarget));
+            // 1~3학년은 해당 숫자, 4학년 이상은 무조건 "4"로 매핑
+            // (DB의 target_id 컬럼에 "1", "2", "3", "4" 라고 저장되어 있어야 함)
+            String targetId = (user.getGrade() >= 4) ? "4" : String.valueOf(user.getGrade());
+            
+            // findBy... 를 사용하여 정확히 일치하는 1개만 가져옴
+            boardRepository.findByCampusIdAndTypeAndTargetId(campusId, BoardType.GRADE, targetId)
+                    .ifPresent(boardsToPin::add);
         }
 
         // 4. 핀 저장
