@@ -1,6 +1,7 @@
 package com.campusya.service.impl;
 
 import com.campusya.domain.board.Board;
+import com.campusya.domain.board.BoardPin;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.character.AiGreeting;
 import com.campusya.domain.character.CampusCharacter;
@@ -14,6 +15,7 @@ import com.campusya.dto.home.HomeResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.repository.board.BoardRepository;
+import com.campusya.repository.board.BoardPinRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.character.AiGreetingRepository;
 import com.campusya.repository.character.CampusCharacterRepository;
@@ -32,6 +34,7 @@ import com.campusya.dto.user.UserDepartmentResponseDto;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -46,6 +49,7 @@ public class HomeServiceImpl implements HomeService {
     private final NoticeRepository noticeRepository;
     private final BoardRepository boardRepository; 
     private final PostRepository postRepository;
+    private final BoardPinRepository boardPinRepository;
     private final CampusCharacterRepository campusCharacterRepository;
     private final SchoolServiceImpl schoolService;
 
@@ -76,24 +80,20 @@ public class HomeServiceImpl implements HomeService {
         // 3. AI 인사말 조회
         String aiGreeting = getAiGreeting(character);
 
-        // 4. 최신 공지사항 5개 조회 (공통 캠퍼스 포함)
+        // 4. 최신 공지사항 5개 조회
         List<Long> noticeTargetIds = schoolService.getAccessibleCampusIds(user);
         List<NoticeListResponseDto> recentNotices = noticeRepository.findTop5ByCampusIdInOrderByCreatedAtDesc(noticeTargetIds)
                 .stream()
                 .map(NoticeListResponseDto::from)
                 .collect(Collectors.toList());
 
-        // 5. [성능 최적화] 게시판 목록 + 최신 글 1개 (N+1 문제 해결)
+        // 5. 게시판 목록 + 최신 글 1개 + [신규] 핀 여부
         // 5-1. 게시판 목록 조회
         List<Board> boards = boardRepository.findAllByCampusIdOrderByIdAsc(campusId);
-        
-        // 5-2. 게시판 ID 목록 추출
         List<Long> boardIds = boards.stream().map(Board::getId).toList();
 
-        // 5-3. 최신글 일괄 조회 (쿼리 1번)
+        // 5-2. 최신글 일괄 조회 (N+1 방지)
         List<Post> latestPosts = postRepository.findLatestPostsByBoardIds(boardIds);
-
-        // 5-4. 조회된 글을 Map으로 변환 (Key: BoardId, Value: Post)
         Map<Long, Post> latestPostMap = latestPosts.stream()
                 .collect(Collectors.toMap(
                         post -> post.getBoard().getId(),
@@ -101,11 +101,18 @@ public class HomeServiceImpl implements HomeService {
                         (existing, replacement) -> existing
                 ));
 
-        // 5-5. 메모리 상에서 매핑하여 DTO 생성
+        // 5-3. [신규] 내 핀 목록 조회 및 Set 변환 (성능 최적화: O(1) 조회)
+        Set<Long> myPinnedBoardIds = boardPinRepository.findAllByUserOrderByPinOrderAsc(user)
+                .stream()
+                .map(pin -> pin.getBoard().getId())
+                .collect(Collectors.toSet());
+
+        // 5-4. DTO 조립 (isPinned 반영)
         List<BoardHomeDto> boardDtos = boards.stream()
                 .map(board -> {
                     Post latestPost = latestPostMap.get(board.getId());
-                    return BoardHomeDto.from(board, latestPost);
+                    boolean isPinned = myPinnedBoardIds.contains(board.getId()); // 👈 핀 여부 확인
+                    return BoardHomeDto.from(board, latestPost, isPinned);
                 })
                 .collect(Collectors.toList());
 
