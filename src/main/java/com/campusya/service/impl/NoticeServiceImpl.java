@@ -45,14 +45,18 @@ public class NoticeServiceImpl implements NoticeService {
         Notice notice = noticeRepository.findById(noticeId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
 
-        if (!notice.getCampus().getId().equals(user.getCampus().getId())) {
+        // 🔴 [수정] 단일 비교(equals) -> 리스트 포함 여부 확인(contains)
+        // 내 캠퍼스(서울)거나 공통(본교) 캠퍼스 글이면 통과
+        List<Long> accessibleIds = schoolService.getAccessibleCampusIds(user);
+        
+        if (!accessibleIds.contains(notice.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스의 공지사항은 조회할 수 없습니다.");
         }
 
         noticeRepository.incrementViewCount(noticeId);
         notice = noticeRepository.findById(noticeId).orElseThrow();
 
-        boolean isScrapped = noticeScrapRepository.existsByNoticeAndUser(notice, user); // 👈 변경
+        boolean isScrapped = noticeScrapRepository.existsByNoticeAndUser(notice, user);
 
         return NoticeDetailResponseDto.from(notice, isScrapped);
     }
@@ -64,7 +68,11 @@ public class NoticeServiceImpl implements NoticeService {
         Notice notice = noticeRepository.findById(noticeId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
 
-        if (!notice.getCampus().getId().equals(user.getCampus().getId())) {
+        // 🔴 [수정] 단일 비교(equals) -> 리스트 포함 여부 확인(contains)
+        // 공통 캠퍼스 글도 스크랩 가능해야 함
+        List<Long> accessibleIds = schoolService.getAccessibleCampusIds(user);
+
+        if (!accessibleIds.contains(notice.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스의 공지사항은 스크랩할 수 없습니다.");
         }
 
@@ -73,13 +81,13 @@ public class NoticeServiceImpl implements NoticeService {
 
         if (existingScrap.isPresent()) {
             noticeScrapRepository.delete(existingScrap.get());
-            noticeScrapRepository.flush(); // 👈 [핵심] flush 추가
+            noticeScrapRepository.flush();
             noticeRepository.decrementScrapCount(noticeId);
             isScrapped = false;
         } else {
             NoticeScrap newScrap = NoticeScrap.builder().notice(notice).user(user).build();
             noticeScrapRepository.save(newScrap);
-            noticeScrapRepository.flush(); // 👈 [핵심] flush 추가
+            noticeScrapRepository.flush();
             noticeRepository.incrementScrapCount(noticeId);
             isScrapped = true;
         }
