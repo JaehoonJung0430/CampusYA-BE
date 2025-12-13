@@ -1,17 +1,22 @@
 package com.campusya.dto.post;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.Builder;
+import jakarta.validation.constraints.Size; // 필요 시 유효성 검사
 
-@Builder
+import java.util.Map;
+
 public record PostUpdateRequestDto(
-        @Schema(description = "수정할 제목 (변경 안 할 시 null)", example = "수정된 제목")
+        @Schema(description = "게시글 제목 (수정 안 할 경우 null)", example = "수정된 제목")
+        @Size(max = 100, message = "제목은 100자 이내여야 합니다.")
         String title,
-        
-        @Schema(description = "수정할 내용 (변경 안 할 시 null)", example = "수정된 내용")
+
+        @Schema(description = "게시글 내용 (수정 안 할 경우 null)", example = "수정된 내용입니다.")
         String content,
-        
-        @Schema(description = "수정할 익명 여부 (변경 안 할 시 null)", example = "true")
-        Boolean isAnonymous
+
+        @Schema(description = "익명 여부 (수정 안 할 경우 null)")
+        Boolean isAnonymous,
+
+        @Schema(description = "동적 폼 데이터 (수정 안 할 경우 null)", example = "{\"mbti\": \"INFJ\", \"region\": \"서울\"}")
+        Map<String, Object> metadata
 ) {
 }

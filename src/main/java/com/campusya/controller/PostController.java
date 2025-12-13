@@ -101,12 +101,12 @@ public class PostController {
     }
 
     @Operation(summary = "게시글 수정", description = "본인이 작성한 게시글을 수정합니다.")
-    @PatchMapping("/posts/{postId}")
-    public ResponseEntity<Void> updatePost(
+    @PatchMapping("/{postId}")
+    public ResponseEntity<PostDetailResponseDto> updatePost(
             @PathVariable Long postId,
-            @RequestBody @Validated PostUpdateRequestDto dto) {
-        postService.updatePost(postId, dto);
-        return ResponseEntity.ok().build();
+            @RequestBody @Validated PostUpdateRequestDto dto
+    ) {
+        return ResponseEntity.ok(postService.updatePost(postId, dto));
     }
 
     @Operation(summary = "게시글 삭제", description = "본인이 작성한 게시글을 삭제합니다.")

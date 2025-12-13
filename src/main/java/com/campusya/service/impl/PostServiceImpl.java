@@ -59,6 +59,13 @@ public class PostServiceImpl implements PostService {
 
     private static final int HOT_POST_LIKE_THRESHOLD = 10;
 
+
+    private User getCurrentUser() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+    }
+
     @Override
     public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -183,22 +190,35 @@ public class PostServiceImpl implements PostService {
                 .build();
     }
 
-    // ... (updatePost, deletePost, getHotPosts 등은 기존과 동일) ...
-    @Transactional
     @Override
-    public void updatePost(Long postId, PostUpdateRequestDto dto) {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User currentUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
-
+    @Transactional
+    public PostDetailResponseDto updatePost(Long postId, PostUpdateRequestDto dto) {
+        User user = getCurrentUser(); // 👈 이제 에러 안 남
+        
         Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new IllegalArgumentException("게시글 정보를 찾을 수 없습니다."));
+                .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
-        if (!post.getUser().getId().equals(currentUser.getId())) {
-            throw new AccessDeniedException("게시글을 수정할 권한이 없습니다.");
+        // 권한 체크
+        if (!post.getUser().getId().equals(user.getId())) {
+             throw new AccessDeniedException("게시글 수정 권한이 없습니다.");
         }
-        post.update(dto);
-        post.setEdited(true); 
+
+        // 업데이트 수행 (metadata 포함)
+        post.update(dto.title(), dto.content(), dto.isAnonymous(), dto.metadata());
+        
+        // 👇 [수정] from 메서드 규격에 맞춰 인자 전달
+        // 1. 댓글은 수정 직후 굳이 필요 없으므로 빈 리스트 처리 (성능 최적화)
+        // 2. 좋아요/스크랩 여부 DB 조회
+        boolean isLiked = postLikeRepository.existsByPostAndUser(post, user);
+        boolean isScrapped = postScrapRepository.existsByPostAndUser(post, user);
+
+        return PostDetailResponseDto.from(
+            post, 
+            Collections.emptyList(), // 댓글 목록 (빈 리스트)
+            user,                    // 현재 유저
+            isLiked,                 // 좋아요 여부
+            isScrapped               // 스크랩 여부
+        );
     }
 
     @Transactional
