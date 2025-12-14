@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.user.User;
 import java.util.Optional;
+import java.util.List;
 
 @Repository
 public interface PostLikeRepository extends JpaRepository<PostLike, Long> {
@@ -25,4 +26,7 @@ public interface PostLikeRepository extends JpaRepository<PostLike, Long> {
            "AND pl.post.isHidden = false " +
            "ORDER BY pl.createdAt DESC")
     Page<PostLike> findLikedPostsByUser(@Param("user") User user, Pageable pageable);
+
+    @Query("SELECT pl.post.id FROM PostLike pl WHERE pl.user = :user")
+    List<Long> findLikedPostIdsByUser(@Param("user") User user);
 }

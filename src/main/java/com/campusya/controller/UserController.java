@@ -1,10 +1,11 @@
 package com.campusya.controller;
 
+import com.campusya.domain.enums.PostSortType;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
-import com.campusya.dto.petition.PetitionResponseDto; // 👈 [필수] 추가
+import com.campusya.dto.petition.PetitionResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
 import com.campusya.dto.user.PasswordUpdateRequestDto;
@@ -20,6 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +29,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
+import java.util.List;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -80,57 +83,107 @@ public class UserController {
     @Operation(summary = "내가 쓴 게시글 목록 조회",
                description = "현재 로그인한 사용자가 작성한 게시글 목록을 조회합니다.\n\n" +
                              "**[규칙]**\n" +
-                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
-                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다.")
-    @ApiResponse(responseCode = "200", description = "조회 성공")
-    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
-    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.")
     @GetMapping("/me/posts")
-    public ResponseEntity<Page<PostListResponseDto>> getMyPosts(@ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = userService.getMyPosts(pageable);
-        return ResponseEntity.ok(posts);
+    public ResponseEntity<Page<PostListResponseDto>> getMyPosts(
+            @Parameter(description = "조회할 페이지 번호 (0부터 시작)", example = "0") 
+            @RequestParam(defaultValue = "0") int page,
+            
+            @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
+            @RequestParam(defaultValue = "10") int size,
+            
+            @Parameter(description = "정렬 기준", 
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       )) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyPosts(pageable));
     }
 
     @Operation(summary = "내가 쓴 댓글 목록 조회",
                description = "현재 로그인한 사용자가 작성한 댓글 목록을 조회합니다.\n\n" +
                              "**[규칙]**\n" +
-                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
-                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다.")
-    @ApiResponse(responseCode = "200", description = "조회 성공")
-    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
-    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.")
     @GetMapping("/me/comments")
-    public ResponseEntity<Page<CommentResponseDto>> getMyComments(@ParameterObject Pageable pageable) {
-        Page<CommentResponseDto> comments = userService.getMyComments(pageable);
-        return ResponseEntity.ok(comments);
+    public ResponseEntity<Page<CommentResponseDto>> getMyComments(
+            @Parameter(description = "조회할 페이지 번호 (0부터 시작)", example = "0") 
+            @RequestParam(defaultValue = "0") int page,
+            
+            @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
+            @RequestParam(defaultValue = "10") int size,
+            
+            @Parameter(description = "정렬 기준", 
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       )) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        // 댓글은 PostSortType과 정렬 기준이 유사하므로 재사용하거나 별도 로직 적용
+        // 현재 UserServiceImpl에서는 Pageable을 그대로 넘기지만, sort 파라미터 변환을 위해 동일하게 처리
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyComments(pageable));
     }
 
     @Operation(summary = "내가 좋아요 한 게시글 목록",
                description = "현재 로그인한 사용자가 '좋아요'를 누른 게시글 목록을 조회합니다.\n\n" +
                              "**[규칙]**\n" +
-                             "1. 원본 글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.\n" +
-                             "2. **정렬: 항상 '좋아요 누른 시간'(`createdAt DESC`) 순**으로 고정됩니다.")
-    @ApiResponse(responseCode = "200", description = "조회 성공")
-    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
-    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+                             "1. 원본 글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.")
     @GetMapping("/me/liked-posts")
-    public ResponseEntity<Page<PostListResponseDto>> getMyLikedPosts(@ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = userService.getMyLikedPosts(pageable);
-        return ResponseEntity.ok(posts);
+    public ResponseEntity<Page<PostListResponseDto>> getMyLikedPosts(
+            @Parameter(description = "조회할 페이지 번호 (0부터 시작)", example = "0") 
+            @RequestParam(defaultValue = "0") int page,
+            
+            @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
+            @RequestParam(defaultValue = "10") int size,
+            
+            @Parameter(description = "정렬 기준", 
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       )) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyLikedPosts(pageable));
     }
 
     @Operation(summary = "내가 좋아요 한 댓글 목록",
                description = "현재 로그인한 사용자가 '좋아요'를 누른 댓글 목록을 조회합니다.\n\n" +
                              "**[규칙]**\n" +
-                             "1. 원본 댓글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.\n" +
-                             "2. **정렬: 항상 '좋아요 누른 시간'(`createdAt DESC`) 순**으로 고정됩니다.")
-    @ApiResponse(responseCode = "200", description = "조회 성공")
-    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
-    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+                             "1. 원본 댓글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.")
     @GetMapping("/me/liked-comments")
-    public ResponseEntity<Page<CommentResponseDto>> getMyLikedComments(@ParameterObject Pageable pageable) {
-        Page<CommentResponseDto> comments = userService.getMyLikedComments(pageable);
-        return ResponseEntity.ok(comments);
+    public ResponseEntity<Page<CommentResponseDto>> getMyLikedComments(
+            @Parameter(description = "조회할 페이지 번호 (0부터 시작)", example = "0") 
+            @RequestParam(defaultValue = "0") int page,
+            
+            @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
+            @RequestParam(defaultValue = "10") int size,
+            
+            @Parameter(description = "정렬 기준", 
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       )) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyLikedComments(pageable));
     }
 
     @Operation(
@@ -169,16 +222,32 @@ public class UserController {
                              "**[정렬]** 스크랩한 시간 기준 최신순 (`createdAt DESC`) 고정")
     @GetMapping("/me/scrapped-notices")
     public ResponseEntity<Page<NoticeListResponseDto>> getMyScrappedNotices(@ParameterObject Pageable pageable) {
-        Page<NoticeListResponseDto> notices = userService.getMyScrappedNotices(pageable);
-        return ResponseEntity.ok(notices);
+        // 공지사항 스크랩은 보통 스크랩한 순서(최신순)로 고정되므로 별도 정렬 파라미터를 받지 않음 (기획 확인 필요 시 수정)
+        return ResponseEntity.ok(userService.getMyScrappedNotices(pageable));
     }
 
     @Operation(summary = "내가 스크랩한 게시글 목록", 
-               description = "현재 로그인한 사용자가 스크랩한 게시글 목록을 조회합니다. (최신 스크랩순)")
+               description = "현재 로그인한 사용자가 스크랩한 게시글 목록을 조회합니다.")
     @GetMapping("/me/scrapped-posts")
-    public ResponseEntity<Page<PostListResponseDto>> getMyScrappedPosts(@ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = userService.getMyScrappedPosts(pageable);
-        return ResponseEntity.ok(posts);
+    public ResponseEntity<Page<PostListResponseDto>> getMyScrappedPosts(
+            @Parameter(description = "조회할 페이지 번호 (0부터 시작)", example = "0") 
+            @RequestParam(defaultValue = "0") int page,
+            
+            @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
+            @RequestParam(defaultValue = "10") int size,
+            
+            @Parameter(description = "정렬 기준", 
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       )) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyScrappedPosts(pageable));
     }
 
     // 👇 [추가] 내가 작성한 청원

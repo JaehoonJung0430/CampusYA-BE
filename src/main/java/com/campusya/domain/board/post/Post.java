@@ -130,10 +130,23 @@ public class Post extends BaseEntity {
         this.embedding = embedding;
     }
 
-    public void update(PostUpdateRequestDto dto) {
-        if (dto.title() != null) this.title = dto.title();
-        if (dto.content() != null) this.content = dto.content();
-        if (dto.isAnonymous() != null) this.isAnonymous = dto.isAnonymous();
+    public void update(String title, String content, Boolean isAnonymous, Map<String, Object> metadata) {
+        if (title != null && !title.isBlank()) {
+            this.title = title;
+        }
+        if (content != null && !content.isBlank()) {
+            this.content = content;
+        }
+        if (isAnonymous != null) {
+            this.isAnonymous = isAnonymous;
+        }
+        // 👇 [추가] 메타데이터 업데이트 로직
+        if (metadata != null) {
+            this.metadata = metadata;
+        }
+        
+        // (수정 여부 플래그가 있다면)
+        this.isEdited = true;
     }
 
     @Builder

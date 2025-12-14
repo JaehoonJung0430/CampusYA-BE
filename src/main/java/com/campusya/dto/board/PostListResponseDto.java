@@ -20,12 +20,15 @@ public record PostListResponseDto(
         @Schema(description = "작성자 프로필 이미지 URL") String authorProfileImageUrl,
         @Schema(description = "좋아요 수") int likeCount,
         @Schema(description = "댓글 수") int commentCount,
-        @Schema(description = "스크랩 수") int scrapCount, // 👈 [추가]
+        @Schema(description = "스크랩 수") int scrapCount,
         @Schema(description = "익명 여부") boolean isAnonymous,
         @Schema(description = "썸네일 이미지 URL") String thumbnailUrl,
-        @Schema(description = "생성 일시") LocalDateTime createdAt
+        @Schema(description = "생성 일시") LocalDateTime createdAt,
+        @Schema(description = "내가 좋아요 눌렀는지 여부") boolean isLiked,       // 👈 추가
+        @Schema(description = "내가 스크랩했는지 여부") boolean isScrapped     // 👈 추가
 ) {
-    public static PostListResponseDto from(Post post) {
+    // 🔹 [수정] from 메서드에 상태값(isLiked, isScrapped) 파라미터 추가
+    public static PostListResponseDto from(Post post, boolean isLiked, boolean isScrapped) {
         String cleanedContent = post.getContent().replaceAll("\\s+", " ").trim();
         String preview = cleanedContent.length() > 50 ? cleanedContent.substring(0, 50) + "..." : cleanedContent;
 
@@ -58,10 +61,12 @@ public record PostListResponseDto(
                 .authorProfileImageUrl(profileImageUrl)
                 .likeCount(post.getLikeCount() != null ? post.getLikeCount() : 0)
                 .commentCount(post.getCommentCount() != null ? post.getCommentCount() : 0)
-                .scrapCount(post.getScrapCount() != null ? post.getScrapCount() : 0) // 👈 [추가]
+                .scrapCount(post.getScrapCount() != null ? post.getScrapCount() : 0)
                 .isAnonymous(post.getIsAnonymous())
                 .thumbnailUrl(thumbnailUrl)
                 .createdAt(post.getCreatedAt())
+                .isLiked(isLiked)         // 👈 매핑
+                .isScrapped(isScrapped)   // 👈 매핑
                 .build();
     }
 }
