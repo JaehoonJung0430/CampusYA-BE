@@ -52,7 +52,12 @@ public class PostController {
             @Parameter(description = "페이지 크기", example = "10")
             @RequestParam(defaultValue = "10") int size,
             
-            @Parameter(description = "정렬 기준 (기본값: LATEST)")
+            @Parameter(description = "정렬 기준 (기본값: LATEST)",
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       ))
             @RequestParam(defaultValue = "LATEST") PostSortType sort
     ) {
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
@@ -74,7 +79,12 @@ public class PostController {
             @Parameter(description = "페이지 크기", example = "10")
             @RequestParam(defaultValue = "10") int size,
             
-            @Parameter(description = "정렬 기준 (기본값: LATEST)")
+            @Parameter(description = "정렬 기준 (기본값: LATEST)",
+                       schema = @Schema(
+                           type = "string", 
+                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
+                           defaultValue = "LATEST"
+                       ))
             @RequestParam(defaultValue = "LATEST") PostSortType sort
     ) {
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
@@ -100,10 +110,24 @@ public class PostController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "게시글 수정", description = "본인이 작성한 게시글을 수정합니다.")
-    @PatchMapping("/{postId}")
+    @Operation(
+            summary = "게시글 수정", 
+            description = """
+                본인이 작성한 게시글을 수정합니다.
+                
+                **[주의]** 경로가 `/posts/{postId}`입니다.
+                제목(title), 내용(content), 익명여부(isAnonymous), 메타데이터(metadata) 중 변경할 필드만 보내면 됩니다.
+                """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "수정 성공", content = @Content(schema = @Schema(implementation = PostDetailResponseDto.class))),
+            @ApiResponse(responseCode = "400", description = "잘못된 요청 데이터", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "403", description = "수정 권한 없음 (본인 글 아님)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "404", description = "존재하지 않는 게시글", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PatchMapping("/posts/{postId}") // 👈 [수정됨] 경로를 /posts/{postId}로 명확히 지정하여 405 에러 해결
     public ResponseEntity<PostDetailResponseDto> updatePost(
-            @PathVariable Long postId,
+            @Parameter(description = "수정할 게시글의 ID") @PathVariable Long postId,
             @RequestBody @Validated PostUpdateRequestDto dto
     ) {
         return ResponseEntity.ok(postService.updatePost(postId, dto));
