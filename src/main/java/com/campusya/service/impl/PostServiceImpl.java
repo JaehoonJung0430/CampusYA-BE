@@ -3,8 +3,8 @@ package com.campusya.service.impl;
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.comment.Comment;
 import com.campusya.domain.board.post.Post;
-import com.campusya.domain.board.post.PostImage;
 import com.campusya.domain.board.post.PostAnonymousUser;
+import com.campusya.domain.board.post.PostImage;
 import com.campusya.domain.board.post.PostScrap;
 import com.campusya.domain.user.User;
 import com.campusya.dto.board.PostListResponseDto;
@@ -15,16 +15,16 @@ import com.campusya.dto.post.PostDetailResponseDto;
 import com.campusya.dto.post.PostUpdateRequestDto;
 import com.campusya.dto.scrap.ScrapResponseDto;
 import com.campusya.repository.board.BoardRepository;
+import com.campusya.repository.board.comment.CommentLikeRepository;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostAnonymousUserRepository;
+import com.campusya.repository.board.post.PostLikeRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.board.post.PostScrapRepository;
 import com.campusya.repository.user.UserRepository;
+import com.campusya.service.AiService;
 import com.campusya.service.PostService;
 import com.campusya.service.S3UploadService;
-import com.campusya.repository.board.post.PostLikeRepository;
-import com.campusya.repository.board.comment.CommentLikeRepository;
-import com.campusya.service.AiService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -68,12 +68,9 @@ public class PostServiceImpl implements PostService {
 
     @Override
     public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
-        
+        User user = getCurrentUser();
         Long userCampusId = user.getCampus().getId();
-        // 🔹 [핵심] Repository 호환을 위해 단일 ID를 리스트로 변환 (게시판은 내 캠퍼스만 조회)
+        // Repository 호환을 위해 List로 변환
         List<Long> targetCampusIds = Collections.singletonList(userCampusId);
 
         Page<Post> posts;
@@ -82,7 +79,6 @@ public class PostServiceImpl implements PostService {
             Board board = boardRepository.findById(boardId)
                     .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
 
-            // [유지] 타 캠퍼스 접근 원천 차단 (엄격 모드)
             if (!board.getCampus().getId().equals(userCampusId)) {
                 throw new AccessDeniedException("해당 게시판에 접근할 권한이 없습니다. (타 캠퍼스)");
             }
@@ -93,20 +89,33 @@ public class PostServiceImpl implements PostService {
                 posts = postRepository.findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalse(boardId, query, pageable);
             }
         } else {
-            // 통합 검색 (내 캠퍼스 안에서만)
+            // 통합 검색
             if (query == null || query.isBlank()) {
-                // 🔹 Repository 메서드가 IN절(List)을 받도록 변경되었으므로 targetCampusIds 전달
                 posts = postRepository.findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(targetCampusIds, pageable);
             } else {
-                // 🔹 Repository 메서드가 IN절(List)을 받도록 변경되었으므로 targetCampusIds 전달
                 posts = postRepository.searchByCampusIdsAndKeyword(targetCampusIds, query, pageable);
             }
         }
-        return posts.map(PostListResponseDto::from);
+        
+        // 🔹 [수정] DTO 변환 시 isLiked, isScrapped 상태값 반영 (N+1 방지 로직 적용)
+        return convertToDtoWithStatus(posts, user);
+    }
+
+    private Page<PostListResponseDto> convertToDtoWithStatus(Page<Post> posts, User user) {
+        // 1. 유저가 좋아요/스크랩한 ID 목록을 한 번에 조회 (최적화)
+        Set<Long> likedPostIds = new HashSet<>(postLikeRepository.findLikedPostIdsByUser(user));
+        Set<Long> scrappedPostIds = new HashSet<>(postScrapRepository.findScrappedPostIdsByUser(user));
+
+        // 2. 각 게시글마다 포함 여부 확인하여 DTO 변환
+        return posts.map(post -> {
+            boolean isLiked = likedPostIds.contains(post.getId());
+            boolean isScrapped = scrappedPostIds.contains(post.getId());
+            return PostListResponseDto.from(post, isLiked, isScrapped);
+        });
     }
 
     @Override
-    @Transactional // 👈 [수정] 조회수 증가를 위해 트랜잭션 필수
+    @Transactional
     public PostDetailResponseDto getPostDetail(Long postId) {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 게시글을 찾을 수 없습니다."));
@@ -115,21 +124,17 @@ public class PostServiceImpl implements PostService {
             throw new IllegalArgumentException("삭제되었거나 접근할 수 없는 게시글입니다.");
         }
 
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User currentUser = userRepository.findByEmail(email)
-                 .orElseThrow(() -> new IllegalArgumentException("로그인된 사용자 정보를 찾을 수 없습니다."));
+        User currentUser = getCurrentUser();
 
         if (!post.getBoard().getCampus().getId().equals(currentUser.getCampus().getId())) {
             throw new AccessDeniedException("해당 게시글에 접근할 권한이 없습니다. (타 캠퍼스 게시글)");
         }
 
-        // 1. 조회수 증가
         postRepository.incrementViewCount(postId);
         post = postRepository.findById(postId).orElseThrow();
 
-        // 2. 상태 확인 (좋아요, 스크랩)
         boolean isPostLiked = postLikeRepository.existsByPostAndUser(post, currentUser);
-        boolean isPostScrapped = postScrapRepository.existsByPostAndUser(post, currentUser); // 👈 [추가]
+        boolean isPostScrapped = postScrapRepository.existsByPostAndUser(post, currentUser);
 
         Map<Long, Integer> anonymousUserMap = postAnonymousUserRepository.findAllByPost(post)
                 .stream()
@@ -144,16 +149,13 @@ public class PostServiceImpl implements PostService {
         Long postAuthorId = post.getUser().getId();
         List<CommentResponseDto> commentTree = buildCommentTree(postId, postAuthorId, anonymousUserMap, currentUser, likedCommentIds);
         
-        // 3. DTO 변환 (isScrapped 전달)
         return PostDetailResponseDto.from(post, commentTree, currentUser, isPostLiked, isPostScrapped);
     }
 
     @Transactional
     @Override
     public PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto, List<MultipartFile> images) throws IOException {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        User user = getCurrentUser();
         Board board = boardRepository.findById(boardId)
                 .orElseThrow(() -> new IllegalArgumentException("게시판 정보를 찾을 수 없습니다."));
 
@@ -165,7 +167,7 @@ public class PostServiceImpl implements PostService {
                 .title(dto.title())
                 .content(dto.content())
                 .isAnonymous(dto.isAnonymous())
-                .metadata(dto.metadata()) // 👈 [추가] 메타데이터 저장
+                .metadata(dto.metadata())
                 .user(user)
                 .board(board)
                 .build();
@@ -239,11 +241,13 @@ public class PostServiceImpl implements PostService {
 
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
-        // (기존 유지: 인기글은 '좋아요' 기준이므로 PostRepository의 메서드 그대로 사용)
-        return postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(
-                HOT_POST_LIKE_THRESHOLD,
+        User user = getCurrentUser();
+        Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(
+                10, // HOT_POST_LIKE_THRESHOLD
                 pageable
-        ).map(PostListResponseDto::from);
+        );
+        // 🔹 [수정] 핫 게시글 목록에도 상태값 반영
+        return convertToDtoWithStatus(posts, user);
     }
     
     // 👇 [신규] 게시글 스크랩 토글 구현

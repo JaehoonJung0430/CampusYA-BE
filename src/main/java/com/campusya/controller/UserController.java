@@ -1,5 +1,6 @@
 package com.campusya.controller;
 
+import com.campusya.domain.enums.PostSortType;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
@@ -27,6 +28,8 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
+import org.springframework.data.domain.PageRequest; // 👈 추가
+import org.springframework.data.domain.Sort;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -78,17 +81,18 @@ public class UserController {
     }
 
     @Operation(summary = "내가 쓴 게시글 목록 조회",
-               description = "현재 로그인한 사용자가 작성한 게시글 목록을 조회합니다.\n\n" +
-                             "**[규칙]**\n" +
-                             "1. 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 글은 제외됩니다.\n" +
-                             "2. **정렬: 항상 최신순(`createdAt DESC`)으로 고정**됩니다.")
-    @ApiResponse(responseCode = "200", description = "조회 성공")
-    @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
-    @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
+               description = "정렬 옵션: LATEST(최신순), LIKE(좋아요순), COMMENT(댓글순), SCRAP(스크랩순)")
     @GetMapping("/me/posts")
-    public ResponseEntity<Page<PostListResponseDto>> getMyPosts(@ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = userService.getMyPosts(pageable);
-        return ResponseEntity.ok(posts);
+    public ResponseEntity<Page<PostListResponseDto>> getMyPosts(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "LATEST") String sort // 👈 String으로 받음
+    ) {
+        // 🔹 [수정] Enum을 이용한 정렬 변환
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyPosts(pageable));
     }
 
     @Operation(summary = "내가 쓴 댓글 목록 조회",
@@ -114,9 +118,15 @@ public class UserController {
     @Parameter(name = "page", description = "조회할 페이지 번호 (0부터 시작)", example = "0")
     @Parameter(name = "size", description = "한 페이지에 보여줄 개수", example = "10")
     @GetMapping("/me/liked-posts")
-    public ResponseEntity<Page<PostListResponseDto>> getMyLikedPosts(@ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = userService.getMyLikedPosts(pageable);
-        return ResponseEntity.ok(posts);
+    public ResponseEntity<Page<PostListResponseDto>> getMyLikedPosts(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyLikedPosts(pageable));
     }
 
     @Operation(summary = "내가 좋아요 한 댓글 목록",
@@ -176,9 +186,15 @@ public class UserController {
     @Operation(summary = "내가 스크랩한 게시글 목록", 
                description = "현재 로그인한 사용자가 스크랩한 게시글 목록을 조회합니다. (최신 스크랩순)")
     @GetMapping("/me/scrapped-posts")
-    public ResponseEntity<Page<PostListResponseDto>> getMyScrappedPosts(@ParameterObject Pageable pageable) {
-        Page<PostListResponseDto> posts = userService.getMyScrappedPosts(pageable);
-        return ResponseEntity.ok(posts);
+    public ResponseEntity<Page<PostListResponseDto>> getMyScrappedPosts(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        
+        return ResponseEntity.ok(userService.getMyScrappedPosts(pageable));
     }
 
     // 👇 [추가] 내가 작성한 청원

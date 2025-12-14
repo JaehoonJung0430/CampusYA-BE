@@ -45,11 +45,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.campusya.domain.board.post.Post; // Post Import
+import com.campusya.domain.board.post.PostLike; // 👈 [추가] PostLike Import
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.stream.Collectors;
+import java.util.Set;
+import java.util.HashSet;
 
 @Service
 @RequiredArgsConstructor
@@ -220,8 +225,9 @@ public class UserServiceImpl implements UserService {
     @Override
     public Page<PostListResponseDto> getMyPosts(Pageable pageable) {
         User user = getCurrentUser();
-        return postRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable)
-                .map(PostListResponseDto::from);
+        Page<Post> posts = postRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable);
+        
+        return convertToDtoWithStatus(posts, user); // 👈 공통 변환 메서드 사용
     }
 
     @Override
@@ -234,8 +240,10 @@ public class UserServiceImpl implements UserService {
     @Override
     public Page<PostListResponseDto> getMyLikedPosts(Pageable pageable) {
         User user = getCurrentUser();
-        return postLikeRepository.findLikedPostsByUser(user, pageable)
-                .map(postLike -> PostListResponseDto.from(postLike.getPost()));
+        Page<Post> posts = postLikeRepository.findLikedPostsByUser(user, pageable)
+                .map(PostLike::getPost); // PostLike -> Post 변환
+        
+        return convertToDtoWithStatus(posts, user);
     }
 
     @Override
@@ -248,8 +256,21 @@ public class UserServiceImpl implements UserService {
     @Override
     public Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable) {
         User user = getCurrentUser();
-        return postScrapRepository.findScrappedPostsByUser(user, pageable)
-                .map(PostListResponseDto::from);
+        // findScrappedPostsByUser 메서드 복구로 에러 해결
+        Page<Post> posts = postScrapRepository.findScrappedPostsByUser(user, pageable);
+        
+        return convertToDtoWithStatus(posts, user);
+    }
+
+    private Page<PostListResponseDto> convertToDtoWithStatus(Page<Post> posts, User user) {
+        Set<Long> likedPostIds = new HashSet<>(postLikeRepository.findLikedPostIdsByUser(user));
+        Set<Long> scrappedPostIds = new HashSet<>(postScrapRepository.findScrappedPostIdsByUser(user));
+
+        return posts.map(post -> {
+            boolean isLiked = likedPostIds.contains(post.getId());
+            boolean isScrapped = scrappedPostIds.contains(post.getId());
+            return PostListResponseDto.from(post, isLiked, isScrapped);
+        });
     }
 
     @Transactional
