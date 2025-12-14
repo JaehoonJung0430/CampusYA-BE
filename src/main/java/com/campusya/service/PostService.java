@@ -21,7 +21,7 @@ public interface PostService {
 
     PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto, List<MultipartFile> images) throws IOException;
 
-    void updatePost(Long postId, PostUpdateRequestDto dto);
+    PostDetailResponseDto updatePost(Long postId, PostUpdateRequestDto dto);
 
     void deletePost(Long postId);
 
