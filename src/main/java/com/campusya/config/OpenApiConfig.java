@@ -33,8 +33,8 @@ public class OpenApiConfig {
 
         return new OpenAPI()
                 .info(new Info()
-                        .title("CampusYa API")
-                        .description("CampusYa MVP 프로젝트 API 명세서입니다.")
+                        .title("CampusYA API")
+                        .description("CampusYA MVP 프로젝트 API 명세서입니다.")
                         .version("v1.0.0"))
                 .servers(List.of(new Server().url(appUrl)))
                 // 3. 위에서 정의한 보안 설정을 Components와 Security에 추가합니다.
