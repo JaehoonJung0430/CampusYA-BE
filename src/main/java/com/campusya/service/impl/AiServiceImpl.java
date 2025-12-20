@@ -53,7 +53,6 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
-import java.util.Collections;
 
 @Slf4j
 @Service
@@ -176,11 +175,13 @@ public class AiServiceImpl implements AiService {
         
         // 1. 채팅방 생성 또는 조회 (Context Persistence 적용)
         AiChatRoom chatRoom = getOrCreateChatRoom(user, dto);
-
-        saveMessage(chatRoom, "USER", dto.question(), null);
-
+    
         // 2. 히스토리 조회
         String recentHistory = getRecentContext(chatRoom);
+        
+        saveMessage(chatRoom, "USER", dto.question(), null);
+
+        
 
         // 3. [Base] 특정 문서 컨텍스트 가져오기
         RetrievedContext specificContext = null;
@@ -553,30 +554,49 @@ public class AiServiceImpl implements AiService {
         return sb.toString();
     }
 
-    private void generateAndSaveTitle(Long chatRoomId, String firstQuestion) {
+    @Transactional
+    protected void generateAndSaveTitle(Long chatRoomId, String firstQuestion) {
         try {
+            Thread.sleep(2000);
+
             AiChatRoom room = aiChatRoomRepository.findById(chatRoomId).orElse(null);
             if (room == null || !"새로운 대화".equals(room.getTitle())) return;
+
             String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 15자 이내 명사형, 따옴표 제외.\n질문: " + firstQuestion;
-            GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
+            
+            // 🔴 [수정] 매개변수 이름(model= 등) 제거하고 값만 순서대로 전달
+            GenerateContentResponse response = client.models.generateContent(
+                TITLE_GENERATION_MODEL, // model
+                prompt,                 // contents
+                null                    // config
+            );
+            
             String title = response.text().trim().replace("\"", "");
-            room.updateTitle(title);
-            aiChatRoomRepository.save(room);
+            aiChatRoomRepository.updateTitleById(chatRoomId, title);
+            
         } catch (Exception e) {
             log.error("Title Gen Error", e);
         }
     }
 
-    private void generateSummaryAsync(Long chatRoomId, String oldSummary, String question, String answer) {
+    @Transactional
+    protected void generateSummaryAsync(Long chatRoomId, String oldSummary, String question, String answer) {
         try {
+            Thread.sleep(2000);
+
             String prompt = String.format("Update summary.\n[Old]: %s\n[User]: %s\n[AI]: %s\nOutput Korean summary (under 200 chars).", 
                     (oldSummary == null ? "None" : oldSummary), question, answer);
-            GenerateContentResponse response = client.models.generateContent(SUMMARY_MODEL, prompt, null);
+            
+            // 🔴 [수정] 매개변수 이름(model= 등) 제거하고 값만 순서대로 전달
+            GenerateContentResponse response = client.models.generateContent(
+                SUMMARY_MODEL, // model
+                prompt,        // contents
+                null           // config
+            );
+            
             String newSummary = response.text().trim();
-            aiChatRoomRepository.findById(chatRoomId).ifPresent(room -> {
-                room.updateSummary(newSummary);
-                aiChatRoomRepository.save(room);
-            });
+            aiChatRoomRepository.updateSummaryById(chatRoomId, newSummary);
+            
         } catch (Exception e) {
             log.error("Summary Gen Error", e);
         }
