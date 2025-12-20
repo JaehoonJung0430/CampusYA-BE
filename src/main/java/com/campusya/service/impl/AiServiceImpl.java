@@ -175,11 +175,13 @@ public class AiServiceImpl implements AiService {
         
         // 1. 채팅방 생성 또는 조회 (Context Persistence 적용)
         AiChatRoom chatRoom = getOrCreateChatRoom(user, dto);
-
-        saveMessage(chatRoom, "USER", dto.question(), null);
-
+    
         // 2. 히스토리 조회
         String recentHistory = getRecentContext(chatRoom);
+        
+        saveMessage(chatRoom, "USER", dto.question(), null);
+
+        
 
         // 3. [Base] 특정 문서 컨텍스트 가져오기
         RetrievedContext specificContext = null;
@@ -581,7 +583,7 @@ public class AiServiceImpl implements AiService {
     protected void generateSummaryAsync(Long chatRoomId, String oldSummary, String question, String answer) {
         try {
             Thread.sleep(2000);
-            
+
             String prompt = String.format("Update summary.\n[Old]: %s\n[User]: %s\n[AI]: %s\nOutput Korean summary (under 200 chars).", 
                     (oldSummary == null ? "None" : oldSummary), question, answer);
             
