@@ -4,7 +4,7 @@ import com.campusya.domain.enums.PostSortType;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
-import com.campusya.dto.notice.NoticeListResponseDto;
+import com.campusya.dto.notice.NoticeListResponseDto; // 👈 [복구] Import 추가
 import com.campusya.dto.petition.PetitionResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
@@ -23,6 +23,7 @@ import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -126,8 +128,6 @@ public class UserController {
                        )) 
             @RequestParam(defaultValue = "LATEST") String sort
     ) {
-        // 댓글은 PostSortType과 정렬 기준이 유사하므로 재사용하거나 별도 로직 적용
-        // 현재 UserServiceImpl에서는 Pageable을 그대로 넘기지만, sort 파라미터 변환을 위해 동일하게 처리
         PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
         Pageable pageable = PageRequest.of(page, size, sortType.getSort());
         
@@ -146,22 +146,16 @@ public class UserController {
             @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
             @RequestParam(defaultValue = "10") int size,
             
-            @Parameter(description = "정렬 기준", 
-                       schema = @Schema(
-                           type = "string", 
-                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
-                           defaultValue = "LATEST"
-                       )) 
+            @Parameter(description = "정렬 기준", schema = @Schema(type = "string", allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"}, defaultValue = "LATEST")) 
             @RequestParam(defaultValue = "LATEST") String sort
     ) {
-        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
-        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        Sort sortObj = convertSortForRelation(sort); 
+        Pageable pageable = PageRequest.of(page, size, sortObj);
         
         return ResponseEntity.ok(userService.getMyLikedPosts(pageable));
     }
 
-    @Operation(summary = "내가 좋아요 한 댓글 목록",
-               description = "현재 로그인한 사용자가 '좋아요'를 누른 댓글 목록을 조회합니다.\n\n" +
+    @Operation(summary = "내가 좋아요 한 댓글 목록", description = "현재 로그인한 사용자가 '좋아요'를 누른 댓글 목록을 조회합니다.\n\n" +
                              "**[규칙]**\n" +
                              "1. 원본 댓글이 삭제(`isDeleted`)되거나 숨김(`isHidden`) 처리된 경우 제외됩니다.")
     @GetMapping("/me/liked-comments")
@@ -172,17 +166,11 @@ public class UserController {
             @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
             @RequestParam(defaultValue = "10") int size,
             
-            @Parameter(description = "정렬 기준", 
-                       schema = @Schema(
-                           type = "string", 
-                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
-                           defaultValue = "LATEST"
-                       )) 
+            @Parameter(description = "정렬 기준", schema = @Schema(type = "string", allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"}, defaultValue = "LATEST")) 
             @RequestParam(defaultValue = "LATEST") String sort
     ) {
-        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
-        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
-        
+        Sort sortObj = convertSortForCommentRelation(sort);
+        Pageable pageable = PageRequest.of(page, size, sortObj);
         return ResponseEntity.ok(userService.getMyLikedComments(pageable));
     }
 
@@ -222,7 +210,6 @@ public class UserController {
                              "**[정렬]** 스크랩한 시간 기준 최신순 (`createdAt DESC`) 고정")
     @GetMapping("/me/scrapped-notices")
     public ResponseEntity<Page<NoticeListResponseDto>> getMyScrappedNotices(@ParameterObject Pageable pageable) {
-        // 공지사항 스크랩은 보통 스크랩한 순서(최신순)로 고정되므로 별도 정렬 파라미터를 받지 않음 (기획 확인 필요 시 수정)
         return ResponseEntity.ok(userService.getMyScrappedNotices(pageable));
     }
 
@@ -236,28 +223,21 @@ public class UserController {
             @Parameter(description = "한 페이지에 보여줄 개수", example = "10") 
             @RequestParam(defaultValue = "10") int size,
             
-            @Parameter(description = "정렬 기준", 
-                       schema = @Schema(
-                           type = "string", 
-                           allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"},
-                           defaultValue = "LATEST"
-                       )) 
+            @Parameter(description = "정렬 기준", schema = @Schema(type = "string", allowableValues = {"LATEST", "OLDEST", "LIKE", "COMMENT", "SCRAP"}, defaultValue = "LATEST")) 
             @RequestParam(defaultValue = "LATEST") String sort
     ) {
-        PostSortType sortType = PostSortType.valueOf(sort.toUpperCase());
-        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
+        Sort sortObj = convertSortForRelation(sort);
+        Pageable pageable = PageRequest.of(page, size, sortObj);
         
         return ResponseEntity.ok(userService.getMyScrappedPosts(pageable));
     }
 
-    // 👇 [추가] 내가 작성한 청원
     @Operation(summary = "내가 작성한 청원 목록", description = "내가 작성한 청원을 최신순으로 조회합니다.")
     @GetMapping("/me/petitions")
     public ResponseEntity<Page<PetitionResponseDto>> getMyPetitions(@ParameterObject Pageable pageable) {
         return ResponseEntity.ok(userService.getMyPetitions(pageable));
     }
 
-    // 👇 [추가] 내가 동의한 청원
     @Operation(summary = "내가 동의한 청원 목록", description = "내가 동의(서명)한 청원을 최신순으로 조회합니다.")
     @GetMapping("/me/signed-petitions")
     public ResponseEntity<Page<PetitionResponseDto>> getMySignedPetitions(@ParameterObject Pageable pageable) {
@@ -269,5 +249,52 @@ public class UserController {
     public ResponseEntity<Void> updateMyCharacter(@RequestBody @Validated CharacterUpdateRequestDto dto) {
         userService.updateMyCharacter(dto);
         return ResponseEntity.ok().build();
+    }
+
+    private Sort convertSortForRelation(String sortStr) {
+        PostSortType type;
+        try {
+            type = PostSortType.valueOf(sortStr.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            type = PostSortType.LATEST; 
+        }
+
+        if (type == PostSortType.LATEST || type == PostSortType.OLDEST) {
+            return type.getSort();
+        }
+
+        // map 결과(Streamable)를 List로 변환 후 Sort.by로 감쌈
+        List<Sort.Order> orders = type.getSort().stream().map(order -> {
+            String property = order.getProperty();
+            if (!property.startsWith("post.") && !property.equals("createdAt")) {
+                return new Sort.Order(order.getDirection(), "post." + property);
+            }
+            return order;
+        }).collect(Collectors.toList());
+
+        return Sort.by(orders);
+    }
+
+    private Sort convertSortForCommentRelation(String sortStr) {
+        PostSortType type;
+        try {
+            type = PostSortType.valueOf(sortStr.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            type = PostSortType.LATEST; 
+        }
+
+        if (type == PostSortType.LATEST || type == PostSortType.OLDEST) {
+            return type.getSort();
+        }
+
+        List<Sort.Order> orders = type.getSort().stream().map(order -> {
+            String property = order.getProperty();
+            if (!property.startsWith("comment.") && !property.equals("createdAt")) {
+                return new Sort.Order(order.getDirection(), "comment." + property);
+            }
+            return order;
+        }).collect(Collectors.toList());
+
+        return Sort.by(orders);
     }
 }
