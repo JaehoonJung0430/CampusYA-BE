@@ -57,9 +57,7 @@ public class PostServiceImpl implements PostService {
     private final PostScrapRepository postScrapRepository;
     private final AiService aiService;
 
-    private static final int HOT_POST_LIKE_THRESHOLD = 10;
-
-
+    // Helper 메서드
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
@@ -70,7 +68,6 @@ public class PostServiceImpl implements PostService {
     public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
         User user = getCurrentUser();
         Long userCampusId = user.getCampus().getId();
-        // Repository 호환을 위해 List로 변환
         List<Long> targetCampusIds = Collections.singletonList(userCampusId);
 
         Page<Post> posts;
@@ -89,7 +86,6 @@ public class PostServiceImpl implements PostService {
                 posts = postRepository.findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalse(boardId, query, pageable);
             }
         } else {
-            // 통합 검색
             if (query == null || query.isBlank()) {
                 posts = postRepository.findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(targetCampusIds, pageable);
             } else {
@@ -97,16 +93,13 @@ public class PostServiceImpl implements PostService {
             }
         }
         
-        // 🔹 [수정] DTO 변환 시 isLiked, isScrapped 상태값 반영 (N+1 방지 로직 적용)
         return convertToDtoWithStatus(posts, user);
     }
 
     private Page<PostListResponseDto> convertToDtoWithStatus(Page<Post> posts, User user) {
-        // 1. 유저가 좋아요/스크랩한 ID 목록을 한 번에 조회 (최적화)
         Set<Long> likedPostIds = new HashSet<>(postLikeRepository.findLikedPostIdsByUser(user));
         Set<Long> scrappedPostIds = new HashSet<>(postScrapRepository.findScrappedPostIdsByUser(user));
 
-        // 2. 각 게시글마다 포함 여부 확인하여 DTO 변환
         return posts.map(post -> {
             boolean isLiked = likedPostIds.contains(post.getId());
             boolean isScrapped = scrappedPostIds.contains(post.getId());
@@ -195,41 +188,26 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional
     public PostDetailResponseDto updatePost(Long postId, PostUpdateRequestDto dto) {
-        User user = getCurrentUser(); // 👈 이제 에러 안 남
-        
+        User user = getCurrentUser();
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
-        // 권한 체크
         if (!post.getUser().getId().equals(user.getId())) {
              throw new AccessDeniedException("게시글 수정 권한이 없습니다.");
         }
 
-        // 업데이트 수행 (metadata 포함)
         post.update(dto.title(), dto.content(), dto.isAnonymous(), dto.metadata());
         
-        // 👇 [수정] from 메서드 규격에 맞춰 인자 전달
-        // 1. 댓글은 수정 직후 굳이 필요 없으므로 빈 리스트 처리 (성능 최적화)
-        // 2. 좋아요/스크랩 여부 DB 조회
         boolean isLiked = postLikeRepository.existsByPostAndUser(post, user);
         boolean isScrapped = postScrapRepository.existsByPostAndUser(post, user);
 
-        return PostDetailResponseDto.from(
-            post, 
-            Collections.emptyList(), // 댓글 목록 (빈 리스트)
-            user,                    // 현재 유저
-            isLiked,                 // 좋아요 여부
-            isScrapped               // 스크랩 여부
-        );
+        return PostDetailResponseDto.from(post, Collections.emptyList(), user, isLiked, isScrapped);
     }
 
     @Transactional
     @Override
     public void deletePost(Long postId) {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User currentUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
-
+        User currentUser = getCurrentUser();
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글 정보를 찾을 수 없습니다."));
         
@@ -242,22 +220,19 @@ public class PostServiceImpl implements PostService {
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
         User user = getCurrentUser();
-        Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(
-                10, // HOT_POST_LIKE_THRESHOLD
+        // 🔴 [수정] 메서드 이름 변경 반영 (OrderByCreatedAtDesc 제거)
+        // -> 이제 pageable에 담긴 Sort(예: COMMENT 등)가 적용됩니다.
+        Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalse(
+                10, 
                 pageable
         );
-        // 🔹 [수정] 핫 게시글 목록에도 상태값 반영
         return convertToDtoWithStatus(posts, user);
     }
     
-    // 👇 [신규] 게시글 스크랩 토글 구현
     @Override
     @Transactional
     public ScrapResponseDto togglePostScrap(Long postId) {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
-
+        User user = getCurrentUser();
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
@@ -270,13 +245,13 @@ public class PostServiceImpl implements PostService {
 
         if (existingScrap.isPresent()) {
             postScrapRepository.delete(existingScrap.get());
-            postScrapRepository.flush(); // 👈 [핵심] flush 추가
+            postScrapRepository.flush();
             postRepository.decrementScrapCount(postId);
             isScrapped = false;
         } else {
             PostScrap newScrap = PostScrap.builder().post(post).user(user).build();
             postScrapRepository.save(newScrap);
-            postScrapRepository.flush(); // 👈 [핵심] flush 추가
+            postScrapRepository.flush();
             postRepository.incrementScrapCount(postId);
             isScrapped = true;
 
@@ -294,25 +269,17 @@ public class PostServiceImpl implements PostService {
 
     @Transactional
     public void checkAndGenerateEmbedding(Post post) {
-        // 이미 임베딩이 있으면 패스
         if (post.getEmbedding() != null) return;
-
-        // 조건: 좋아요 10개 OR 스크랩 5개 이상 (수치 조정 가능)
         if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
             String textToEmbed = "제목: " + post.getTitle() + "\n내용: " + post.getContent();
-            
-            // AI 호출 (비용 발생하므로 로그 찍기)
             log.info("Generating embedding for Popular Post ID: {}", post.getId());
             List<Double> vector = aiService.generateEmbedding(textToEmbed);
-            
             if (vector != null) {
                 post.updateEmbedding(vector);
             }
         }
     }
 
-    // --- 헬퍼 메소드 (buildCommentTree, getNicknameForComment) ---
-    // (기존 코드 그대로 유지)
     private List<CommentResponseDto> buildCommentTree(Long postId, Long postAuthorId, Map<Long, Integer> anonymousUserMap, User currentUser, Set<Long> likedCommentIds) {
         List<Comment> allComments = commentRepository.findAllByPostIdOrderByCreatedAtAsc(postId);
         Map<Long, Comment> commentEntityMap = allComments.stream().collect(Collectors.toMap(Comment::getId, c -> c));
