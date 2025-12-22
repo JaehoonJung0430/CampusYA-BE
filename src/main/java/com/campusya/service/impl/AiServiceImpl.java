@@ -535,6 +535,15 @@ public class AiServiceImpl implements AiService {
             return null;
         }
     }
+    
+    @Override
+    public AiChatRoomCheckResponseDto checkChatRoomBySource(AiSourceType sourceType, Long sourceId) {
+        User user = getCurrentUser();
+        
+        return aiChatRoomRepository.findByUserAndSourceTypeAndSourceId(user, sourceType, sourceId)
+                .map(room -> AiChatRoomCheckResponseDto.found(room.getId()))
+                .orElseGet(AiChatRoomCheckResponseDto::notFound);
+    }
 
     private double calculateScore(AiSearchStrategy strategy, double similarity, double popularity, LocalDate date) {
         double recencyScore = 1.0 / (1.0 + (ChronoUnit.DAYS.between(date, LocalDate.now()) / 30.0));

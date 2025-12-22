@@ -1,5 +1,6 @@
 package com.campusya.service;
 
+import com.campusya.domain.enums.AiSourceType;
 import com.campusya.dto.ai.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,4 +24,6 @@ public interface AiService {
     void updateChatRoomTitle(Long roomId, String newTitle);
 
     List<Double> generateEmbedding(String text);
+    
+    AiChatRoomCheckResponseDto checkChatRoomBySource(AiSourceType sourceType, Long sourceId);
 }

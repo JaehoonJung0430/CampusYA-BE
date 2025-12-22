@@ -1,8 +1,10 @@
 package com.campusya.controller;
 
+import com.campusya.domain.enums.AiSourceType;
 import com.campusya.dto.ai.*;
 import com.campusya.service.AiService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject; // 👈 [복구] ParameterObject
@@ -32,6 +34,19 @@ public class AiController {
             @ParameterObject @PageableDefault(sort = "updatedAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ResponseEntity.ok(aiService.getMyChatRooms(pageable));
+    }
+
+    @Operation(summary = "연결된 채팅방 존재 여부 확인", 
+               description = "공지사항/게시글/청원 상세 화면 진입 시, 해당 글과 연결된 기존 채팅방이 있는지 확인합니다.")
+    @GetMapping("/chat-rooms/source")
+    public ResponseEntity<AiChatRoomCheckResponseDto> checkChatRoomBySource(
+            @Parameter(description = "소스 타입 (NOTICE, POST, PETITION)", required = true) 
+            @RequestParam AiSourceType sourceType,
+            
+            @Parameter(description = "소스 ID (공지사항 ID 등)", required = true) 
+            @RequestParam Long sourceId
+    ) {
+        return ResponseEntity.ok(aiService.checkChatRoomBySource(sourceType, sourceId));
     }
 
     // --- 메시지 ---
