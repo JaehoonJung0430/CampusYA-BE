@@ -35,7 +35,6 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     void decrementScrapCount(@Param("noticeId") Long noticeId);
 
     // 4. AI Native Query (FTS)
-    // 🔴 [수정됨] 'korean' -> 'simple' 로 변경 (DB 호환성 문제 해결)
     @Query(value = """
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
@@ -44,7 +43,7 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
         """, nativeQuery = true)
     List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // 5. AI Vector Query (기존 유지)
+    // 5. AI Vector Query
     @Query(value = """
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
@@ -58,11 +57,11 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     List<String> findDistinctCategoriesByCampusIdIn(@Param("campusIds") List<Long> campusIds);
 
     // 2. [신규] 통합 검색 (캠퍼스 + 카테고리 + 검색어)
-    // category가 null이면 전체 조회, keyword가 null이면 검색 안 함
+    // 🔴 [수정] CAST(:keyword AS string) 추가하여 PostgreSQL 타입 추론 오류 해결
     @Query("SELECT n FROM Notice n " +
            "WHERE n.campus.id IN :campusIds " +
            "AND (:category IS NULL OR n.category = :category) " +
-           "AND (:keyword IS NULL OR LOWER(n.title) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+           "AND (:keyword IS NULL OR LOWER(n.title) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')))")
     Page<Notice> searchNotices(
             @Param("campusIds") List<Long> campusIds,
             @Param("category") String category,
