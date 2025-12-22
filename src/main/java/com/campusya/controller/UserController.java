@@ -1,5 +1,6 @@
 package com.campusya.controller;
 
+import com.campusya.domain.enums.PetitionSortType;
 import com.campusya.domain.enums.PostSortType;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.PostListResponseDto;
@@ -205,11 +206,14 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "내가 스크랩한 공지사항 목록", 
-               description = "현재 로그인한 사용자가 스크랩한 공지사항 목록을 조회합니다.\n\n" +
-                             "**[정렬]** 스크랩한 시간 기준 최신순 (`createdAt DESC`) 고정")
+    @Operation(summary = "내가 스크랩한 공지사항 목록")
     @GetMapping("/me/scrapped-notices")
-    public ResponseEntity<Page<NoticeListResponseDto>> getMyScrappedNotices(@ParameterObject Pageable pageable) {
+    public ResponseEntity<Page<NoticeListResponseDto>> getMyScrappedNotices(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size
+            // 공지사항 스크랩은 정렬 기능 미제공 (최신순 고정)
+    ) {
+        Pageable pageable = PageRequest.of(page, size);
         return ResponseEntity.ok(userService.getMyScrappedNotices(pageable));
     }
 
@@ -232,15 +236,29 @@ public class UserController {
         return ResponseEntity.ok(userService.getMyScrappedPosts(pageable));
     }
 
-    @Operation(summary = "내가 작성한 청원 목록", description = "내가 작성한 청원을 최신순으로 조회합니다.")
+    @Operation(summary = "내가 작성한 청원 목록", description = "내가 작성한 청원 목록을 조회합니다.")
     @GetMapping("/me/petitions")
-    public ResponseEntity<Page<PetitionResponseDto>> getMyPetitions(@ParameterObject Pageable pageable) {
+    public ResponseEntity<Page<PetitionResponseDto>> getMyPetitions(
+            @Parameter(description = "페이지 번호") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "페이지 크기") @RequestParam(defaultValue = "10") int size,
+            @Parameter(description = "정렬 기준", schema = @Schema(type = "string", allowableValues = {"LATEST", "OLDEST", "POPULAR"}, defaultValue = "LATEST")) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PetitionSortType sortType = getPetitionSortType(sort);
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
         return ResponseEntity.ok(userService.getMyPetitions(pageable));
     }
 
-    @Operation(summary = "내가 동의한 청원 목록", description = "내가 동의(서명)한 청원을 최신순으로 조회합니다.")
+    @Operation(summary = "내가 동의한 청원 목록", description = "내가 동의한 청원 목록을 조회합니다.")
     @GetMapping("/me/signed-petitions")
-    public ResponseEntity<Page<PetitionResponseDto>> getMySignedPetitions(@ParameterObject Pageable pageable) {
+    public ResponseEntity<Page<PetitionResponseDto>> getMySignedPetitions(
+            @Parameter(description = "페이지 번호") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "페이지 크기") @RequestParam(defaultValue = "10") int size,
+            @Parameter(description = "정렬 기준", schema = @Schema(type = "string", allowableValues = {"LATEST", "OLDEST", "POPULAR"}, defaultValue = "LATEST")) 
+            @RequestParam(defaultValue = "LATEST") String sort
+    ) {
+        PetitionSortType sortType = getPetitionSortType(sort);
+        Pageable pageable = PageRequest.of(page, size, sortType.getSort());
         return ResponseEntity.ok(userService.getMySignedPetitions(pageable));
     }
 
@@ -296,5 +314,13 @@ public class UserController {
         }).collect(Collectors.toList());
 
         return Sort.by(orders);
+    }
+
+    private PetitionSortType getPetitionSortType(String sort) {
+        try {
+            return PetitionSortType.valueOf(sort.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return PetitionSortType.LATEST;
+        }
     }
 }

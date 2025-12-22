@@ -8,6 +8,7 @@ import com.google.genai.errors.ServerException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.mapping.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -15,6 +16,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -78,6 +80,26 @@ public class GlobalExceptionHandler {
         ErrorResponseDto errorResponse = ErrorResponseDto.builder()
                 .errorCode("ILLEGAL_STATE")
                 .message(e.getMessage())
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ResponseEntity<ErrorResponseDto> handlePropertyReferenceException(PropertyReferenceException e) {
+        log.warn("Invalid Sort Property: {}", e.getMessage());
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("INVALID_SORT_PROPERTY")
+                .message("유효하지 않은 정렬 기준입니다: " + e.getPropertyName())
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponseDto> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("Parameter Type Mismatch: {}", e.getMessage());
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("INVALID_PARAMETER_TYPE")
+                .message("요청 파라미터의 타입이 올바르지 않습니다: " + e.getName())
                 .build();
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
