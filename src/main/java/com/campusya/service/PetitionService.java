@@ -2,6 +2,7 @@ package com.campusya.service;
 
 import com.campusya.domain.enums.PetitionCategory;
 import com.campusya.domain.enums.PetitionStatus;
+import com.campusya.dto.petition.PetitionAnswerRequestDto;
 import com.campusya.dto.petition.PetitionCreateRequestDto;
 import com.campusya.dto.petition.PetitionResponseDto;
 import com.campusya.dto.petition.SignatureCreateRequestDto;
@@ -25,4 +26,10 @@ public interface PetitionService {
 
     // 청원 동의
     void signPetition(Long petitionId, SignatureCreateRequestDto dto);
+
+    // 공식 답변 등록 (학생회/관리자)
+    void answerPetition(Long petitionId, PetitionAnswerRequestDto dto);
+
+    // 공식 답변 수정 (학생회/관리자)
+    void updatePetitionAnswer(Long petitionId, PetitionAnswerRequestDto dto);
 }

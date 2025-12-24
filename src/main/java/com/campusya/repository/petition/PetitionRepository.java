@@ -18,13 +18,13 @@ import java.util.List;
 @Repository
 public interface PetitionRepository extends JpaRepository<Petition, Long> {
 
-    // 1. 🔹 [수정] 목록 조회 (List<Long> 지원)
+    // 1. 목록 조회 (List<Long> 지원 - 원본 유지)
     Page<Petition> findAllByCampusIdIn(List<Long> campusIds, Pageable pageable);
     Page<Petition> findAllByCampusIdInAndStatus(List<Long> campusIds, PetitionStatus status, Pageable pageable);
     Page<Petition> findAllByCampusIdInAndCategory(List<Long> campusIds, PetitionCategory category, Pageable pageable);
     Page<Petition> findAllByCampusIdInAndStatusAndCategory(List<Long> campusIds, PetitionStatus status, PetitionCategory category, Pageable pageable);
 
-    // 2. 🔹 [수정] 검색 (JPQL IN 절)
+    // 2. 검색 (JPQL IN 절 - 원본 유지)
     @Query("SELECT p FROM Petition p " +
             "WHERE p.campus.id IN :campusIds " +
             "AND (LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.content) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
@@ -36,13 +36,25 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
                                    @Param("category") PetitionCategory category, 
                                    @Param("pageable") Pageable pageable);
 
-    // 3. 만료 조회 (기존 유지)
+    // 3. 만료 조회 (스케줄러용 - 원본 유지)
     @Query("SELECT p FROM Petition p WHERE p.status = 'ONGOING' AND p.endDate < :now")
     List<Petition> findExpiredPetitions(@Param("now") LocalDateTime now);
 
+    // Atomic Updates (원본 유지 - clearAutomatically 포함)
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Petition p SET p.viewCount = p.viewCount + 1 WHERE p.id = :petitionId")
+    void incrementViewCount(@Param("petitionId") Long petitionId);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Petition p SET p.signatureCount = p.signatureCount + 1 WHERE p.id = :petitionId")
+    void incrementSignatureCount(@Param("petitionId") Long petitionId);
+
+    // 👇 [추가] 여기서부터는 컴파일 에러 해결을 위해 꼭 필요한 메서드입니다.
+    
+    // (1) 마이페이지용: 내가 작성한 청원 조회
     Page<Petition> findAllByUserOrderByCreatedAtDesc(User user, Pageable pageable);
 
-    // 4. 🔹 [수정] AI FTS 검색 (Native IN 절)
+    // (2) AI RAG용: FTS 키워드 검색 (Native Query)
     @Query(value = "SELECT * FROM petition p " +
             "WHERE p.campus_id IN (:campusIds) " +
             "AND (to_tsvector('simple', coalesce(p.title,'')) || ' ' || to_tsvector('simple', coalesce(p.content,''))) " +
@@ -52,7 +64,7 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
             nativeQuery = true)
     List<Petition> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // 5. 🔹 [수정] AI Vector 검색 (Native IN 절)
+    // (3) AI RAG용: 벡터 유사도 검색 (Native Query)
     @Query(value = "SELECT * FROM petition p " +
             "WHERE p.campus_id IN (:campusIds) " +
             "AND p.embedding IS NOT NULL " +
@@ -60,13 +72,4 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
             "ORDER BY p.embedding <-> cast(:embedding as vector) LIMIT 4", 
             nativeQuery = true)
     List<Petition> findByVectorSimilarity(@Param("embedding") String embedding, @Param("campusIds") List<Long> campusIds);
-
-    // Atomic Updates (기존 유지)
-    @Modifying(clearAutomatically = true)
-    @Query("UPDATE Petition p SET p.viewCount = p.viewCount + 1 WHERE p.id = :petitionId")
-    void incrementViewCount(@Param("petitionId") Long petitionId);
-
-    @Modifying(clearAutomatically = true)
-    @Query("UPDATE Petition p SET p.signatureCount = p.signatureCount + 1 WHERE p.id = :petitionId")
-    void incrementSignatureCount(@Param("petitionId") Long petitionId);
 }

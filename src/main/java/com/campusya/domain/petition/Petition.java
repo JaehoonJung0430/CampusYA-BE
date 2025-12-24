@@ -63,8 +63,19 @@ public class Petition extends BaseEntity {
     @Column(nullable = false)
     private LocalDateTime endDate;
 
+    // --- [기존] 답변 내용 ---
     @Column(columnDefinition = "TEXT")
     private String answerContent;
+
+    // --- [추가] 답변 상세 정보 (책임 소재 및 이력 관리) ---
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "answerer_id")
+    private User answerer; // 답변을 작성한 관리자/학생회 계정
+
+    private LocalDateTime answeredAt; // 최초 답변 일시
+
+    private LocalDateTime answerUpdatedAt; // 답변 수정 일시
+    // ------------------------------------------------
 
     @Column(nullable = false)
     @ColumnDefault("0")
@@ -107,38 +118,39 @@ public class Petition extends BaseEntity {
         this.reportCount = 0;
         this.isHidden = false;
     }
-
-    // [수정] 서명이 추가되어도 상태를 바꾸지 않음 (단순 카운팅만 - 실제 카운팅은 DB 쿼리로 함)
-    public void addSignature() {
-        // ❌ 삭제: if (signatureCount >= goal) status = WAITING; 
-        // 이제 아무것도 하지 않음 (상태 변경은 스케줄러에게 위임)
-    }
     
-    // 👇 [신규] 상태 변경 메서드 추가 (Service에서 호출)
+    // [신규] 상태 변경 메서드 (Service/Scheduler에서 호출)
     public void updateStatus(PetitionStatus status) {
         this.status = status;
     }
 
-    public void answer(String answerContent) {
+    // [기존] 단순 답변 등록 (DB 직접 주입 시 사용되던 메서드 - 하위 호환성 위해 유지하거나 registerAnswer로 대체 가능)
+    // -> 여기서는 기능을 확장하여 registerAnswer로 대체합니다.
+    public void registerAnswer(String answerContent, User answerer) {
         this.answerContent = answerContent;
+        this.answerer = answerer;
         this.status = PetitionStatus.ANSWERED;
+        this.answeredAt = LocalDateTime.now();
+    }
+
+    // [신규] 답변 수정
+    public void updateAnswer(String answerContent, User modifier) {
+        this.answerContent = answerContent;
+        // 수정자(modifier) 정보는 로그로 남기거나 필요시 별도 필드(lastModifier)에 저장
+        this.answerUpdatedAt = LocalDateTime.now();
     }
     
     public void expire() {
         this.status = PetitionStatus.EXPIRED;
     }
 
+    // 👈 [복구] 누락되었던 신고 처리 로직
     public void markAsReported(int reportThreshold) {
         this.isReported = true;
         this.reportCount++;
         if (this.reportCount >= reportThreshold) {
             this.isHidden = true; 
         }
-    }
-
-    public void increaseViewCount() {
-        // 더 이상 Java 객체에서 숫자를 올리지 않음 (DB에서 처리)
-        // this.viewCount++;
     }
 
     public void updateEmbedding(List<Double> embedding) {
