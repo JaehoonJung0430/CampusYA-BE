@@ -6,6 +6,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
@@ -15,7 +16,6 @@ import java.time.LocalDateTime;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @EntityListeners(AuditingEntityListener.class)
-// 한 유저가 한 청원에 중복 동의 불가 (복합 유니크 키)
 @Table(uniqueConstraints = {
         @UniqueConstraint(columnNames = {"petition_id", "user_id"})
 })
@@ -35,16 +35,23 @@ public class Signature {
     private User user;
 
     @Column(nullable = false, length = 500)
-    private String message; // 동의 메시지
+    private String message;
+
+    // 👇 [추가] 공개 여부 필드
+    @Column(nullable = false)
+    @ColumnDefault("true") // 기본값은 공개
+    private Boolean isPublic;
 
     @CreatedDate
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
     @Builder
-    public Signature(Petition petition, User user, String message) {
+    public Signature(Petition petition, User user, String message, Boolean isPublic) {
         this.petition = petition;
         this.user = user;
         this.message = message;
+        // null이 들어오면 기본값 true(공개)로 설정
+        this.isPublic = (isPublic != null) ? isPublic : true;
     }
 }
