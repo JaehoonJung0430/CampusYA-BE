@@ -101,17 +101,17 @@ public class HomeServiceImpl implements HomeService {
                         (existing, replacement) -> existing
                 ));
 
-        // 5-3. [신규] 내 핀 목록 조회 및 Set 변환 (성능 최적화: O(1) 조회)
+        // 5-3. 내 핀 목록 조회 및 Set 변환
         Set<Long> myPinnedBoardIds = boardPinRepository.findAllByUserOrderByPinOrderAsc(user)
                 .stream()
                 .map(pin -> pin.getBoard().getId())
                 .collect(Collectors.toSet());
 
-        // 5-4. DTO 조립 (isPinned 반영)
+        // 5-4. DTO 조립
         List<BoardHomeDto> boardDtos = boards.stream()
                 .map(board -> {
                     Post latestPost = latestPostMap.get(board.getId());
-                    boolean isPinned = myPinnedBoardIds.contains(board.getId()); // 👈 핀 여부 확인
+                    boolean isPinned = myPinnedBoardIds.contains(board.getId());
                     return BoardHomeDto.from(board, latestPost, isPinned);
                 })
                 .collect(Collectors.toList());
@@ -124,7 +124,6 @@ public class HomeServiceImpl implements HomeService {
                 .build();
     }
 
-    // ... (Helper Methods 기존 유지) ...
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
@@ -151,7 +150,6 @@ public class HomeServiceImpl implements HomeService {
             aiImageUrl = character.getSelectionImageUrl();
         }
 
-        // 🔹 [추가] 학과 정보 매핑 로직
         List<UserDepartmentResponseDto> departmentDtos = user.getDepartments().stream()
                 .map(UserDepartmentResponseDto::from)
                 .collect(Collectors.toList());
@@ -166,10 +164,11 @@ public class HomeServiceImpl implements HomeService {
                 .aiCharacterImageUrl(aiImageUrl)
                 .aiCharacterName(characterName)
                 .userType(user.getUserType())
+                .role(user.getRole()) // 👈 [핵심] Role 매핑 추가 (누락되어 있었음)
                 .grade(user.getGrade())
                 .entranceYear(user.getEntranceYear())
                 .enrollmentStatus(user.getEnrollmentStatus())
-                .departments(departmentDtos) // 👈 [핵심] 여기에 추가된 리스트를 넣어줘야 함!
+                .departments(departmentDtos)
                 .build();
     }
 

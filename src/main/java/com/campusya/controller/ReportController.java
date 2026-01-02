@@ -33,7 +33,7 @@ public class ReportController {
         return ResponseEntity.ok(reasons);
     }
 
-    @Operation(summary = "신고 접수", description = "게시글(POST), 댓글(COMMENT), AI 답변(AI_RESPONSE)을 신고합니다. (1인당 1콘텐츠 1회 신고)")
+    @Operation(summary = "신고 접수", description = "게시글(POST), 댓글(COMMENT), AI 답변(AI_RESPONSE), 청원(PETITION)을 신고합니다. (1인당 1콘텐츠 1회 신고)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "신고 접수 성공"),
             @ApiResponse(responseCode = "400", description = "이미 신고한 콘텐츠이거나, 대상 타입과 사유가 일치하지 않는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))

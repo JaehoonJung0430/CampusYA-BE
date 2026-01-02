@@ -45,8 +45,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.campusya.domain.board.post.Post; // Post Import
-import com.campusya.domain.board.post.PostLike; // 👈 [추가] PostLike Import
+import com.campusya.domain.board.post.Post;
+import com.campusya.domain.board.post.PostLike;
 
 import java.io.IOException;
 import java.util.List;
@@ -115,7 +115,7 @@ public class UserServiceImpl implements UserService {
         if (character != null) {
             characterName = character.getName();
             
-            // [수정] HOME 이미지는 랜덤
+            // HOME 이미지는 랜덤
             List<CharacterImage> homeImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
             if (!homeImages.isEmpty()) {
                 homeImageUrl = homeImages.get(random.nextInt(homeImages.size())).getImageUrl();
@@ -123,7 +123,7 @@ public class UserServiceImpl implements UserService {
                 homeImageUrl = character.getSelectionImageUrl();
             }
 
-            // [수정] AI 이미지는 대표 이미지로 고정 (CharacterImageType.AI 삭제됨)
+            // AI 이미지는 대표 이미지로 고정
             aiImageUrl = character.getSelectionImageUrl();
         }
 
@@ -136,6 +136,7 @@ public class UserServiceImpl implements UserService {
                 .homeCharacterImageUrl(homeImageUrl)
                 .aiCharacterImageUrl(aiImageUrl)
                 .aiCharacterName(characterName)
+                .role(user.getRole()) // 👈 [핵심] Role 매핑 추가 (누락되어 있었음)
                 .userType(user.getUserType())
                 .entranceYear(user.getEntranceYear())
                 .enrollmentStatus(user.getEnrollmentStatus())
@@ -227,7 +228,7 @@ public class UserServiceImpl implements UserService {
         User user = getCurrentUser();
         Page<Post> posts = postRepository.findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(user, pageable);
         
-        return convertToDtoWithStatus(posts, user); // 👈 공통 변환 메서드 사용
+        return convertToDtoWithStatus(posts, user);
     }
 
     @Override
@@ -241,7 +242,7 @@ public class UserServiceImpl implements UserService {
     public Page<PostListResponseDto> getMyLikedPosts(Pageable pageable) {
         User user = getCurrentUser();
         Page<Post> posts = postLikeRepository.findLikedPostsByUser(user, pageable)
-                .map(PostLike::getPost); // PostLike -> Post 변환
+                .map(PostLike::getPost);
         
         return convertToDtoWithStatus(posts, user);
     }
@@ -256,7 +257,6 @@ public class UserServiceImpl implements UserService {
     @Override
     public Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable) {
         User user = getCurrentUser();
-        // findScrappedPostsByUser 메서드 복구로 에러 해결
         Page<Post> posts = postScrapRepository.findScrappedPostsByUser(user, pageable);
         
         return convertToDtoWithStatus(posts, user);
