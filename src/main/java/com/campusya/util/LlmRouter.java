@@ -42,7 +42,7 @@ public class LlmRouter {
                    
                    **[Examples of Mandatory Expansion]**
                    - Input: "교환학생" 
-                     -> Output Keywords: ["교환학생", "교환", "방문학생", "방문", "파견", "국제교류", "자매결연", "유학"]
+                     -> Output Keywords: ["교환학생", "교환", "방문학생", "방문", "파견", "국제교류", "자매결연", "유학", "교류", "교류학생"]
                    - Input: "휴학 하고싶어" 
                      -> Output Keywords: ["휴학", "일반휴학", "군휴학", "질병휴학", "학적", "변동"]
                    - Input: "장학금 뭐 있어?" 

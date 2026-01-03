@@ -1,6 +1,8 @@
 package com.campusya.repository.notice;
 
 import com.campusya.domain.notice.Notice;
+import com.campusya.dto.ai.VectorSearchResult;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -39,19 +41,22 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
         AND to_tsvector('simple', n.title || ' ' || n.content) @@ plainto_tsquery('simple', :keyword)
-        LIMIT 5
+        LIMIT 10
         """, nativeQuery = true)
     List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // 5. AI Vector Query
+    // 5. AI Vector Query (수정됨)
+    // - Entity 대신 ID와 Distance만 조회
+    // - LIMIT 20으로 확장 (Recency 반영을 위해 후보군 확보)
     @Query(value = """
-        SELECT * FROM notice n
+        SELECT n.notice_id AS id, (n.embedding <-> CAST(:vectorStr AS vector)) AS distance
+        FROM notice n
         WHERE n.campus_id IN (:campusIds)
-        ORDER BY n.embedding <-> CAST(:vectorStr AS vector)
-        LIMIT 5
+        ORDER BY distance ASC
+        LIMIT 20
         """, nativeQuery = true)
-    List<Notice> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
-
+    List<VectorSearchResult> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
+    
     // 1. [신규] 카테고리 목록 조회 (중복 제거, 해당 캠퍼스 글만)
     @Query("SELECT DISTINCT n.category FROM Notice n WHERE n.campus.id IN :campusIds AND n.category IS NOT NULL ORDER BY n.category ASC")
     List<String> findDistinctCategoriesByCampusIdIn(@Param("campusIds") List<Long> campusIds);
