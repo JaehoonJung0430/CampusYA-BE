@@ -150,26 +150,43 @@ public class UserServiceImpl implements UserService {
     public void updateMyInfo(UserUpdateRequestDto dto) {
         User user = getCurrentUser();
 
+        // 1. 닉네임 중복 체크
         if (dto.nickname() != null && !user.getNickname().equals(dto.nickname())) {
             if (userRepository.existsByNickname(dto.nickname())) {
                 throw new IllegalArgumentException("이미 사용 중인 닉네임입니다.");
             }
         }
 
+        // 2. 변경할 값(Next Value) 임시 계산
+        // (요청 값이 없으면 기존 값을 가져옴 -> 여기서 기존 학생 데이터가 딸려오는 것이 문제)
         String nextNickname = (dto.nickname() != null) ? dto.nickname() : user.getNickname();
         UserType nextUserType = (dto.userType() != null) ? dto.userType() : user.getUserType();
-        Integer nextEntranceYear = (dto.entranceYear() != null) ? dto.entranceYear() : user.getEntranceYear();
-        Integer nextGrade = (dto.grade() != null) ? dto.grade() : user.getGrade();
-        EnrollmentStatus nextStatus = (dto.enrollmentStatus() != null) ? dto.enrollmentStatus() : user.getEnrollmentStatus();
+        
+        Integer tempEntranceYear = (dto.entranceYear() != null) ? dto.entranceYear() : user.getEntranceYear();
+        Integer tempGrade = (dto.grade() != null) ? dto.grade() : user.getGrade();
+        EnrollmentStatus tempStatus = (dto.enrollmentStatus() != null) ? dto.enrollmentStatus() : user.getEnrollmentStatus();
 
-        validateUpdateInfo(nextUserType, nextEntranceYear, nextGrade, nextStatus);
+        // 3. [핵심 수정] 사용자 타입에 따라 데이터 정제 (Sanitization)
+        // 유효성 검사 *이전*에, 교수/직원이라면 학적 정보를 강제로 NULL로 만듭니다.
+        boolean isStudent = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD);
+        
+        Integer finalEntranceYear = isStudent ? tempEntranceYear : null;
+        EnrollmentStatus finalStatus = isStudent ? tempStatus : null;
+        
+        // 학년은 '재학/휴학' 상태일 때만 유효함
+        boolean hasGrade = (finalStatus == EnrollmentStatus.ENROLLED || 
+                            finalStatus == EnrollmentStatus.LEAVE_OF_ABSENCE || 
+                            finalStatus == EnrollmentStatus.MILITARY_LEAVE);
+        Integer finalGrade = (isStudent && hasGrade) ? tempGrade : null;
 
-        Integer finalEntranceYear = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD) ? nextEntranceYear : null;
-        EnrollmentStatus finalStatus = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD) ? nextStatus : null;
-        Integer finalGrade = (finalStatus == EnrollmentStatus.ENROLLED || finalStatus == EnrollmentStatus.LEAVE_OF_ABSENCE || finalStatus == EnrollmentStatus.MILITARY_LEAVE) ? nextGrade : null;
+        // 4. [순서 변경] 정제된 데이터(final 변수)로 유효성 검증 수행
+        // 이제 교수는 학적 정보가 null이므로 검증을 통과합니다.
+        validateUpdateInfo(nextUserType, finalEntranceYear, finalGrade, finalStatus);
 
+        // 5. 업데이트 수행
         user.update(nextNickname, nextUserType, finalEntranceYear, finalGrade, finalStatus);
 
+        // 6. 학과 정보 업데이트 (교수도 학과 정보 저장 가능!)
         if (dto.departments() != null) {
             userDepartmentRepository.deleteAllByUser(user);
             dto.departments().forEach(deptInfo -> {

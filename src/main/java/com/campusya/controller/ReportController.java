@@ -1,10 +1,12 @@
 package com.campusya.controller;
 
+import com.campusya.domain.enums.ReportTargetType;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.report.ReportCreateRequestDto;
 import com.campusya.dto.report.ReportReasonResponseDto;
 import com.campusya.service.ReportService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -25,11 +27,15 @@ public class ReportController {
 
     private final ReportService reportService;
 
-    @Operation(summary = "신고 사유 목록 조회", description = "신고 시 사용할 수 있는 사유 목록을 조회합니다. (모든 캠퍼스 공통)")
+    @Operation(summary = "신고 사유 목록 조회", description = "신고 대상 타입(targetType)에 맞는 사유 목록을 조회합니다. 파라미터가 없으면 전체 조회합니다.")
     @ApiResponse(responseCode = "200", description = "신고 사유 목록 조회 성공")
     @GetMapping("/reasons")
-    public ResponseEntity<List<ReportReasonResponseDto>> getReportReasons() {
-        List<ReportReasonResponseDto> reasons = reportService.getReportReasons();
+    public ResponseEntity<List<ReportReasonResponseDto>> getReportReasons(
+            @Parameter(description = "신고 대상 타입 (POST, COMMENT, AI_RESPONSE, PETITION)") 
+            @RequestParam(required = false) ReportTargetType targetType
+    ) {
+        // Service 메서드 호출 시 targetType 전달
+        List<ReportReasonResponseDto> reasons = reportService.getReportReasons(targetType);
         return ResponseEntity.ok(reasons);
     }
 
