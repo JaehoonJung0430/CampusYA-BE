@@ -40,7 +40,7 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     @Query(value = """
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
-        AND to_tsvector('simple', n.title || ' ' || n.content) @@ plainto_tsquery('simple', :keyword)
+        AND to_tsvector('simple', n.title || ' ' || n.content) @@ to_tsquery('simple', :keyword)
         LIMIT 10
         """, nativeQuery = true)
     List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);

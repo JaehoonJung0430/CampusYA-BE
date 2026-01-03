@@ -547,7 +547,7 @@ public class AiServiceImpl implements AiService {
         double recencyScore = 1.0 / (1.0 + (ChronoUnit.DAYS.between(date, LocalDate.now()) / 30.0));
         
         // +0.25 보너스 점수: 공지사항이 검색 결과에 더 잘 포함되도록 상향 (0.1 -> 0.25)
-        return (similarity * adjustedSimWeight) + (recencyScore * strategy.getRecWeight()) + 0.3;
+        return (similarity * adjustedSimWeight) + (recencyScore * strategy.getRecWeight()) + 0.4;
     }
 
     private double calculateScore(AiSearchStrategy strategy, double similarity, double popularity, LocalDate date) {

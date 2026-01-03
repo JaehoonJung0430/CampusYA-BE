@@ -61,7 +61,7 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
             "AND (to_tsvector('simple', coalesce(p.title,'')) || ' ' || to_tsvector('simple', coalesce(p.content,''))) " +
             "@@ to_tsquery('simple', :keyword) " +
             "AND p.is_hidden = false " +
-            "ORDER BY p.petition_id DESC LIMIT 10", // LIMIT 확장
+            "ORDER BY p.petition_id DESC LIMIT 10", 
             nativeQuery = true)
     List<Petition> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
