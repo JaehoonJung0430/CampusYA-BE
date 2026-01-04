@@ -33,7 +33,7 @@ spring:
         enabled: true
 
 app:
-  url: https://${CODESPACE_NAME}-8080.app.github.dev
+  url: ${APP_URL:http://localhost:8080}
 
 logging:
   level:
