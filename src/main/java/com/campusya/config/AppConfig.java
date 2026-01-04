@@ -7,9 +7,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.Collections; // 추가
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 
 @Configuration
 public class AppConfig {
@@ -23,13 +26,27 @@ public class AppConfig {
     public Client genAiClient(
             @Value("${ai.google.project-id}") String projectId,
             @Value("${ai.google.location}") String location,
-            @Value("${ai.google.credentials-path}") String credentialsPath
+            // 기존: 로컬용 파일 경로
+            @Value("${ai.google.credentials-path}") String credentialsPath,
+            // 추가: 배포용 환경 변수 (없으면 null로 처리해서 로컬 에러 방지)
+            @Value("${GOOGLE_CREDENTIALS_JSON:#{null}}") String googleCredentialsJson
     ) throws IOException {
-        
-        // [수정] Google Cloud Platform 범용 스코프 추가
-        // "https://www.googleapis.com/auth/cloud-platform" 스코프를 추가해야
-        // Vertex AI API를 호출할 수 있는 Access Token이 정상적으로 발급됩니다.
-        GoogleCredentials credentials = GoogleCredentials.fromStream(new FileInputStream(credentialsPath))
+
+        InputStream credentialsStream;
+
+        // [로직] 환경 변수(JSON 내용)가 있으면 그걸 쓰고, 없으면 파일(Local)을 읽는다.
+        if (googleCredentialsJson != null && !googleCredentialsJson.isBlank()) {
+            // 1. Production (Railway): 환경 변수 문자열을 스트림으로 변환
+            System.out.println("✅ [AppConfig] Using GOOGLE_CREDENTIALS_JSON from Environment Variable.");
+            credentialsStream = new ByteArrayInputStream(googleCredentialsJson.getBytes(StandardCharsets.UTF_8));
+        } else {
+            // 2. Local (Dev): 파일 경로에서 읽기
+            System.out.println("✅ [AppConfig] Using local file: " + credentialsPath);
+            credentialsStream = new FileInputStream(credentialsPath);
+        }
+
+        // 구글 인증 객체 생성 (스코프 설정 포함)
+        GoogleCredentials credentials = GoogleCredentials.fromStream(credentialsStream)
                 .createScoped(Collections.singletonList("https://www.googleapis.com/auth/cloud-platform"));
 
         return Client.builder()
