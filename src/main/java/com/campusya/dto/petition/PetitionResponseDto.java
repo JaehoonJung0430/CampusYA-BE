@@ -1,4 +1,3 @@
-// src/main/java/com/campusya/dto/petition/PetitionResponseDto.java
 package com.campusya.dto.petition;
 
 import com.campusya.domain.enums.PetitionCategory;
@@ -34,14 +33,25 @@ public record PetitionResponseDto(
         @Schema(description = "작성자 (항상 '익명' 반환)") 
         String authorNickname,
         
+        @Schema(description = "청원 생성일 (작성일)") // 👈 [추가]
+        LocalDateTime createdAt,
+
         @Schema(description = "시작일") LocalDateTime startDate,
         @Schema(description = "마감일") LocalDateTime endDate,
         @Schema(description = "남은 일수") long daysLeft,
+        
         @Schema(description = "답변 내용") String answerContent,
+        
+        @Schema(description = "답변 등록일 (답변이 없으면 null)") // 👈 [추가]
+        LocalDateTime answeredAt,
+
+        @Schema(description = "답변 수정일 (null이 아니면 프론트엔드에서 '수정됨' 라벨 표시)") // 👈 [추가] Swagger 명시
+        LocalDateTime answerUpdatedAt,
+
         @Schema(description = "내가 동의했는지 여부") boolean isAgreed,
         @Schema(description = "내 동의 메시지") String mySignatureMessage,
 
-        @Schema(description = "내가 작성한 청원인지 여부") // 👈 [추가]
+        @Schema(description = "내가 작성한 청원인지 여부") 
         boolean isMine,
         
         @Schema(description = "이미지 URL 목록 (상세 조회 시에만 포함)") 
@@ -53,6 +63,8 @@ public record PetitionResponseDto(
     // [공통 로직] 기본 정보 계산
     private static PetitionResponseDtoBuilder baseBuilder(Petition petition, boolean isAgreed, String mySignatureMessage, boolean isMine) {
         long daysLeft = ChronoUnit.DAYS.between(LocalDateTime.now(), petition.getEndDate());
+        // daysLeft가 음수면 0으로 처리 (선택사항, 일단 그대로 둠)
+        
         double percentage = (double) petition.getSignatureCount() / petition.getSignatureGoal() * 100.0;
 
         String thumbnailUrl = null;
@@ -72,13 +84,16 @@ public record PetitionResponseDto(
                 .signatureGoal(petition.getSignatureGoal())
                 .percentage(Math.min(percentage, 100.0))
                 .authorNickname("익명")
+                .createdAt(petition.getCreatedAt()) // 👈 [추가] BaseEntity에서 가져옴
                 .startDate(petition.getStartDate())
                 .endDate(petition.getEndDate())
                 .daysLeft(daysLeft)
                 .answerContent(petition.getAnswerContent())
+                .answeredAt(petition.getAnsweredAt())       // 👈 [추가]
+                .answerUpdatedAt(petition.getAnswerUpdatedAt()) // 👈 [추가]
                 .isAgreed(isAgreed)
                 .mySignatureMessage(mySignatureMessage)
-                .isMine(isMine) // 👈 [추가]
+                .isMine(isMine)
                 .thumbnailUrl(thumbnailUrl);
     }
 
@@ -87,8 +102,6 @@ public record PetitionResponseDto(
         String cleanedContent = petition.getContent().replaceAll("\\s+", " ").trim();
         String preview = cleanedContent.length() > 100 ? cleanedContent.substring(0, 100) + "..." : cleanedContent;
 
-        // 목록에서는 isMine을 false로 퉁치거나(성능상), 필요하면 계산해서 넣어야 함.
-        // 일단 목록 성능을 위해 false로 둡니다. (상세에서 확인)
         return baseBuilder(petition, false, null, false)
                 .content(null)
                 .imageUrls(null)
@@ -103,7 +116,7 @@ public record PetitionResponseDto(
                 .map(PetitionImage::getImageUrl)
                 .collect(Collectors.toList());
 
-        return baseBuilder(petition, isAgreed, mySignatureMessage, isMine) // 👈 isMine 전달
+        return baseBuilder(petition, isAgreed, mySignatureMessage, isMine)
                 .content(petition.getContent())
                 .imageUrls(imageUrls)
                 .preview(null)

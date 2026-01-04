@@ -1,6 +1,8 @@
 package com.campusya.repository.notice;
 
 import com.campusya.domain.notice.Notice;
+import com.campusya.dto.ai.VectorSearchResult;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -35,34 +37,36 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     void decrementScrapCount(@Param("noticeId") Long noticeId);
 
     // 4. AI Native Query (FTS)
-    // 🔴 [수정됨] 'korean' -> 'simple' 로 변경 (DB 호환성 문제 해결)
     @Query(value = """
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
-        AND to_tsvector('simple', n.title || ' ' || n.content) @@ plainto_tsquery('simple', :keyword)
-        LIMIT 5
+        AND to_tsvector('simple', n.title || ' ' || n.content) @@ to_tsquery('simple', :keyword)
+        LIMIT 10
         """, nativeQuery = true)
     List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // 5. AI Vector Query (기존 유지)
+    // 5. AI Vector Query (수정됨)
+    // - Entity 대신 ID와 Distance만 조회
+    // - LIMIT 20으로 확장 (Recency 반영을 위해 후보군 확보)
     @Query(value = """
-        SELECT * FROM notice n
+        SELECT n.notice_id AS id, (n.embedding <-> CAST(:vectorStr AS vector)) AS distance
+        FROM notice n
         WHERE n.campus_id IN (:campusIds)
-        ORDER BY n.embedding <-> CAST(:vectorStr AS vector)
-        LIMIT 5
+        ORDER BY distance ASC
+        LIMIT 20
         """, nativeQuery = true)
-    List<Notice> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
-
+    List<VectorSearchResult> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
+    
     // 1. [신규] 카테고리 목록 조회 (중복 제거, 해당 캠퍼스 글만)
     @Query("SELECT DISTINCT n.category FROM Notice n WHERE n.campus.id IN :campusIds AND n.category IS NOT NULL ORDER BY n.category ASC")
     List<String> findDistinctCategoriesByCampusIdIn(@Param("campusIds") List<Long> campusIds);
 
     // 2. [신규] 통합 검색 (캠퍼스 + 카테고리 + 검색어)
-    // category가 null이면 전체 조회, keyword가 null이면 검색 안 함
+    // 🔴 [수정] CAST(:keyword AS string) 추가하여 PostgreSQL 타입 추론 오류 해결
     @Query("SELECT n FROM Notice n " +
            "WHERE n.campus.id IN :campusIds " +
            "AND (:category IS NULL OR n.category = :category) " +
-           "AND (:keyword IS NULL OR LOWER(n.title) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+           "AND (:keyword IS NULL OR LOWER(n.title) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')))")
     Page<Notice> searchNotices(
             @Param("campusIds") List<Long> campusIds,
             @Param("category") String category,
