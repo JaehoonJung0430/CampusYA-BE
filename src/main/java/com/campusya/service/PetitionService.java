@@ -12,16 +12,15 @@ import java.util.List;
 
 public interface PetitionService {
     
-    void createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException;
+    // 👇 [수정] 반환 타입을 void -> Long으로 변경 (생성된 ID 반환)
+    Long createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException;
 
     Page<PetitionResponseDto> getPetitions(PetitionStatus status, PetitionCategory category, String query, Pageable pageable);
 
     PetitionResponseDto getPetitionDetail(Long petitionId);
 
-    // 👇 [수정] 서명 등록 (isPublic 포함된 DTO 사용)
     void signPetition(Long petitionId, SignatureCreateRequestDto dto);
 
-    // 👇 [추가] 서명 목록 조회 (페이징)
     Page<SignatureResponseDto> getPetitionSignatures(Long petitionId, Pageable pageable);
 
     void answerPetition(Long petitionId, PetitionAnswerRequestDto dto);

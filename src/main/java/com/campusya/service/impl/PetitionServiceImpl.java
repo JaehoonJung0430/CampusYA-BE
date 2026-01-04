@@ -48,9 +48,10 @@ public class PetitionServiceImpl implements PetitionService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
 
-  @Override
+    // 👇 [수정] 반환 타입 void -> Long 변경 및 ID 리턴 로직 추가
+    @Override
     @Transactional
-    public void createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException {
+    public Long createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException {
         User user = getCurrentUser();
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime endDate = now.plusDays(30);
@@ -80,8 +81,9 @@ public class PetitionServiceImpl implements PetitionService {
             }
         }
         
-        petitionRepository.save(petition);
+        petitionRepository.save(petition); // save 호출 시 ID 생성됨
 
+        // 임베딩 생성 (비동기 실패 시에도 청원 생성은 성공 처리)
         try {
             String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
             List<Double> vector = aiService.generateEmbedding(textToEmbed);
@@ -89,6 +91,8 @@ public class PetitionServiceImpl implements PetitionService {
         } catch (Exception e) {
             log.error("Embedding Error", e);
         }
+
+        return petition.getId(); // 👈 생성된 ID 반환
     }
 
     @Override
@@ -161,26 +165,19 @@ public class PetitionServiceImpl implements PetitionService {
         petitionRepository.incrementSignatureCount(petitionId);
     }
 
-    // 👇 [수정] 서명 목록 조회 (비공개 마스킹 처리 로직 적용)
     @Override
     public Page<SignatureResponseDto> getPetitionSignatures(Long petitionId, Pageable pageable) {
-        // 1. 청원 존재 확인
         Petition petition = petitionRepository.findById(petitionId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
 
-        // 2. 캠퍼스 검증
         User user = getCurrentUser();
         if (!petition.getCampus().getId().equals(user.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스의 청원 서명 목록은 볼 수 없습니다.");
         }
 
-        // 3. 모든 서명 조회 (최신순)
-        // 기존 'findByPetitionAndIsPublicTrue...' -> 'findByPetitionOrderByCreatedAtDesc' 변경
         Page<Signature> signatures = signatureRepository.findByPetitionOrderByCreatedAtDesc(petition, pageable);
 
-        // 4. DTO 변환 (비공개 처리 로직 적용)
         return signatures.map(sig -> {
-            // [핵심 로직] isPublic이 false면 메시지를 마스킹
             String displayMessage = Boolean.TRUE.equals(sig.getIsPublic()) 
                     ? sig.getMessage() 
                     : "비공개 의견입니다.";

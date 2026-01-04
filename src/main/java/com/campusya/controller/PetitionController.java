@@ -35,15 +35,20 @@ public class PetitionController {
 
     private final PetitionService petitionService;
 
-    // ... (createPetition, getPetitions, getPetitionDetail 등 기존 API 유지) ...
+    // 👇 [수정] 반환값 Void -> PetitionCreateResponseDto, Swagger 응답 명세 추가
     @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 자동으로 30일 뒤로 설정됩니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "청원 생성 성공 (생성된 ID 반환)", 
+                         content = @Content(schema = @Schema(implementation = PetitionCreateResponseDto.class))),
+            @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Void> createPetition(
+    public ResponseEntity<PetitionCreateResponseDto> createPetition(
             @RequestPart("dto") @Validated PetitionCreateRequestDto dto,
             @RequestPart(value = "images", required = false) List<MultipartFile> images
     ) throws IOException {
-        petitionService.createPetition(dto, images);
-        return ResponseEntity.ok().build();
+        Long petitionId = petitionService.createPetition(dto, images);
+        return ResponseEntity.ok(new PetitionCreateResponseDto(petitionId));
     }
 
     @Operation(summary = "청원 목록 조회 및 검색", description = "청원 목록을 조회하거나 검색합니다. 상태/카테고리 필터링이 가능합니다.")
@@ -82,7 +87,6 @@ public class PetitionController {
         return ResponseEntity.ok().build();
     }
 
-    // 👇 [신규] 서명 목록 조회 API
     @Operation(summary = "청원 서명 목록 조회 (페이징)", 
                description = "해당 청원에 등록된 **모든 서명**을 최신순으로 조회합니다.\n" +
                              "- 닉네임은 반환되지 않습니다 (익명 보장).\n" +
@@ -93,8 +97,7 @@ public class PetitionController {
             @Parameter(description = "페이지 번호 (0부터 시작)", example = "0") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지 크기", example = "20") @RequestParam(defaultValue = "20") int size
     ) {
-        // 서명 목록은 항상 최신순(createdAt DESC)으로 고정
-        Pageable pageable = PageRequest.of(page, size); // Repository에서 정렬 조건 처리함
+        Pageable pageable = PageRequest.of(page, size);
         Page<SignatureResponseDto> result = petitionService.getPetitionSignatures(petitionId, pageable);
         return ResponseEntity.ok(result);
     }
