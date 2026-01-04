@@ -3,6 +3,8 @@ package com.campusya.repository.board.post;
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.user.User;
+import com.campusya.dto.ai.VectorSearchResult;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -45,19 +47,22 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             "WHERE (to_tsvector('simple', coalesce(p.title,'')) || ' ' || to_tsvector('simple', coalesce(p.content,''))) " +
             "@@ to_tsquery('simple', :keyword) " +
             "AND b.campus_id IN (:campusIds) " +
-            "AND p.is_deleted = false AND p.is_hidden = false",
+            "AND p.is_deleted = false AND p.is_hidden = false " +
+            "LIMIT 10", 
             nativeQuery = true)
     List<Post> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // 7. AI 벡터 검색
-    @Query(value = "SELECT p.* FROM post p " +
-                    "JOIN board b ON p.board_id = b.board_id " +
-                    "WHERE b.campus_id IN (:campusIds) " +
-                    "AND p.embedding IS NOT NULL " +
-                    "AND p.is_deleted = false AND p.is_hidden = false " +
-                    "ORDER BY p.embedding <-> cast(:embedding as vector) LIMIT 4", 
+    // 7. AI 벡터 검색 (수정됨)
+    @Query(value = "SELECT p.post_id AS id, (p.embedding <-> cast(:embedding as vector)) AS distance " +
+            "FROM post p " +
+            "JOIN board b ON p.board_id = b.board_id " +
+            "WHERE b.campus_id IN (:campusIds) " +
+            "AND p.embedding IS NOT NULL " +
+            "AND p.is_deleted = false AND p.is_hidden = false " +
+            "ORDER BY distance ASC " +
+            "LIMIT 20", // LIMIT 확장
             nativeQuery = true)
-    List<Post> findByVectorSimilarity(@Param("embedding") String embedding, @Param("campusIds") List<Long> campusIds);
+    List<VectorSearchResult> findByVectorSimilarity(@Param("embedding") String embedding, @Param("campusIds") List<Long> campusIds);
 
     // 8. 인기글 조회
     // 🔴 [수정] 이름 뒤에 붙어있던 OrderByCreatedAtDesc 제거 -> Pageable 정렬 적용됨

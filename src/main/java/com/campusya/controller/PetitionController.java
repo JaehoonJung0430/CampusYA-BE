@@ -1,12 +1,10 @@
 package com.campusya.controller;
 
 import com.campusya.domain.enums.PetitionCategory;
+import com.campusya.domain.enums.PetitionSortType;
 import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.dto.ErrorResponseDto;
-import com.campusya.dto.petition.PetitionCreateRequestDto;
-import com.campusya.dto.petition.PetitionResponseDto;
-import com.campusya.dto.petition.SignatureCreateRequestDto;
-import com.campusya.dto.post.PostCreateResponseDto;
+import com.campusya.dto.petition.*;
 import com.campusya.service.PetitionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,16 +14,15 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import com.campusya.domain.enums.PetitionSortType; // 👈 Enum 임포트
-import org.springframework.data.domain.PageRequest;
 
 import java.io.IOException;
 import java.util.List;
@@ -38,44 +35,33 @@ public class PetitionController {
 
     private final PetitionService petitionService;
 
+    // 👇 [수정] 반환값 Void -> PetitionCreateResponseDto, Swagger 응답 명세 추가
     @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 자동으로 30일 뒤로 설정됩니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "청원 생성 성공 (생성된 ID 반환)", 
+                         content = @Content(schema = @Schema(implementation = PetitionCreateResponseDto.class))),
+            @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Void> createPetition(
+    public ResponseEntity<PetitionCreateResponseDto> createPetition(
             @RequestPart("dto") @Validated PetitionCreateRequestDto dto,
             @RequestPart(value = "images", required = false) List<MultipartFile> images
     ) throws IOException {
-        petitionService.createPetition(dto, images);
-        return ResponseEntity.ok().build();
+        Long petitionId = petitionService.createPetition(dto, images);
+        return ResponseEntity.ok(new PetitionCreateResponseDto(petitionId));
     }
 
-    @Operation(summary = "청원 목록 조회 및 검색", 
-               description = "청원 목록을 조회하거나 검색합니다. 상태/카테고리 필터링이 가능합니다.")
+    @Operation(summary = "청원 목록 조회 및 검색", description = "청원 목록을 조회하거나 검색합니다. 상태/카테고리 필터링이 가능합니다.")
     @GetMapping
     public ResponseEntity<Page<PetitionResponseDto>> getPetitions(
-            @Parameter(description = "상태 필터 (ONGOING, EXPIRED, WAITING, ANSWERED)") 
-            @RequestParam(required = false) PetitionStatus status,
-            
-            @Parameter(description = "카테고리 필터 (FACILITY, ACADEMIC, WELFARE, FINANCE, HUMAN_RIGHTS, ETC)") 
-            @RequestParam(required = false) PetitionCategory category,
-            
-            @Parameter(description = "검색어 (제목+내용)") 
-            @RequestParam(required = false) String query,
-
-            // 👇 [수정] Pageable 대신 page, size, sort를 직접 명시
-            @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
-            @RequestParam(defaultValue = "0") int page,
-
-            @Parameter(description = "페이지 크기", example = "10")
-            @RequestParam(defaultValue = "10") int size,
-
-            @Parameter(description = "정렬 기준 (기본값: LATEST)")
-            @RequestParam(defaultValue = "LATEST") PetitionSortType sort // 👈 드롭다운 생성됨!
+            @Parameter(description = "상태 필터 (ONGOING, EXPIRED, WAITING, ANSWERED)") @RequestParam(required = false) PetitionStatus status,
+            @Parameter(description = "카테고리 필터 (FACILITY, ACADEMIC, WELFARE, FINANCE, HUMAN_RIGHTS, ETC)") @RequestParam(required = false) PetitionCategory category,
+            @Parameter(description = "검색어 (제목+내용)") @RequestParam(required = false) String query,
+            @Parameter(description = "페이지 번호 (0부터 시작)", example = "0") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "페이지 크기", example = "10") @RequestParam(defaultValue = "10") int size,
+            @Parameter(description = "정렬 기준 (기본값: LATEST)") @RequestParam(defaultValue = "LATEST") PetitionSortType sort
     ) {
-        
-        // 1. Enum -> Pageable 변환 로직
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
-
-        // 2. 서비스 호출 (서비스 코드는 수정할 필요 없음!)
         Page<PetitionResponseDto> result = petitionService.getPetitions(status, category, query, pageable);
         return ResponseEntity.ok(result);
     }
@@ -83,11 +69,12 @@ public class PetitionController {
     @Operation(summary = "청원 상세 조회", description = "특정 청원의 상세 정보를 조회합니다.")
     @GetMapping("/{petitionId}")
     public ResponseEntity<PetitionResponseDto> getPetitionDetail(@PathVariable Long petitionId) {
-        PetitionResponseDto response = petitionService.getPetitionDetail(petitionId);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(petitionService.getPetitionDetail(petitionId));
     }
 
-    @Operation(summary = "청원 동의 (서명)", description = "청원에 동의 메시지를 남기고 서명합니다. (1인 1회)")
+    @Operation(summary = "청원 동의 (서명)", 
+               description = "청원에 동의 메시지를 남기고 서명합니다. (1인 1회)\n" +
+                             "- **공개 여부(`isPublic`)**: `true`면 목록에 메시지 노출, `false`면 비공개 처리(카운트만 반영)됩니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "동의 성공"),
             @ApiResponse(responseCode = "400", description = "이미 동의했거나 만료된 청원인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
@@ -96,8 +83,44 @@ public class PetitionController {
     public ResponseEntity<Void> signPetition(
             @PathVariable Long petitionId,
             @RequestBody @Validated SignatureCreateRequestDto dto) {
-        
         petitionService.signPetition(petitionId, dto);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "청원 서명 목록 조회 (페이징)", 
+               description = "해당 청원에 등록된 **모든 서명**을 최신순으로 조회합니다.\n" +
+                             "- 닉네임은 반환되지 않습니다 (익명 보장).\n" +
+                             "- **비공개 서명**도 목록에 포함되나, 메시지는 **'비공개 의견입니다.'**로 마스킹 처리되어 시간과 함께 표시됩니다.")
+    @GetMapping("/{petitionId}/signatures")
+    public ResponseEntity<Page<SignatureResponseDto>> getPetitionSignatures(
+            @Parameter(description = "청원 ID") @PathVariable Long petitionId,
+            @Parameter(description = "페이지 번호 (0부터 시작)", example = "0") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "페이지 크기", example = "20") @RequestParam(defaultValue = "20") int size
+    ) {
+        Pageable pageable = PageRequest.of(page, size);
+        Page<SignatureResponseDto> result = petitionService.getPetitionSignatures(petitionId, pageable);
+        return ResponseEntity.ok(result);
+    }
+
+    @Operation(summary = "[관리자/학생회] 청원 공식 답변 등록", 
+               description = "청원에 공식 답변을 등록하고 상태를 '답변 완료'로 변경합니다. (학생회, 관리자만 가능)")
+    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
+    @PostMapping("/{petitionId}/answer")
+    public ResponseEntity<Void> answerPetition(
+            @PathVariable Long petitionId,
+            @RequestBody @Validated PetitionAnswerRequestDto dto) {
+        petitionService.answerPetition(petitionId, dto);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "[관리자/학생회] 청원 공식 답변 수정", 
+               description = "이미 등록된 답변을 수정합니다. (작성자와 무관하게 학생회/관리자 권한이면 가능)")
+    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
+    @PatchMapping("/{petitionId}/answer")
+    public ResponseEntity<Void> updatePetitionAnswer(
+            @PathVariable Long petitionId,
+            @RequestBody @Validated PetitionAnswerRequestDto dto) {
+        petitionService.updatePetitionAnswer(petitionId, dto);
         return ResponseEntity.ok().build();
     }
 }

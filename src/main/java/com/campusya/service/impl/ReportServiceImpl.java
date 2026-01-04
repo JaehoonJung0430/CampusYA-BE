@@ -47,9 +47,17 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportReasonResponseDto> getReportReasons() {
-        return reportReasonRepository.findAll()
-                .stream()
+    public List<ReportReasonResponseDto> getReportReasons(ReportTargetType targetType) {
+        List<ReportReason> reasons;
+
+        // targetType 파라미터 유무에 따라 분기하되, 항상 Active=true인 것만 조회
+        if (targetType != null) {
+            reasons = reportReasonRepository.findAllByTargetTypeAndIsActiveTrue(targetType);
+        } else {
+            reasons = reportReasonRepository.findAllByIsActiveTrue();
+        }
+
+        return reasons.stream()
                 .map(ReportReasonResponseDto::from)
                 .collect(Collectors.toList());
     }
