@@ -10,8 +10,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -23,7 +21,6 @@ import java.util.Collections;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
-    private final UserDetailsService userDetailsService;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -32,27 +29,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String bearerToken = request.getHeader("Authorization");
         String token = jwtUtil.resolveToken(bearerToken);
 
-        // 토큰이 유효한 경우
+        // 토큰이 유효한 경우 DB 조회 없이 Security Context 설정
         if (token != null && jwtUtil.validateToken(token)) {
-            // 토큰에서 사용자 이메일(ID)을 추출
             String email = jwtUtil.getEmailFromToken(token);
-            UserDetails userDetails;
             
-            try {
-                // 👇 [수정] 먼저 DB에서 실제 사용자를 찾아봅니다.
-                userDetails = userDetailsService.loadUserByUsername(email);
-            } catch (UsernameNotFoundException e) {
-                // 👇 [추가] 만약 DB에 사용자가 없다면, 회원가입 중인 사용자로 간주하고 임시 인증 객체를 만듭니다.
-                userDetails = new User(email, "", Collections.emptyList());
-            }
+            // [최적화] 매 요청마다 DB를 조회하던 userDetailsService.loadUserByUsername 제거
+            // Stateless 인증의 장점을 살려 토큰 정보만으로 임시 UserDetails 생성
+            // 실제 유저 엔티티는 비즈니스 로직(Service)에서 필요할 때만 조회함
+            UserDetails userDetails = new User(email, "", Collections.emptyList());
 
-            // Spring Security 컨텍스트에 인증 정보 설정
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                     userDetails, null, userDetails.getAuthorities());
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
-        // 다음 필터로 요청 전달
         filterChain.doFilter(request, response);
     }
 }
