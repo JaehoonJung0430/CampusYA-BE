@@ -26,33 +26,66 @@ public class LlmRouter {
     private final Client client;
     private final ObjectMapper objectMapper;
 
-    private static final String ROUTER_MODEL = "gemini-2.0-flash"; 
+    private static final String ROUTER_MODEL = "gemini-2.0-flash";
 
-    public AiRoutingResponse classify(String question, String history) {
-        // [프롬프트 수정] : "교류" 같은 노이즈는 막되, "교류학생" 같은 유효 키워드는 적극 허용
+    public AiRoutingResponse classify(String question, String history, String currentContext) {
         String prompt = """
-                You are a 'University Administrative Term Mapper'.
-                Your goal is to convert user questions into **precise official administrative terms** and **commonly used compound synonyms** for database search.
+                You are a 'University Context-Aware Search Agent'.
+                Your goal is to analyze the user's question, conversation history, and **currently viewed document** to determine search intent and generate precise keywords.
+
+                [INPUT DATA]
+                1. **Conversation History:** Past interactions.
+                2. **Current Document:** The specific post/notice the user is currently looking at (Title, Content).
+                3. **User Question:** The immediate query.
+
+                [DECISION LOGIC - STEP BY STEP]
+
+                **STEP 1: Determine 'needsSearch' (Boolean)**
+                - **FALSE** if:
+                  - The user asks for summarization, translation, or reformatting of the [Current Document] or [History].
+                  - The question is purely conversational.
+                  - The question asks for PURELY GENERAL knowledge unrelated to this university's specific data.
+                - **TRUE** if:
+                  - The user asks for information regarding the university, student life, academics, or facilities.
+                  - The user asks for **COMPARISONS** with external entities -> **Search is required.**
+
+                **STEP 2: De-reference Pronouns (Context Injection)**
+                - If the question contains "이 교수님", "여기", "그거":
+                  - Look at [Current Document] to find the specific entity.
+                  - **MANDATORY:** Add the specific entity name to 'keywords'.
 
                 [CRITICAL RULES - STRICTLY FOLLOW]
-                1. **Ban Single/Generic Nouns (NOISE CONTROL):**
-                   - NEVER output single generic nouns like "교류"(Exchange), "방문"(Visit), "신청"(Apply), "학생"(Student), "과정"(Process).
-                   - **REASON:** searching for "교류" brings up irrelevant results like "학점교류(졸업요건)".
-                   - **EXCEPTION:** If the word itself is a specific official term (e.g., "휴학", "복학", "전과"), keep it.
+                1. **Ban Generic/Functional Nouns (NOISE CONTROL - VERY IMPORTANT):**
+                   - **NEVER** output functional words like "신청"(Apply), "기한"(Deadline), "날짜"(Date), "접수"(Receipt), "방법"(Method), "안내"(Guide), "공지"(Notice), "언제"(When).
+                   - **REASON:** These words appear in almost ALL documents. Including them dilutes the search results (FTS) and hides the core topic.
+                   - **ONLY** extract the **CORE SUBJECT** (e.g., "교직과정", "장학금", "졸업요건").
+                   - *Bad Example:* ["교직과정", "신청", "기한"] -> Returns irrelevant posts about "locker application deadline".
+                   - *Good Example:* ["교직과정", "교원자격", "교직설명회"] -> Returns exact matches.
 
-                2. **Maximize Compound Nouns (EXPANSION STRATEGY):**
-                   - Generate as many **related compound nouns** as possible.
-                   - "교환학생" -> ["교환학생", "교류학생", "교류수학", "파견학생", "방문학생", "국제교류", "자매결연", "수학안내", "7+1"]
-                   - "교직이수" -> ["교직과정", "교직이수", "교원자격", "교직설명회", "교직복수전공"]
-                   - "휴학" -> ["휴학", "일반휴학", "군휴학", "질병휴학", "가사휴학", "휴학신청"]
-                   - "장학금" -> ["장학금", "국가장학금", "성적장학금", "근로장학", "장학생", "가계곤란"]
+                2. **Administrative Term Mapping (Precision):**
+                   - Convert slang to official terms. Do NOT split compound nouns.
+                   - "교환학생" -> ["교환학생", "교류수학", "파견학생", "방문학생", "7+1", "자매결연"]
+                   - "교직이수" -> ["교직과정", "교원자격", "교직설명회"]
+                   - "휴학" -> ["일반휴학", "군휴학", "질병휴학"]
 
-                3. **Context Awareness:**
-                   - If the question contains pronouns (e.g., "그거", "거기"), refer to the [Conversation History] to identify the specific administrative topic.
+                **STEP 4: Select 'intents' (Search Targets) - [IMPORTANT UPDATE]**
+                - **Rule 1 (Specific Source Request):** If the user EXPLICITLY asks for a specific source.
+                  - "공지사항에서 찾아줘" -> ["NOTICE"]
+                  - "청원 있어?" -> ["PETITION"]
+                  - "게시판 후기 보여줘" -> ["POST"]
 
-                4. **Search Intent:**
-                   - If the question requires factual data (dates, requirements, notices), set 'needsSearch' to TRUE.
-                   - If 'needsSearch' is TRUE, include 'NOTICE' (official) and 'POST' (student reviews).
+                - **Rule 2 (Complaints & Consensus):** If the user expresses complaints or problems:
+                  - **Output: ["PETITION", "POST"]**
+
+                - **Rule 3 (Deadlines & Schedules):** If the user asks "When is...", "Deadline for...", "Schedule" (e.g., "신청 기한 언제야?"):
+                  - **MUST INCLUDE 'NOTICE'**: Official dates are in notices.
+                  - **MUST INCLUDE 'POST'**: Students often share/discuss deadlines.
+                  - -> **Output: ["NOTICE", "POST"]**
+
+                - **Rule 4 (General Info):** If the user asks for "info", "tips", "how to":
+                  - -> **Output: ["NOTICE", "POST"]**
+
+                - **Rule 5 (Default):** If unsure, **ALWAYS include 'POST'**.
 
                 [Output Format]
                 - JSON with keys: intents, keywords, strategy, needsSearch, reasoning.
@@ -74,14 +107,15 @@ public class LlmRouter {
         GenerateContentConfig config = GenerateContentConfig.builder()
                 .responseMimeType("application/json")
                 .responseSchema(schema)
-                .temperature(0.0f) 
+                .temperature(0.0f)
                 .build();
 
         try {
             String fullInput = String.format(
-                "%s\n\n[Conversation History]\n%s\n\n[Current User Question]\n%s",
-                prompt, 
-                (history == null || history.isEmpty()) ? "No history." : history, 
+                "%s\n\n[Conversation History]\n%s\n\n[Current Document Context]\n%s\n\n[User Question]\n%s",
+                prompt,
+                (history == null || history.isEmpty()) ? "No history." : history,
+                (currentContext == null || currentContext.isEmpty()) ? "None (User is not viewing any specific document)." : currentContext,
                 question
             );
 
@@ -92,7 +126,7 @@ public class LlmRouter {
             );
 
             String jsonResponse = response.text();
-            log.info("Router AI Raw Response: {}", jsonResponse);
+            log.info("Router AI Response: {}", jsonResponse);
 
             if (jsonResponse.startsWith("```")) {
                 jsonResponse = jsonResponse.replaceAll("^```json", "").replaceAll("^```", "").trim();
@@ -103,10 +137,10 @@ public class LlmRouter {
         } catch (Exception e) {
             log.error("Router AI Error: {}", e.getMessage());
             return new AiRoutingResponse(
-                    List.of(AiSearchType.NOTICE, AiSearchType.POST), 
-                    List.of(question), 
-                    AiSearchStrategy.ACCURACY, 
-                    true, 
+                    List.of(AiSearchType.NOTICE, AiSearchType.POST),
+                    List.of(question),
+                    AiSearchStrategy.ACCURACY,
+                    true,
                     "Error fallback: " + e.getMessage()
             );
         }
