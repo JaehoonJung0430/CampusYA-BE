@@ -8,13 +8,12 @@ import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.enums.CharacterImageType;
-import com.campusya.domain.notice.Notice;
 import com.campusya.domain.user.User;
 import com.campusya.dto.home.BoardHomeDto;
 import com.campusya.dto.home.HomeResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
 import com.campusya.dto.user.UserResponseDto;
-import com.campusya.repository.board.BoardRepository;
+import com.campusya.dto.user.UserDepartmentResponseDto;
 import com.campusya.repository.board.BoardPinRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.character.AiGreetingRepository;
@@ -24,21 +23,17 @@ import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.HomeService;
-import com.campusya.service.impl.SchoolServiceImpl;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.campusya.dto.user.UserDepartmentResponseDto;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class HomeServiceImpl implements HomeService {
 
@@ -47,135 +42,126 @@ public class HomeServiceImpl implements HomeService {
     private final CharacterImageRepository characterImageRepository;
     private final AiGreetingRepository aiGreetingRepository;
     private final NoticeRepository noticeRepository;
-    private final BoardRepository boardRepository; 
     private final PostRepository postRepository;
     private final BoardPinRepository boardPinRepository;
     private final CampusCharacterRepository campusCharacterRepository;
     private final SchoolServiceImpl schoolService;
+    private final Executor taskExecutor;
 
     private final Random random = new Random();
 
-    @Override
-    public HomeResponseDto getHomeInfo() {
-        User user = getCurrentUser();
-        Long campusId = user.getCampus().getId();
-
-        // 1. 캐릭터 결정 로직
-        Character character = null;
-        if (user.getCurrentCharacterId() != null) {
-            character = characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
-        }
-        if (character == null) {
-            List<CampusCharacter> characters = campusCharacterRepository.findAllByCampusId(campusId);
-            character = characters.stream()
-                    .filter(CampusCharacter::getIsDefault)
-                    .map(CampusCharacter::getCharacter)
-                    .findFirst()
-                    .orElseGet(() -> characters.isEmpty() ? null : characters.get(0).getCharacter());
-        }
-
-        // 2. UserResponseDto 생성
-        UserResponseDto userInfo = buildUserResponseDto(user, character);
-
-        // 3. AI 인사말 조회
-        String aiGreeting = getAiGreeting(character);
-
-        // 4. 최신 공지사항 5개 조회
-        List<Long> noticeTargetIds = schoolService.getAccessibleCampusIds(user);
-        List<NoticeListResponseDto> recentNotices = noticeRepository.findTop5ByCampusIdInOrderByCreatedAtDesc(noticeTargetIds)
-                .stream()
-                .map(NoticeListResponseDto::from)
-                .collect(Collectors.toList());
-
-        // 5. 게시판 목록 + 최신 글 1개 + [신규] 핀 여부
-        // 5-1. 게시판 목록 조회
-        List<Board> boards = boardRepository.findAllByCampusIdOrderByIdAsc(campusId);
-        List<Long> boardIds = boards.stream().map(Board::getId).toList();
-
-        // 5-2. 최신글 일괄 조회 (N+1 방지)
-        List<Post> latestPosts = postRepository.findLatestPostsByBoardIds(boardIds);
-        Map<Long, Post> latestPostMap = latestPosts.stream()
-                .collect(Collectors.toMap(
-                        post -> post.getBoard().getId(),
-                        post -> post,
-                        (existing, replacement) -> existing
-                ));
-
-        // 5-3. 내 핀 목록 조회 및 Set 변환
-        Set<Long> myPinnedBoardIds = boardPinRepository.findAllByUserOrderByPinOrderAsc(user)
-                .stream()
-                .map(pin -> pin.getBoard().getId())
-                .collect(Collectors.toSet());
-
-        // 5-4. DTO 조립
-        List<BoardHomeDto> boardDtos = boards.stream()
-                .map(board -> {
-                    Post latestPost = latestPostMap.get(board.getId());
-                    boolean isPinned = myPinnedBoardIds.contains(board.getId());
-                    return BoardHomeDto.from(board, latestPost, isPinned);
-                })
-                .collect(Collectors.toList());
-
-        return HomeResponseDto.builder()
-                .userInfo(userInfo)
-                .aiGreeting(aiGreeting)
-                .recentNotices(recentNotices)
-                .boards(boardDtos)
-                .build();
+    public HomeServiceImpl(
+            UserRepository userRepository,
+            CharacterRepository characterRepository,
+            CharacterImageRepository characterImageRepository,
+            AiGreetingRepository aiGreetingRepository,
+            NoticeRepository noticeRepository,
+            PostRepository postRepository,
+            BoardPinRepository boardPinRepository,
+            CampusCharacterRepository campusCharacterRepository,
+            SchoolServiceImpl schoolService,
+            @Qualifier("aiTaskExecutor") Executor taskExecutor
+    ) {
+        this.userRepository = userRepository;
+        this.characterRepository = characterRepository;
+        this.characterImageRepository = characterImageRepository;
+        this.aiGreetingRepository = aiGreetingRepository;
+        this.noticeRepository = noticeRepository;
+        this.postRepository = postRepository;
+        this.boardPinRepository = boardPinRepository;
+        this.campusCharacterRepository = campusCharacterRepository;
+        this.schoolService = schoolService;
+        this.taskExecutor = taskExecutor;
     }
 
-    private User getCurrentUser() {
+    @Override
+    public HomeResponseDto getHomeInfo() {
+        // [중요] 메인 스레드에서 연관관계(Campus, School)를 미리 로드하여 비동기 스레드로 전달
+        User user = getCurrentUserWithInfo();
+        Long campusId = user.getCampus().getId();
+
+        // 1. 캐릭터 정보 (Parallel)
+        CompletableFuture<CharacterInfoData> characterFuture = CompletableFuture.supplyAsync(() -> {
+            Character character = fetchCurrentCharacter(user, campusId);
+            return new CharacterInfoData(character, getAiGreeting(character));
+        }, taskExecutor);
+
+        // 2. 공지사항 (Parallel)
+        CompletableFuture<List<NoticeListResponseDto>> noticesFuture = CompletableFuture.supplyAsync(() -> {
+            List<Long> noticeTargetIds = schoolService.getAccessibleCampusIds(user);
+            return noticeRepository.findTop5ByCampusIdInOrderByCreatedAtDesc(noticeTargetIds)
+                    .stream().map(NoticeListResponseDto::from).collect(Collectors.toList());
+        }, taskExecutor);
+
+        // 3. 핀 게시판 (Parallel - FETCH JOIN 적용 메서드 호출)
+        CompletableFuture<List<BoardHomeDto>> boardsFuture = CompletableFuture.supplyAsync(() -> {
+            List<BoardPin> pins = boardPinRepository.findAllByUserWithBoardFetch(user);
+            if (pins.isEmpty()) return Collections.emptyList();
+
+            List<Long> boardIds = pins.stream().map(p -> p.getBoard().getId()).toList();
+            List<Post> latestPosts = postRepository.findLatestPostsByBoardIds(boardIds);
+            Map<Long, Post> latestPostMap = latestPosts.stream()
+                    .collect(Collectors.toMap(p -> p.getBoard().getId(), p -> p, (e, r) -> e));
+
+            return pins.stream().map(pin -> {
+                Board board = pin.getBoard(); // 이미 로드됨
+                return BoardHomeDto.from(board, latestPostMap.get(board.getId()), true);
+            }).collect(Collectors.toList());
+        }, taskExecutor);
+
+        CompletableFuture.allOf(characterFuture, noticesFuture, boardsFuture).join();
+
+        try {
+            return HomeResponseDto.builder()
+                    .userInfo(buildUserResponseDto(user, characterFuture.get().character))
+                    .aiGreeting(characterFuture.get().aiGreeting)
+                    .recentNotices(noticesFuture.get())
+                    .boards(boardsFuture.get())
+                    .build();
+        } catch (Exception e) {
+            throw new RuntimeException("Home data loading failed", e);
+        }
+    }
+
+    private User getCurrentUserWithInfo() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmailWithCampusAndSchool(email)
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
 
-    private UserResponseDto buildUserResponseDto(User user, Character character) {
-        String homeImageUrl = null;
-        String aiImageUrl = null;
-        String characterName = null;
-
-        if (character != null) {
-            characterName = character.getName();
-            
-            // HOME 이미지는 랜덤
-            List<CharacterImage> homeImages = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
-            if (!homeImages.isEmpty()) {
-                homeImageUrl = homeImages.get(random.nextInt(homeImages.size())).getImageUrl();
-            } else {
-                homeImageUrl = character.getSelectionImageUrl();
-            }
-
-            // AI 이미지는 대표 이미지
-            aiImageUrl = character.getSelectionImageUrl();
+    // --- 이하 기존 로직과 동일 (fetchCurrentCharacter, getAiGreeting, buildUserResponseDto 등) ---
+    private Character fetchCurrentCharacter(User user, Long campusId) {
+        if (user.getCurrentCharacterId() != null) {
+            return characterRepository.findById(user.getCurrentCharacterId()).orElse(null);
         }
-
-        List<UserDepartmentResponseDto> departmentDtos = user.getDepartments().stream()
-                .map(UserDepartmentResponseDto::from)
-                .collect(Collectors.toList());
-
-        return UserResponseDto.builder()
-                .nickname(user.getNickname())
-                .email(user.getEmail())
-                .profileImageUrl(user.getProfileImageUrl())
-                .schoolName(user.getCampus().getSchool().getName())
-                .campusName(user.getCampus().getName())
-                .homeCharacterImageUrl(homeImageUrl)
-                .aiCharacterImageUrl(aiImageUrl)
-                .aiCharacterName(characterName)
-                .userType(user.getUserType())
-                .role(user.getRole()) // 👈 [핵심] Role 매핑 추가 (누락되어 있었음)
-                .grade(user.getGrade())
-                .entranceYear(user.getEntranceYear())
-                .enrollmentStatus(user.getEnrollmentStatus())
-                .departments(departmentDtos)
-                .build();
+        return campusCharacterRepository.findAllByCampusId(campusId).stream()
+                .filter(CampusCharacter::getIsDefault).map(CampusCharacter::getCharacter).findFirst()
+                .orElseGet(() -> campusCharacterRepository.findAllByCampusId(campusId).isEmpty() ? null : campusCharacterRepository.findAllByCampusId(campusId).get(0).getCharacter());
     }
 
     private String getAiGreeting(Character character) {
         if (character == null) return "환영합니다!";
         List<AiGreeting> greetings = aiGreetingRepository.findAllByCharacterAndIsActiveTrue(character);
-        if (greetings.isEmpty()) return "환영합니다!";
-        return greetings.get(random.nextInt(greetings.size())).getMessage();
+        return greetings.isEmpty() ? "환영합니다!" : greetings.get(random.nextInt(greetings.size())).getMessage();
     }
+
+    private UserResponseDto buildUserResponseDto(User user, Character character) {
+        String homeImageUrl = null, aiImageUrl = null, charName = null;
+        if (character != null) {
+            charName = character.getName();
+            aiImageUrl = character.getSelectionImageUrl();
+            List<CharacterImage> images = characterImageRepository.findAllByCharacterAndType(character, CharacterImageType.HOME);
+            homeImageUrl = images.isEmpty() ? character.getSelectionImageUrl() : images.get(random.nextInt(images.size())).getImageUrl();
+        }
+        return UserResponseDto.builder()
+                .nickname(user.getNickname()).email(user.getEmail()).profileImageUrl(user.getProfileImageUrl())
+                .schoolName(user.getCampus().getSchool().getName()).campusName(user.getCampus().getName())
+                .homeCharacterImageUrl(homeImageUrl).aiCharacterImageUrl(aiImageUrl).aiCharacterName(charName)
+                .userType(user.getUserType()).role(user.getRole()).grade(user.getGrade())
+                .entranceYear(user.getEntranceYear()).enrollmentStatus(user.getEnrollmentStatus())
+                .departments(user.getDepartments().stream().map(UserDepartmentResponseDto::from).collect(Collectors.toList()))
+                .build();
+    }
+
+    private record CharacterInfoData(Character character, String aiGreeting) {}
 }

@@ -1,7 +1,7 @@
 package com.campusya.controller;
 
 import com.campusya.dto.ErrorResponseDto;
-import com.campusya.dto.board.BoardListResponseDto; // 👈 [필수] Import 추가
+import com.campusya.dto.board.BoardListResponseDto;
 import com.campusya.dto.board.BoardResponseDto;
 import com.campusya.service.BoardService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,9 +25,8 @@ public class BoardController {
 
     private final BoardService boardService;
 
-    @Operation(summary = "게시판 목록 조회 및 검색", 
-               description = "소속 캠퍼스의 게시판 목록을 조회합니다. `query`로 이름 검색이 가능합니다.\n\n" +
-                             "**[변경됨]** 목록 조회 시 데이터 최적화를 위해 `inputTemplate`은 반환하지 않습니다.")
+    @Operation(summary = "게시판 목록 조회 및 필터링", 
+               description = "커뮤니티 탭에 필요한 게시판 목록을 조회합니다. 필터링과 개수 제한이 가능하며, 게시글이 많은 순으로 정렬됩니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "조회 성공"),
             @ApiResponse(responseCode = "400", description = "사용자 정보를 찾을 수 없는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
@@ -35,9 +34,13 @@ public class BoardController {
     @GetMapping
     public ResponseEntity<List<BoardListResponseDto>> getBoards(
             @Parameter(description = "검색할 게시판 이름 (선택 사항)", example = "장터")
-            @RequestParam(required = false) String query
+            @RequestParam(required = false) String query,
+            @Parameter(description = "필터링 (all, pinned, unpinned)", example = "unpinned")
+            @RequestParam(required = false, defaultValue = "all") String filter,
+            @Parameter(description = "반환할 게시판 개수 제한 (주로 unpinned 섹션용)", example = "5")
+            @RequestParam(required = false) Integer limit
     ) {
-        List<BoardListResponseDto> boards = boardService.getBoards(query);
+        List<BoardListResponseDto> boards = boardService.getBoards(query, filter, limit);
         return ResponseEntity.ok(boards);
     }
 
@@ -53,6 +56,7 @@ public class BoardController {
     @PostMapping("/{boardId}/pin")
     public ResponseEntity<Void> toggleBoardPin(@PathVariable Long boardId) {
         boardService.toggleBoardPin(boardId);
+        // 👈 [수정] ResponseEntity.build() 대신 ResponseEntity.ok().build() 사용
         return ResponseEntity.ok().build();
     }
 }
