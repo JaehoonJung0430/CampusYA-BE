@@ -33,7 +33,7 @@ spring:
         enabled: true
 
 app:
-  url: ${APP_URL:http://localhost:8080}
+  url: ${APP_URL:https://orange-space-bassoon-qvvwpxqx4gp29j7r-8080.app.github.dev}
 
 logging:
   level:
