@@ -56,6 +56,9 @@ dependencies {
 
 	implementation(platform("software.amazon.awssdk:bom:2.20.47"))
     implementation("software.amazon.awssdk:s3")
+
+	// Resend 라이브러리
+    implementation("com.resend:resend-java:2.0.0")
 }
 
 tasks.withType<Test> {

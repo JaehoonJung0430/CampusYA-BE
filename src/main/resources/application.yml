@@ -13,19 +13,6 @@ spring:
         show_sql: false
         format_sql: false
         default_batch_fetch_size: 100
-  mail:
-    host: smtp.gmail.com
-    port: 465
-    username: ${GMAIL_USER}
-    password: ${GMAIL_PASSWORD}
-    properties:
-      mail:
-        smtp:
-          auth: true
-          ssl:
-            enable: true
-          starttls:
-            enable: false
   data:
     redis:
       host: ${REDIS_HOST}
@@ -54,3 +41,7 @@ AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME}
 AWS_S3_REGION: ${AWS_S3_REGION}
 AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
 AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+
+resend:
+  api:
+    key: ${RESEND_API_KEY}
