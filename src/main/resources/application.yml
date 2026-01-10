@@ -22,8 +22,10 @@ spring:
       mail:
         smtp:
           auth: true
-          starttls:
+          ssl:
             enable: true
+          starttls:
+            enable: false
   data:
     redis:
       host: ${REDIS_HOST}
