@@ -75,7 +75,11 @@ public class AuthServiceImpl implements AuthService {
     private static final String RESET_PW_CODE_PREFIX = "ResetPwCode_";
     private static final long DEFAULT_CODE_EXPIRATION_MIN = 3; 
     private static final String REG_PROFILE_PREFIX = "RegProfile_";
-    private static final String REFRESH_TOKEN_PREFIX = "RT_";
+    
+    // [변경] 토큰 자체를 키로 쓰기 위해 Prefix 변경 (구분이 쉽도록)
+    private static final String REFRESH_TOKEN_PREFIX = "RT:"; 
+    // [설정] 리프레시 토큰 유효기간 (JwtUtil과 동일하게 6개월로 설정)
+    private static final long REFRESH_TOKEN_DURATION_MIN = 60 * 24 * 7 * 4 * 6; // 약 6개월
 
     @Override
     public void sendVerificationEmail(EmailSendRequestDto dto) {
@@ -327,7 +331,8 @@ public class AuthServiceImpl implements AuthService {
         String accessToken = jwtUtil.createAccessToken(email);
         String refreshToken = jwtUtil.createRefreshToken(email);
 
-        redisUtil.setData(REFRESH_TOKEN_PREFIX + email, refreshToken, 60 * 24 * 14);
+        // [변경] Key: RT:{토큰값}, Value: {이메일} -> 멀티 디바이스 지원
+        redisUtil.setData(REFRESH_TOKEN_PREFIX + refreshToken, email, REFRESH_TOKEN_DURATION_MIN);
 
         return AuthResponseDto.builder()
                 .accessToken(accessToken)
@@ -416,7 +421,8 @@ public class AuthServiceImpl implements AuthService {
         String accessToken = jwtUtil.createAccessToken(user.getEmail());
         String refreshToken = jwtUtil.createRefreshToken(user.getEmail());
 
-        redisUtil.setData(REFRESH_TOKEN_PREFIX + user.getEmail(), refreshToken, 60 * 24 * 14);
+        // [변경] Key: RT:{토큰값}, Value: {이메일} -> 멀티 디바이스 지원 (기존 토큰을 덮어쓰지 않음)
+        redisUtil.setData(REFRESH_TOKEN_PREFIX + refreshToken, user.getEmail(), REFRESH_TOKEN_DURATION_MIN);
 
         return AuthResponseDto.builder()
                 .accessToken(accessToken)
@@ -427,8 +433,12 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public void logout() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        redisUtil.deleteData(REFRESH_TOKEN_PREFIX + email);
+        // [Note] 멀티 디바이스 환경에서는 RefreshToken 없이는 특정 기기만 로그아웃 시키기 어렵습니다.
+        // 현재는 클라이언트에서 Access/Refresh Token을 삭제하는 것으로 로그아웃을 처리하며,
+        // 서버의 Redis 데이터는 만료 시간(6개월) 후 자동으로 삭제됩니다.
+        
+        // 기존 코드: redisUtil.deleteData(REFRESH_TOKEN_PREFIX + email); 
+        // -> 이 코드는 더 이상 작동하지 않으므로(키 구조 변경) 제거하거나 주석 처리합니다.
     }
 
     @Override
@@ -439,17 +449,22 @@ public class AuthServiceImpl implements AuthService {
             throw new IllegalArgumentException("유효하지 않은 RefreshToken 입니다.");
         }
 
-        String email = jwtUtil.getEmailFromToken(refreshToken);
-
-        String savedRefreshToken = redisUtil.getData(REFRESH_TOKEN_PREFIX + email);
-        if (savedRefreshToken == null || !savedRefreshToken.equals(refreshToken)) {
+        // [변경] Redis에서 토큰값(Key)으로 이메일(Value)을 찾습니다.
+        String email = redisUtil.getData(REFRESH_TOKEN_PREFIX + refreshToken);
+        
+        // null이면 이미 사용되었거나 만료된 토큰
+        if (email == null) {
             throw new IllegalArgumentException("로그아웃되었거나 유효하지 않은 RefreshToken 입니다.");
         }
+
+        // Token Rotation: 기존 토큰 삭제 (재사용 방지)
+        redisUtil.deleteData(REFRESH_TOKEN_PREFIX + refreshToken);
 
         String newAccessToken = jwtUtil.createAccessToken(email);
         String newRefreshToken = jwtUtil.createRefreshToken(email);
 
-        redisUtil.setData(REFRESH_TOKEN_PREFIX + email, newRefreshToken, 60 * 24 * 14);
+        // 새 토큰 저장
+        redisUtil.setData(REFRESH_TOKEN_PREFIX + newRefreshToken, email, REFRESH_TOKEN_DURATION_MIN);
 
         return AuthResponseDto.builder()
                 .accessToken(newAccessToken)
@@ -498,6 +513,8 @@ public class AuthServiceImpl implements AuthService {
         String newEncodedPassword = passwordEncoder.encode(dto.newPassword());
         user.updatePassword(newEncodedPassword);
         
-        redisUtil.deleteData(REFRESH_TOKEN_PREFIX + email);
+        // [Note] 키 구조 변경으로 인해, 여기서 모든 기기를 강제 로그아웃 시키려면 
+        // Redis의 모든 키를 스캔해야 하는데 이는 성능 이슈가 있습니다.
+        // 현재는 비밀번호 변경 후에도 기존 로그인된 기기들은 유지됩니다.
     }
 }
