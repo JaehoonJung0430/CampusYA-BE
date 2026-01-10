@@ -1,15 +1,11 @@
-// src/main/java/com/campusya/service/impl/AuthServiceImpl.java
 package com.campusya.service.impl;
 
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.BoardPin;
+import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.character.Character;
 import com.campusya.domain.character.CharacterImage;
-import com.campusya.domain.enums.AccountStatus;
-import com.campusya.domain.enums.BoardType;
-import com.campusya.domain.enums.CharacterImageType;
-import com.campusya.domain.enums.EnrollmentStatus;
-import com.campusya.domain.enums.UserType;
+import com.campusya.domain.enums.*;
 import com.campusya.domain.school.Campus;
 import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
@@ -18,6 +14,7 @@ import com.campusya.domain.user.UserDepartmentId;
 import com.campusya.dto.auth.*;
 import com.campusya.repository.board.BoardPinRepository;
 import com.campusya.repository.board.BoardRepository;
+import com.campusya.repository.character.CampusCharacterRepository;
 import com.campusya.repository.character.CharacterImageRepository;
 import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.school.CampusRepository;
@@ -28,17 +25,16 @@ import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AuthService;
 import com.campusya.util.JwtUtil;
 import com.campusya.util.RedisUtil;
+import com.resend.Resend; // 👈 Resend 클라이언트
+import com.resend.services.emails.model.SendEmailRequest; // 👈 [변경됨] 요청 객체
+import com.resend.services.emails.model.SendEmailResponse; // 👈 [변경됨] 응답 객체
 import lombok.RequiredArgsConstructor;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.security.core.context.SecurityContextHolder; // 👈 [필수] 이 import가 추가되었습니다.
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.campusya.repository.character.CampusCharacterRepository; // 👈 [추가]
-import com.campusya.domain.character.CampusCharacter;
-import jakarta.mail.internet.MimeMessage;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
@@ -49,9 +45,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional 
+@Transactional
 public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
@@ -60,7 +57,9 @@ public class AuthServiceImpl implements AuthService {
     private final CampusRepository campusRepository;
     private final SchoolEmailDomainRepository schoolEmailDomainRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    
+    // private final JavaMailSender mailSender; // ❌ 사용 안 함
+    
     private final RedisUtil redisUtil;
     private final JwtUtil jwtUtil;
     private final CharacterRepository characterRepository;
@@ -70,24 +69,26 @@ public class AuthServiceImpl implements AuthService {
     private final CampusCharacterRepository campusCharacterRepository;
     private final SpringTemplateEngine templateEngine;
 
+    @Value("${resend.api.key}")
+    private String resendApiKey;
+
     // --- Redis Key Prefixes --- //
     private static final String AUTH_CODE_PREFIX = "AuthCode_";
     private static final String RESET_PW_CODE_PREFIX = "ResetPwCode_";
     private static final long DEFAULT_CODE_EXPIRATION_MIN = 3; // 3분
     private static final String REG_PROFILE_PREFIX = "RegProfile_";
     private static final String REFRESH_TOKEN_PREFIX = "RT_";
-    
+
     @Override
     public void sendVerificationEmail(EmailSendRequestDto dto) {
         String email = dto.email().toLowerCase();
         Long campusId = dto.campusId();
 
+        // 1. 이메일 유효성 및 도메인 검증 (기존 로직 유지)
         String[] parts = email.split("@");
-        if (parts.length != 2) {
-            throw new IllegalArgumentException("유효하지 않은 이메일 형식입니다.");
-        }
-        String localPart = parts[0]; 
-        String domain = parts[1];    
+        if (parts.length != 2) throw new IllegalArgumentException("유효하지 않은 이메일 형식입니다.");
+        String localPart = parts[0];
+        String domain = parts[1];
 
         if (!schoolEmailDomainRepository.existsByCampusIdAndDomain(campusId, domain)) {
             throw new IllegalArgumentException("선택한 캠퍼스에서 사용할 수 없는 이메일 도메인입니다.");
@@ -98,55 +99,91 @@ public class AuthServiceImpl implements AuthService {
         Long schoolId = currentCampus.getSchool().getId();
         String emailPrefix = localPart + "@";
 
+        // 2. 중복 가입 체크 (기존 로직 유지)
         List<User> existingUsers = userRepository.findAllBySchoolIdAndEmailPrefix(schoolId, emailPrefix + "%");
-
         if (!existingUsers.isEmpty()) {
             Optional<User> activeUser = existingUsers.stream()
                     .filter(u -> u.getAccountStatus() != AccountStatus.WITHDRAWN)
                     .findFirst();
-
             if (activeUser.isPresent()) {
                 throw new IllegalArgumentException("이미 해당 학교에 동일한 이메일 아이디가 존재합니다.");
             }
-
-            boolean canRevive = existingUsers.stream()
-                    .anyMatch(u -> u.getEmail().equals(email));
-
+            boolean canRevive = existingUsers.stream().anyMatch(u -> u.getEmail().equals(email));
             if (!canRevive) {
-                String existingEmail = existingUsers.get(0).getEmail(); 
-                throw new IllegalArgumentException(
-                        "이미 '" + existingEmail + "' 이메일로 가입된 (탈퇴한) 계정이 있습니다. 해당 이메일로 가입하여 계정을 다시 활성화해주세요."
-                );
+                throw new IllegalArgumentException("이미 '" + existingUsers.get(0).getEmail() + "' 이메일로 가입된 (탈퇴한) 계정이 있습니다.");
             }
         }
 
+        // 3. 인증번호 생성 및 Redis 저장 (기존 로직 유지)
         String authCode = createAuthCode();
         String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + email, redisValue, DEFAULT_CODE_EXPIRATION_MIN);
 
+        // 4. [수정됨] Resend API 2.0.0 방식으로 이메일 발송
         try {
-            MimeMessage mimeMessage = mailSender.createMimeMessage();
-            // 두 번째 인자 true는 멀티파트(이미지 등) 지원 여부, 세 번째는 인코딩
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
-
-            // Thymeleaf Context에 인증번호 주입
+            // Thymeleaf HTML 생성
             Context context = new Context();
-            context.setVariable("authCode", authCode); // HTML의 ${authCode} 부분
-
-            // HTML 렌더링
+            context.setVariable("authCode", authCode);
             String htmlContent = templateEngine.process("auth-email", context);
 
-            helper.setTo(email);
-            helper.setSubject("[CampusYA] 회원가입 이메일 인증번호입니다.");
-            helper.setText(htmlContent, true); // true = HTML 모드
-            helper.setFrom("CampusYA Team <admin@campusya.kr>");
+            // Resend 클라이언트 생성
+            Resend resend = new Resend(resendApiKey);
 
-            mailSender.send(mimeMessage);
+            // ✅ [수정] SendEmailRequest 빌더 사용 (v2.0.0 문법)
+            SendEmailRequest request = SendEmailRequest.builder()
+                    .from("CampusYA Admin <admin@campusya.kr>") // 🚨 본인 도메인 필수
+                    .to(email)
+                    .subject("[CampusYA] 회원가입 이메일 인증번호입니다.")
+                    .html(htmlContent)
+                    .build();
+
+            SendEmailResponse data = resend.emails().send(request);
+            log.info("Resend 이메일 발송 성공. ID: {}", data.getId());
+
         } catch (Exception e) {
-            // 로그를 남기고 예외를 다시 던지거나 처리
+            log.error("Resend 이메일 발송 실패", e);
+            throw new RuntimeException("이메일 발송 중 오류가 발생했습니다: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public void sendPasswordResetCode(PasswordResetCodeSendRequestDto dto) {
+        String email = dto.email().toLowerCase();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("가입되지 않은 이메일입니다."));
+
+        if (user.getAccountStatus() == AccountStatus.WITHDRAWN) {
+            throw new IllegalArgumentException("이미 탈퇴한 계정입니다.");
+        }
+
+        String authCode = createAuthCode();
+        redisUtil.setData(RESET_PW_CODE_PREFIX + email, authCode, DEFAULT_CODE_EXPIRATION_MIN);
+
+        // [수정됨] Resend API 2.0.0 방식 적용
+        try {
+            Context context = new Context();
+            context.setVariable("authCode", authCode);
+            String htmlContent = templateEngine.process("auth-email", context);
+
+            Resend resend = new Resend(resendApiKey);
+
+            SendEmailRequest request = SendEmailRequest.builder()
+                    .from("CampusYA Admin <admin@campusya.kr>")
+                    .to(email)
+                    .subject("[CampusYA] 비밀번호 재설정 인증번호입니다.")
+                    .html(htmlContent)
+                    .build();
+
+            SendEmailResponse data = resend.emails().send(request);
+            log.info("Resend 비밀번호 재설정 메일 발송 성공. ID: {}", data.getId());
+
+        } catch (Exception e) {
+            log.error("Resend 이메일 발송 실패", e);
             throw new RuntimeException("이메일 발송 중 오류가 발생했습니다.", e);
         }
     }
+
+    // --- 아래 코드는 기존과 동일 (변경 없음) ---
 
     @Override
     public EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto) {
@@ -273,7 +310,6 @@ public class AuthServiceImpl implements AuthService {
             isReactivated = false;
         }
 
-        // --- 학과 정보 처리 ---
         userDepartmentRepository.deleteAllByUser(savedUser);
         
         dto.departments().forEach(deptInfo -> {
@@ -286,10 +322,8 @@ public class AuthServiceImpl implements AuthService {
                     .id(new UserDepartmentId(savedUser.getId(), department.getId(), deptInfo.majorType()))
                     .build();
             userDepartmentRepository.save(userDepartment);
-            // (메모리 리스트 조작 코드 삭제됨 - DB 정합성 위해)
         });
 
-        // Auto-Pin 실행 (DB에서 학과 정보 조회)
         autoPinBoards(savedUser);
 
         redisUtil.deleteData(REG_PROFILE_PREFIX + email);
@@ -306,35 +340,24 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
-    /**
-     * 유저의 학과, 학년, 필수 게시판을 찾아 자동으로 핀을 생성합니다.
-     */
     private void autoPinBoards(User user) {
         Long campusId = user.getCampus().getId();
         List<Board> boardsToPin = new ArrayList<>();
 
-        // 1. 필수(ESSENTIAL) 게시판 조회
         boardsToPin.addAll(boardRepository.findAllByCampusIdAndType(campusId, BoardType.ESSENTIAL));
 
-        // 2. 학과(MAJOR) 게시판 조회 - DB에서 직접 조회 (안전)
         List<UserDepartment> userDepartments = userDepartmentRepository.findAllByUser(user); 
         userDepartments.forEach(userDept -> {
             String deptName = userDept.getDepartment().getName(); 
             boardsToPin.addAll(boardRepository.findAllByCampusIdAndTypeAndTargetId(campusId, BoardType.MAJOR, deptName));
         });
 
-        // 3. 학년(GRADE) 게시판 조회
         if (user.getGrade() != null) {
-            // 1~3학년은 해당 숫자, 4학년 이상은 무조건 "4"로 매핑
-            // (DB의 target_id 컬럼에 "1", "2", "3", "4" 라고 저장되어 있어야 함)
             String targetId = (user.getGrade() >= 4) ? "4" : String.valueOf(user.getGrade());
-            
-            // findBy... 를 사용하여 정확히 일치하는 1개만 가져옴
             boardRepository.findByCampusIdAndTypeAndTargetId(campusId, BoardType.GRADE, targetId)
                     .ifPresent(boardsToPin::add);
         }
 
-        // 4. 핀 저장
         List<BoardPin> pins = boardsToPin.stream()
                 .map(board -> BoardPin.builder()
                         .user(user)
@@ -439,41 +462,6 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
     
-    @Override
-    public void sendPasswordResetCode(PasswordResetCodeSendRequestDto dto) {
-        String email = dto.email().toLowerCase();
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("가입되지 않은 이메일입니다."));
-
-        if (user.getAccountStatus() == AccountStatus.WITHDRAWN) {
-            throw new IllegalArgumentException("이미 탈퇴한 계정입니다.");
-        }
-        
-        String authCode = createAuthCode();
-        redisUtil.setData(RESET_PW_CODE_PREFIX + email, authCode, DEFAULT_CODE_EXPIRATION_MIN);
-
-        try {
-            MimeMessage mimeMessage = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
-
-            // Thymeleaf Context 설정 (같은 템플릿 재사용)
-            Context context = new Context();
-            context.setVariable("authCode", authCode);
-            
-            // 템플릿 처리
-            String htmlContent = templateEngine.process("auth-email", context);
-
-            helper.setTo(email);
-            helper.setSubject("[CampusYA] 비밀번호 재설정 인증번호입니다.");
-            helper.setText(htmlContent, true); // HTML 모드
-            helper.setFrom("CampusYA Team <admin@campusya.kr>");
-
-            mailSender.send(mimeMessage);
-        } catch (Exception e) {
-            throw new RuntimeException("이메일 발송 중 오류가 발생했습니다.", e);
-        }
-    }
-
     @Override
     public PasswordResetTokenResponseDto verifyPasswordResetCode(PasswordResetCodeVerifyRequestDto dto) {
         String email = dto.email().toLowerCase();
