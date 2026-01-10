@@ -19,7 +19,7 @@ public class JwtUtil {
     private static final long REGISTRATION_TOKEN_EXPIRATION_TIME = 1000 * 60 * 10; // 10분
     private static final long PASSWORD_RESET_TOKEN_EXPIRATION_TIME = 1000 * 60 * 5; // 👈 [추가] 5분
     private static final long ACCESS_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60; // 1시간
-    private static final long REFRESH_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60 * 24 * 14; // 2주
+    private static final long REFRESH_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60 * 24 * 7 * 4 * 6; // 6개월
 
     public JwtUtil(@Value("${JWT_SECRET_KEY}") String secretKey) {
         this.key = Keys.hmacShaKeyFor(secretKey.getBytes());
