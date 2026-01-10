@@ -25,9 +25,9 @@ import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AuthService;
 import com.campusya.util.JwtUtil;
 import com.campusya.util.RedisUtil;
-import com.resend.Resend; // 👈 Resend 클라이언트
-import com.resend.services.emails.model.SendEmailRequest; // 👈 [v2.0.0] 요청 객체
-import com.resend.services.emails.model.SendEmailResponse; // 👈 [v2.0.0] 응답 객체
+import com.resend.Resend; 
+import com.resend.services.emails.model.SendEmailRequest;
+import com.resend.services.emails.model.SendEmailResponse; 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,8 +58,6 @@ public class AuthServiceImpl implements AuthService {
     private final SchoolEmailDomainRepository schoolEmailDomainRepository;
     private final PasswordEncoder passwordEncoder;
     
-    // private final JavaMailSender mailSender; // ❌ [삭제] SMTP 제거됨
-    
     private final RedisUtil redisUtil;
     private final JwtUtil jwtUtil;
     private final CharacterRepository characterRepository;
@@ -69,7 +67,6 @@ public class AuthServiceImpl implements AuthService {
     private final CampusCharacterRepository campusCharacterRepository;
     private final SpringTemplateEngine templateEngine;
 
-    // 👇 [추가] application.yml에서 Resend API Key 주입
     @Value("${resend.api.key}")
     private String resendApiKey;
 
@@ -85,7 +82,6 @@ public class AuthServiceImpl implements AuthService {
         String email = dto.email().toLowerCase();
         Long campusId = dto.campusId();
 
-        // [기존 로직 유지] 이메일 형식 및 도메인 검증
         String[] parts = email.split("@");
         if (parts.length != 2) throw new IllegalArgumentException("유효하지 않은 이메일 형식입니다.");
         String localPart = parts[0];
@@ -100,7 +96,6 @@ public class AuthServiceImpl implements AuthService {
         Long schoolId = currentCampus.getSchool().getId();
         String emailPrefix = localPart + "@";
 
-        // [기존 로직 유지] 중복 가입 체크
         List<User> existingUsers = userRepository.findAllBySchoolIdAndEmailPrefix(schoolId, emailPrefix + "%");
         if (!existingUsers.isEmpty()) {
             Optional<User> activeUser = existingUsers.stream()
@@ -115,14 +110,11 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
-        // [기존 로직 유지] 인증번호 생성 및 Redis 저장
         String authCode = createAuthCode();
         String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + email, redisValue, DEFAULT_CODE_EXPIRATION_MIN);
 
-        // ✅ [수정됨] Resend API 사용 (v2.0.0)
         try {
-            // Thymeleaf 템플릿 처리 (기존과 동일)
             Context context = new Context();
             context.setVariable("authCode", authCode);
             String htmlContent = templateEngine.process("auth-email", context);
@@ -130,7 +122,6 @@ public class AuthServiceImpl implements AuthService {
             Resend resend = new Resend(resendApiKey);
 
             SendEmailRequest request = SendEmailRequest.builder()
-                    // 👇 요청하신 이름 형식 적용
                     .from("CampusYA Team <admin@campusya.kr>") 
                     .to(email)
                     .subject("[CampusYA] 회원가입 이메일 인증번호입니다.")
@@ -159,7 +150,6 @@ public class AuthServiceImpl implements AuthService {
         String authCode = createAuthCode();
         redisUtil.setData(RESET_PW_CODE_PREFIX + email, authCode, DEFAULT_CODE_EXPIRATION_MIN);
 
-        // ✅ [수정됨] Resend API 사용
         try {
             Context context = new Context();
             context.setVariable("authCode", authCode);
@@ -182,8 +172,6 @@ public class AuthServiceImpl implements AuthService {
             throw new RuntimeException("이메일 발송 중 오류가 발생했습니다.", e);
         }
     }
-
-    // --- 아래 코드는 기존과 100% 동일 (변경 없음) ---
 
     @Override
     public EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto) {
@@ -295,7 +283,6 @@ public class AuthServiceImpl implements AuthService {
             Campus campus = campusRepository.findById(campusId)
                     .orElseThrow(() -> new IllegalArgumentException("캠퍼스 정보를 찾을 수 없습니다."));
 
-            // ✅ [확인 완료] 기본 캐릭터 설정 로직 유지됨
             Character defaultCharacter = campusCharacterRepository.findFirstByCampusIdAndIsDefaultTrue(campusId)
                 .map(CampusCharacter::getCharacter)
                 .orElseGet(() -> campusCharacterRepository.findFirstByCampusId(campusId)
@@ -308,7 +295,8 @@ public class AuthServiceImpl implements AuthService {
                     .password(encodedPassword)
                     .campus(campus)
                     .profileImageUrl(User.DEFAULT_PROFILE_IMAGE_URL)
-                    .currentCharacter(defaultCharacter) // 👈 캐릭터 지정 OK
+                    .currentCharacterId(defaultCharacter.getId()) 
+                    
                     .userType(dto.userType())
                     .entranceYear(entranceYear)
                     .grade(grade)

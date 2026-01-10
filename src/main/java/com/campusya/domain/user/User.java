@@ -88,7 +88,8 @@ public class User extends BaseEntity {
 
     @Builder
     public User(Campus campus, String email, String password, String nickname, String profileImageUrl,
-                Integer entranceYear, Integer grade, UserType userType, EnrollmentStatus enrollmentStatus, Role role) {
+                Integer entranceYear, Integer grade, UserType userType, EnrollmentStatus enrollmentStatus, 
+                Role role, Long currentCharacterId) {
         this.campus = campus;
         this.email = email;
         this.password = password;
@@ -101,8 +102,8 @@ public class User extends BaseEntity {
         this.role = (role != null) ? role : Role.USER;
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
+        this.currentCharacterId = currentCharacterId;
     }
-
     /**
      * [수정] 서비스 레이어에서 '최종' 검증된 값으로만 유저 정보를 업데이트합니다.
      * 이 메서드는 더 이상 'if (dto.field() != null)' 체크를 하지 않습니다.
