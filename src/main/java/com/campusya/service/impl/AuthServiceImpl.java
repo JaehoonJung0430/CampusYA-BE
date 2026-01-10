@@ -25,9 +25,9 @@ import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AuthService;
 import com.campusya.util.JwtUtil;
 import com.campusya.util.RedisUtil;
-import com.resend.Resend; // 👈 Resend 클라이언트
-import com.resend.services.emails.model.SendEmailRequest; // 👈 [변경됨] 요청 객체
-import com.resend.services.emails.model.SendEmailResponse; // 👈 [변경됨] 응답 객체
+import com.resend.Resend;
+import com.resend.services.emails.model.SendEmailRequest;
+import com.resend.services.emails.model.SendEmailResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,8 +58,6 @@ public class AuthServiceImpl implements AuthService {
     private final SchoolEmailDomainRepository schoolEmailDomainRepository;
     private final PasswordEncoder passwordEncoder;
     
-    // private final JavaMailSender mailSender; // ❌ 사용 안 함
-    
     private final RedisUtil redisUtil;
     private final JwtUtil jwtUtil;
     private final CharacterRepository characterRepository;
@@ -84,7 +82,7 @@ public class AuthServiceImpl implements AuthService {
         String email = dto.email().toLowerCase();
         Long campusId = dto.campusId();
 
-        // 1. 이메일 유효성 및 도메인 검증 (기존 로직 유지)
+        // 1. 이메일 유효성 및 도메인 검증
         String[] parts = email.split("@");
         if (parts.length != 2) throw new IllegalArgumentException("유효하지 않은 이메일 형식입니다.");
         String localPart = parts[0];
@@ -99,7 +97,7 @@ public class AuthServiceImpl implements AuthService {
         Long schoolId = currentCampus.getSchool().getId();
         String emailPrefix = localPart + "@";
 
-        // 2. 중복 가입 체크 (기존 로직 유지)
+        // 2. 중복 가입 체크
         List<User> existingUsers = userRepository.findAllBySchoolIdAndEmailPrefix(schoolId, emailPrefix + "%");
         if (!existingUsers.isEmpty()) {
             Optional<User> activeUser = existingUsers.stream()
@@ -114,24 +112,22 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
-        // 3. 인증번호 생성 및 Redis 저장 (기존 로직 유지)
+        // 3. 인증번호 생성 및 Redis 저장
         String authCode = createAuthCode();
         String redisValue = authCode + ":" + dto.campusId();
         redisUtil.setData(AUTH_CODE_PREFIX + email, redisValue, DEFAULT_CODE_EXPIRATION_MIN);
 
-        // 4. [수정됨] Resend API 2.0.0 방식으로 이메일 발송
+        // 4. Resend API로 이메일 발송
         try {
-            // Thymeleaf HTML 생성
             Context context = new Context();
             context.setVariable("authCode", authCode);
             String htmlContent = templateEngine.process("auth-email", context);
 
-            // Resend 클라이언트 생성
             Resend resend = new Resend(resendApiKey);
 
-            // ✅ [수정] SendEmailRequest 빌더 사용 (v2.0.0 문법)
             SendEmailRequest request = SendEmailRequest.builder()
-                    .from("CampusYA Admin <admin@campusya.kr>") // 🚨 본인 도메인 필수
+                    // 👇 [수정됨] 보내는 사람 이름 변경 (CampusYA Team)
+                    .from("CampusYA Team <admin@campusya.kr>") 
                     .to(email)
                     .subject("[CampusYA] 회원가입 이메일 인증번호입니다.")
                     .html(htmlContent)
@@ -159,7 +155,6 @@ public class AuthServiceImpl implements AuthService {
         String authCode = createAuthCode();
         redisUtil.setData(RESET_PW_CODE_PREFIX + email, authCode, DEFAULT_CODE_EXPIRATION_MIN);
 
-        // [수정됨] Resend API 2.0.0 방식 적용
         try {
             Context context = new Context();
             context.setVariable("authCode", authCode);
@@ -168,7 +163,8 @@ public class AuthServiceImpl implements AuthService {
             Resend resend = new Resend(resendApiKey);
 
             SendEmailRequest request = SendEmailRequest.builder()
-                    .from("CampusYA Admin <admin@campusya.kr>")
+                    // 👇 [수정됨] 보내는 사람 이름 변경 (CampusYA Team)
+                    .from("CampusYA Team <admin@campusya.kr>")
                     .to(email)
                     .subject("[CampusYA] 비밀번호 재설정 인증번호입니다.")
                     .html(htmlContent)
@@ -183,7 +179,7 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    // --- 아래 코드는 기존과 동일 (변경 없음) ---
+    // --- 나머지 로직은 그대로 유지 ---
 
     @Override
     public EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto) {
