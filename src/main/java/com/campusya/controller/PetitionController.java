@@ -40,7 +40,8 @@ public class PetitionController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "청원 생성 성공 (생성된 ID 반환)", 
                          content = @Content(schema = @Schema(implementation = PetitionCreateResponseDto.class))),
-            @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+            @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "413", description = "파일 용량 초과 (10MB 제한)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<PetitionCreateResponseDto> createPetition(

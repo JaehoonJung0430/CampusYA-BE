@@ -1,7 +1,6 @@
 package com.campusya.config.handler;
 
 import com.campusya.dto.ErrorResponseDto;
-// [신규 SDK 예외 Import]
 import com.google.genai.errors.ApiException;
 import com.google.genai.errors.ClientException;
 import com.google.genai.errors.ServerException;
@@ -17,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -170,6 +170,20 @@ public class GlobalExceptionHandler {
                 .message("지원하지 않는 Content-Type 입니다.")
                 .build();
         return new ResponseEntity<>(errorResponse, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    /**
+     * 413 Payload Too Large: 파일 업로드 용량 초과
+     * Spring의 MaxUploadSizeExceededException을 잡습니다.
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponseDto> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e) {
+        log.warn("File Upload Size Exceeded: {}", e.getMessage());
+        ErrorResponseDto errorResponse = ErrorResponseDto.builder()
+                .errorCode("FILE_SIZE_EXCEEDED")
+                .message("파일 크기가 허용된 한도를 초과했습니다. (최대 10MB)")
+                .build();
+        return new ResponseEntity<>(errorResponse, HttpStatus.PAYLOAD_TOO_LARGE);
     }
 
     /**
