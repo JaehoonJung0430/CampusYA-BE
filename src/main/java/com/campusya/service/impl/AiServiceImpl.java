@@ -527,7 +527,7 @@ public class AiServiceImpl implements AiService {
             Thread.sleep(2000);
             AiChatRoom room = aiChatRoomRepository.findById(chatRoomId).orElse(null);
             if (room == null || !"새로운 대화".equals(room.getTitle())) return;
-            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 15자 이내 명사형, 따옴표 제외.\n질문: " + firstQuestion;
+            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 15자 이내 명사형, 따옴표 제외, 단 하나만 생성.\n질문: " + firstQuestion;
             GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
             String title = response.text().trim().replace("\"", "");
             if (title.length() > 50) title = title.substring(0, 50);
