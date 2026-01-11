@@ -41,10 +41,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     // 5. 최신글 조회
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
 
-    // 6. AI 키워드 검색
+    // 6. AI 키워드 검색 (Metadata 포함 & 안정성 개선)
+    // - title, content, metadata를 모두 텍스트로 합친 후 벡터화하여 검색합니다.
     @Query(value = "SELECT p.* FROM post p " +
             "JOIN board b ON p.board_id = b.board_id " +
-            "WHERE (to_tsvector('simple', coalesce(p.title,'')) || ' ' || to_tsvector('simple', coalesce(p.content,''))) " +
+            "WHERE to_tsvector('simple', coalesce(p.title,'') || ' ' || coalesce(p.content,'') || ' ' || coalesce(cast(p.metadata as text),'')) " +
             "@@ to_tsquery('simple', :keyword) " +
             "AND b.campus_id IN (:campusIds) " +
             "AND p.is_deleted = false AND p.is_hidden = false " +
