@@ -20,6 +20,11 @@ spring:
       password: ${REDIS_PASSWORD}
       ssl:
         enabled: true
+  
+  servlet:
+    multipart:
+      max-file-size: 10MB      # 파일 하나당 최대 크기
+      max-request-size: 50MB   # 한 요청(여러 파일 포함)당 최대 크기
 
 app:
   url: ${APP_URL:https://fuzzy-memory-jrrxqg5g7pxhq9w9-8080.app.github.dev}
@@ -27,7 +32,6 @@ app:
 logging:
   level:
     org.springframework.security: DEBUG
-
 
 ai:
   google:
