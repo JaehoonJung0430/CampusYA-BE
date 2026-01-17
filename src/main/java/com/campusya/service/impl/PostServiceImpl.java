@@ -308,7 +308,16 @@ public class PostServiceImpl implements PostService {
     public void checkAndGenerateEmbedding(Post post) {
         if (post.getEmbedding() != null) return;
         if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
-            String textToEmbed = "제목: " + post.getTitle() + "\n내용: " + post.getContent();
+            // [수정] 메타데이터도 임베딩 텍스트에 포함하도록 변경
+            StringBuilder textBuilder = new StringBuilder();
+            textBuilder.append("제목: ").append(post.getTitle()).append("\n");
+            textBuilder.append("내용: ").append(post.getContent()).append("\n");
+
+            if (post.getMetadata() != null && !post.getMetadata().isEmpty()) {
+                textBuilder.append("메타데이터: ").append(post.getMetadata().toString());
+            }
+
+            String textToEmbed = textBuilder.toString();
             log.info("Generating embedding for Popular Post ID: {}", post.getId());
             List<Double> vector = aiService.generateEmbedding(textToEmbed);
             if (vector != null) {
