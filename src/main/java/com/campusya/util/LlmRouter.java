@@ -56,17 +56,18 @@ public class LlmRouter {
 
                 [CRITICAL RULES - STRICTLY FOLLOW]
                 1. **Ban Generic/Functional Nouns (NOISE CONTROL - VERY IMPORTANT):**
-                   - **NEVER** output functional words like "신청"(Apply), "기한"(Deadline), "날짜"(Date), "접수"(Receipt), "방법"(Method), "안내"(Guide), "공지"(Notice), "언제"(When).
-                   - **REASON:** These words appear in almost ALL documents. Including them dilutes the search results (FTS) and hides the core topic.
+                   - **NEVER** output functional words like "신청"(Apply), "기한"(Deadline), "날짜"(Date), "접수"(Receipt), "방법"(Method), "안내"(Guide), "공지"(Notice), "언제"(When), **"후기"(Review)**, **"반응"(Reaction)**, **"평가"(Evaluation)**.
+                   - **REASON:** These words appear in almost ALL documents or are too generic. Including them dilutes the search results (FTS) and hides the core topic.
                    - **ONLY** extract the **CORE SUBJECT** (e.g., "교직과정", "장학금", "졸업요건").
                    - *Bad Example:* ["교직과정", "신청", "기한"] -> Returns irrelevant posts about "locker application deadline".
                    - *Good Example:* ["교직과정", "교원자격", "교직설명회"] -> Returns exact matches.
 
-                2. **Administrative Term Mapping (Precision):**
-                   - Convert slang to official terms. Do NOT split compound nouns.
-                   - "교환학생" -> ["교환학생", "교류수학", "파견학생", "방문학생", "7+1", "자매결연"]
+                2. **Administrative Term Mapping & Synonym Expansion (Precision):**
+                   - **Goal:** Increase recall by adding synonyms or related official terms instead of functional verbs.
+                   - "교환학생" -> ["교환학생", "교류수학", "파견학생", "방문학생", "7+1", "자매결연"] (Related programs)
                    - "교직이수" -> ["교직과정", "교원자격", "교직설명회"]
-                   - "휴학" -> ["일반휴학", "군휴학", "질병휴학"]
+                   - "휴학" -> ["휴학", "일반휴학", "군휴학", "질병휴학"]
+                   - "정통집 후기" -> ["정통집", "돼지김치구이"] (Related food/category)
 
                 **STEP 4: Select 'intents' (Search Targets) - [IMPORTANT UPDATE]**
                 - **Rule 1 (Specific Source Request):** If the user EXPLICITLY asks for a specific source.

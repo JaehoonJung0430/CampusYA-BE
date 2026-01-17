@@ -264,12 +264,13 @@ public class AiServiceImpl implements AiService {
         List<Double> questionVector = generateEmbedding(question);
         String vectorStr = (questionVector != null) ? questionVector.toString() : null;
 
+        // [수정] 키워드 결합 방식을 ' | ' -> ' OR ' 로 변경하여 PostgreSQL websearch_to_tsquery가 OR 조건을 인식하도록 함
         String keywordQuery = routing.keywords().stream()
                 .map(k -> k.trim().split("\\s+"))
                 .flatMap(Arrays::stream)
                 .filter(k -> !k.isBlank())
                 .distinct()
-                .collect(Collectors.joining(" | "));
+                .collect(Collectors.joining(" OR "));
 
         List<CompletableFuture<List<ScoredContent>>> futures = new ArrayList<>();
 
@@ -330,8 +331,8 @@ public class AiServiceImpl implements AiService {
             futures.add(CompletableFuture.supplyAsync(() -> {
                 List<ScoredContent> list = new ArrayList<>();
                 petitionRepository.findByKeywordFTS(keywordQuery, communityIds).forEach(p ->
-                     // FTS는 정확도 높음 -> 1.0 + 청원 전용 점수
-                     list.add(new ScoredContent(AiSourceDto.from(p), calculatePetitionScore(routing.strategy(), 1.0, p.getCreatedAt().toLocalDate()), "PETITION")));
+                      // FTS는 정확도 높음 -> 1.0 + 청원 전용 점수
+                      list.add(new ScoredContent(AiSourceDto.from(p), calculatePetitionScore(routing.strategy(), 1.0, p.getCreatedAt().toLocalDate()), "PETITION")));
                 
                 if (vectorStr != null) {
                     List<VectorSearchResult> results = petitionRepository.findByVectorSimilarity(vectorStr, communityIds);
@@ -405,29 +406,30 @@ public class AiServiceImpl implements AiService {
                     "[참고 자료]\n%s\n" +
                     "**[중요 지침]:**\n" +
                     "1. 사용자가 **현재 보고 있는 문서**를 최우선으로 참고해.\n" +
-                    "2. 사용자가 '이 공지', '이 글', '여기' 등으로 지칭하면 무조건 **[사용자가 보고 있는 문서]**를 의미하는 것으로 간주해.\n" +
-                    "3. 만약 **[추가 검색 결과]**가 있다면, 이를 활용해서 답변을 확장해.\n" +
-                    "4. 질문이 문서 내용과 무관하면 솔직하게 모른다고 해.", 
+                    "2. 문서 내용만으로 답변이 부족하다면, 너의 **사전 지식(General Knowledge)**을 적극적으로 활용해서 설명을 보충해.\n" +
+                    "3. 사용자가 '이 공지', '이 글', '여기' 등으로 지칭하면 무조건 **[사용자가 보고 있는 문서]**를 의미하는 것으로 간주해.\n" +
+                    "4. 만약 **[추가 검색 결과]**가 있다면, 이를 활용해서 답변을 확장해.\n" +
+                    "5. 질문이 문서 내용과 무관하면 솔직하게 모른다고 해.", 
                     ragResult.contextString());
         } else if (isSchoolQuery && !ragResult.sources().isEmpty()) {
             ragSection = String.format(
                     "[검색된 자료]\n%s\n" +
                     "**[답변 지침 (매우 중요)]:**\n" +
-                    "1. **Core Fact(핵심 사실):** 질문에 대한 정답(일정, 자격요건, 규정 등)은 반드시 위 **[검색된 자료]**에 기반해서 답변해. 자료에 없는 내용을 사실인 것처럼 꾸며내지 마.\n" +
-                    "2. **Value Add(부가 설명):** 자료의 내용만으로 설명이 딱딱하거나 부족할 경우, 너의 **[사전 지식(General Knowledge)]**을 활용해서 친절하게 부연 설명을 덧붙여도 좋아.\n" +
-                    "3. **Source Distinction(출처 구분):** 공식 데이터와 너의 배경지식을 명확히 구분해서 말해. (예: '공지사항에 따르면 ~입니다. 추가로 팁을 드리자면 ~')\n" +
+                    "1. **Core Fact(핵심 사실):** 학교 규정, 일정, 자격 요건 등 '공식 정보'는 반드시 위 **[검색된 자료]**에 기반해서 정확히 답변해.\n" +
+                    "2. **Knowledge Integration(지식 통합):** 검색된 자료가 부족하거나 너무 단편적이라면, 너의 **[사전 지식]**을 적극적으로 결합해서 풍성하게 답변해. (예: 맛집 후기가 적으면 너가 알고 있는 해당 식당 정보를 추가)\n" +
+                    "3. **Source Distinction(출처 구분):** 공식 데이터와 너의 배경지식을 명확히 구분해서 말해. (예: '게시판 후기에 따르면 ~입니다. 추가로 알려진 바로는 ~')\n" +
                     "4. 자료의 출처(공지, 게시글 등)를 언급하며 신뢰도를 높여줘.", 
                     ragResult.contextString());
         } else if (isSchoolQuery && ragResult.sources().isEmpty()) {
             ragSection = String.format("[시스템 알림]\n" +
-                         "사용자의 질문에 대해 DB를 검색했으나 관련된 공식 학교 데이터(공지, 게시글 등)를 찾지 못했어.\n" +
-                         "**[답변 지침]:**\n" +
-                         "1. 질문이 **학교 규정, 마감일, 필수 요건** 등 '정확한 학사 정보'를 요구하는 경우: '학교 공식 데이터에 관련 정보가 없다'고 솔직하게 말해.\n" +
-                         "2. 질문이 **일반적인 정보**(예: 타 대학과의 등록금 비교, 일반적인 대학 생활 팁, 위치 정보 등)라면: **너의 사전 학습된 지식(General Knowledge)을 활용해서 답변해.**\n" +
-                         "3. 단, 너의 지식을 사용할 때는 반드시 **'학교 공식 공지사항에는 나와있지 않지만, 일반적인 정보에 따르면...'** 또는 **'외부 정보에 의하면...'**과 같은 단서를 붙여서 오해를 방지해.\n" +
-                         "4. 페르소나(%s)를 유지하며 친절하게 답변해.", c.getName());
+                                     "사용자의 질문에 대해 DB를 검색했으나 관련된 공식 학교 데이터(공지, 게시글 등)를 찾지 못했어.\n" +
+                                     "**[답변 지침]:**\n" +
+                                     "1. **적극적 답변:** 검색 결과가 없더라도 **'모른다'고 끝내지 마.** 너의 방대한 **사전 지식(General Knowledge)**을 총동원해서 최대한 자세히 답변해.\n" +
+                                     "2. **맛집/생활 정보:** 식당, 카페, 지역 정보, 대학 생활 팁 등은 검색 결과가 없어도 너의 지식만으로 충분히 훌륭한 답변이 가능해.\n" +
+                                     "3. **학교 규정 예외:** 단, 학사 일정이나 졸업 요건 같은 '정확한 학교 공식 정보'가 필요한 질문에 대해서만 '공지사항에서 찾을 수 없다'고 솔직히 말하고, 일반적인 대학교의 통상적인 절차를 안내해 줘.\n" +
+                                     "4. **페르소나 유지:** '%s'로서 친근하고 도움이 되는 태도를 유지해.", c.getName());
         } else {
-            ragSection = "[참고 자료 없음] 일상 대화 모드로 답변해. DB 검색을 수행하지 않았어.";
+            ragSection = "[참고 자료 없음] 일상 대화 모드로 답변해. 너의 지식을 자유롭게 활용해서 대화를 이어나가.";
         }
 
         String historySection = (history != null && !history.isEmpty()) ? "[이전 대화 기록]\n" + history : "";
