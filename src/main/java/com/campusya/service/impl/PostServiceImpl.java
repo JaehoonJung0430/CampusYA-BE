@@ -28,7 +28,9 @@ import com.campusya.service.S3UploadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -64,6 +66,37 @@ public class PostServiceImpl implements PostService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
 
+    /**
+     * Native Query 실행 시 Pageable 정렬 필드명을 DB 컬럼명(Snake Case)으로 변환하는 메서드
+     */
+    private Pageable convertToNativeQueryPageable(Pageable pageable) {
+        if (pageable.getSort().isUnsorted()) {
+            return pageable;
+        }
+
+        List<Sort.Order> orders = pageable.getSort().stream()
+                .map(order -> {
+                    String property = order.getProperty();
+                    String mappedProperty;
+
+                    // Java Field(CamelCase) -> DB Column(SnakeCase) 매핑
+                    switch (property) {
+                        case "createdAt": mappedProperty = "created_at"; break;
+                        case "updatedAt": mappedProperty = "updated_at"; break;
+                        case "likeCount": mappedProperty = "like_count"; break;
+                        case "viewCount": mappedProperty = "view_count"; break;
+                        case "scrapCount": mappedProperty = "scrap_count"; break;
+                        case "commentCount": mappedProperty = "comment_count"; break;
+                        default: mappedProperty = property; // 매핑되지 않은 필드는 그대로 사용
+                    }
+
+                    return new Sort.Order(order.getDirection(), mappedProperty);
+                })
+                .collect(Collectors.toList());
+
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(orders));
+    }
+
     @Override
     public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
         User user = getCurrentUser();
@@ -73,6 +106,7 @@ public class PostServiceImpl implements PostService {
         Page<Post> posts;
 
         if (boardId != null) {
+            // 1. 특정 게시판 내 검색
             Board board = boardRepository.findById(boardId)
                     .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
 
@@ -83,13 +117,18 @@ public class PostServiceImpl implements PostService {
             if (query == null || query.isBlank()) {
                 posts = postRepository.findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalse(boardId, pageable);
             } else {
-                posts = postRepository.findAllByBoardIdAndTitleContainingIgnoreCaseAndIsDeletedFalseAndIsHiddenFalse(boardId, query, pageable);
+                // [수정] Native Query 사용 시 Pageable 변환 적용
+                Pageable nativePageable = convertToNativeQueryPageable(pageable);
+                posts = postRepository.searchByBoardIdAndKeyword(boardId, query, nativePageable);
             }
         } else {
+            // 2. 캠퍼스 전체 검색
             if (query == null || query.isBlank()) {
                 posts = postRepository.findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(targetCampusIds, pageable);
             } else {
-                posts = postRepository.searchByCampusIdsAndKeyword(targetCampusIds, query, pageable);
+                // [수정] Native Query 사용 시 Pageable 변환 적용
+                Pageable nativePageable = convertToNativeQueryPageable(pageable);
+                posts = postRepository.searchByCampusIdsAndKeyword(targetCampusIds, query, nativePageable);
             }
         }
         
@@ -220,8 +259,6 @@ public class PostServiceImpl implements PostService {
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
         User user = getCurrentUser();
-        // 🔴 [수정] 메서드 이름 변경 반영 (OrderByCreatedAtDesc 제거)
-        // -> 이제 pageable에 담긴 Sort(예: COMMENT 등)가 적용됩니다.
         Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalse(
                 10, 
                 pageable
