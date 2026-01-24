@@ -23,7 +23,7 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     // 3. 홈 화면용 최신 공지 5개
     List<Notice> findTop5ByCampusIdInOrderByCreatedAtDesc(List<Long> campusIds);
 
-    // Atomic Updates (JPQL - Entity Field Name 'id' 사용)
+    // Atomic Updates
     @Modifying(clearAutomatically = true)
     @Query("UPDATE Notice n SET n.viewCount = n.viewCount + 1 WHERE n.id = :noticeId")
     void incrementViewCount(@Param("noticeId") Long noticeId);
@@ -36,18 +36,16 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     @Query("UPDATE Notice n SET n.scrapCount = n.scrapCount - 1 WHERE n.id = :noticeId")
     void decrementScrapCount(@Param("noticeId") Long noticeId);
 
-    // 4. AI Native Query (FTS)
+    // 4. AI Native Query (FTS) - 수정됨 (COALESCE 추가)
     @Query(value = """
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
-        AND to_tsvector('simple', n.title || ' ' || n.content) @@ to_tsquery('simple', :keyword)
+        AND to_tsvector('simple', COALESCE(n.title, '') || ' ' || COALESCE(n.content, '')) @@ to_tsquery('simple', :keyword)
         LIMIT 10
         """, nativeQuery = true)
     List<Notice> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // 5. AI Vector Query (수정됨)
-    // - Entity 대신 ID와 Distance만 조회
-    // - LIMIT 20으로 확장 (Recency 반영을 위해 후보군 확보)
+    // 5. AI Vector Query
     @Query(value = """
         SELECT n.notice_id AS id, (n.embedding <-> CAST(:vectorStr AS vector)) AS distance
         FROM notice n
@@ -57,12 +55,11 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
         """, nativeQuery = true)
     List<VectorSearchResult> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
     
-    // 1. [신규] 카테고리 목록 조회 (중복 제거, 해당 캠퍼스 글만)
+    // 1. 카테고리 목록 조회
     @Query("SELECT DISTINCT n.category FROM Notice n WHERE n.campus.id IN :campusIds AND n.category IS NOT NULL ORDER BY n.category ASC")
     List<String> findDistinctCategoriesByCampusIdIn(@Param("campusIds") List<Long> campusIds);
 
-    // 2. [신규] 통합 검색 (캠퍼스 + 카테고리 + 검색어)
-    // 🔴 [수정] CAST(:keyword AS string) 추가하여 PostgreSQL 타입 추론 오류 해결
+    // 2. 통합 검색
     @Query("SELECT n FROM Notice n " +
            "WHERE n.campus.id IN :campusIds " +
            "AND (:category IS NULL OR n.category = :category) " +
