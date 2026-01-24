@@ -21,11 +21,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     // 1. 게시판별 전체 조회 (검색어 없음)
     Page<Post> findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalse(Long boardId, Pageable pageable);
 
-    /**
-     * [통합 검색 1] 특정 게시판 내 검색 (제목 + 내용 + 메타데이터)
-     * - PostgreSQL FTS(websearch_to_tsquery) 사용
-     * - '상수역 맛집' 검색 시 -> Metadata에 '상수역'이 있고 Title에 '맛집'이 있어도 검색됨 (Cross-Field Match)
-     */
+    // [통합 검색 1] (유저 검색용 - websearch_to_tsquery 유지)
     @Query(value = """
             SELECT p.* FROM post p
             WHERE p.board_id = :boardId
@@ -56,10 +52,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Page<Post> searchByBoardIdAndKeyword(@Param("boardId") Long boardId, @Param("keyword") String keyword, Pageable pageable);
 
 
-    /**
-     * [통합 검색 2] 캠퍼스 전체 검색 (제목 + 내용 + 메타데이터)
-     * - 기존 JPQL을 Native Query로 변경하여 JSONB 검색 지원
-     */
+    // [통합 검색 2] (유저 검색용 - websearch_to_tsquery 유지)
     @Query(value = """
             SELECT p.* FROM post p
             JOIN board b ON p.board_id = b.board_id
@@ -91,18 +84,18 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             nativeQuery = true)
     Page<Post> searchByCampusIdsAndKeyword(@Param("campusIds") List<Long> campusIds, @Param("keyword") String keyword, Pageable pageable);
 
-    // 4. 캠퍼스 전체 조회 (검색어 없음)
+    // 4. 캠퍼스 전체 조회
     Page<Post> findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(List<Long> campusIds, Pageable pageable);
 
     // 5. 최신글 조회
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
 
-    // 6. AI 키워드 검색 (Metadata 포함 & 안정성 개선) - AI 서비스용 리스트 반환
+    // 6. AI 키워드 검색 (수정됨: websearch_to_tsquery -> to_tsquery)
     @Query(value = """
             SELECT p.* FROM post p 
             JOIN board b ON p.board_id = b.board_id 
             WHERE to_tsvector('simple', coalesce(p.title,'') || ' ' || coalesce(p.content,'') || ' ' || coalesce(cast(p.metadata as text),'')) 
-            @@ websearch_to_tsquery('simple', :keyword) 
+            @@ to_tsquery('simple', :keyword) 
             AND b.campus_id IN (:campusIds) 
             AND p.is_deleted = false AND p.is_hidden = false 
             LIMIT 10

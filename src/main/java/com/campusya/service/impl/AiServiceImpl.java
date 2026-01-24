@@ -270,7 +270,7 @@ public class AiServiceImpl implements AiService {
                 .flatMap(Arrays::stream)
                 .filter(k -> !k.isBlank())
                 .distinct()
-                .collect(Collectors.joining(" OR "));
+                .collect(Collectors.joining(" | "));
 
         List<CompletableFuture<List<ScoredContent>>> futures = new ArrayList<>();
 
