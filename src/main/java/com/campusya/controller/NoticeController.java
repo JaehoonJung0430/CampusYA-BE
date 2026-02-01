@@ -4,6 +4,7 @@ import com.campusya.domain.enums.NoticeSortType;
 import com.campusya.dto.scrap.ScrapResponseDto;
 import com.campusya.dto.notice.NoticeDetailResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
+import com.campusya.dto.school.DepartmentResponseDto;
 import com.campusya.service.NoticeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -26,6 +27,15 @@ public class NoticeController {
 
     private final NoticeService noticeService;
 
+    // [Sprint 3] Task 4: 학과 목록 조회 (드롭다운용)
+    @GetMapping("/departments")
+    @Operation(summary = "공지사항 학과 필터 목록 조회", 
+               description = "공지사항 상단 드롭다운에 표시할 학과 목록을 반환합니다. \n" +
+                             "**정렬 순서:** 전체 공지 -> 내 주전공 -> 내 부/복수전공 -> 나머지(가나다순)")
+    public ResponseEntity<List<DepartmentResponseDto>> getNoticeDepartments() {
+        return ResponseEntity.ok(noticeService.getNoticeDepartments());
+    }
+
     @GetMapping("/categories")
     @Operation(summary = "공지사항 카테고리 목록 조회", description = "현재 선택된 탭(전체/특정 학과)에 존재하는 카테고리 목록을 반환합니다.")
     public ResponseEntity<List<String>> getCategories(
@@ -42,7 +52,7 @@ public class NoticeController {
             @Parameter(description = "학과 ID (null: 전체 공지, 값 있음: 해당 학과 공지)") 
             @RequestParam(required = false) Long departmentId,
             @Parameter(description = "카테고리 목록 (예: ?categories=학사,장학)") 
-            @RequestParam(required = false) List<String> categories, // 👈 List로 변경
+            @RequestParam(required = false) List<String> categories,
             @Parameter(description = "검색어") @RequestParam(required = false) String query,
             @Parameter(description = "페이지 번호") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지 크기") @RequestParam(defaultValue = "10") int size,
@@ -58,7 +68,6 @@ public class NoticeController {
         }
 
         Pageable pageable = PageRequest.of(page, size, sortType.getSort());
-        // Service로 List<String> 전달
         return ResponseEntity.ok(noticeService.getNotices(departmentId, categories, query, pageable));
     }
 
