@@ -1,12 +1,12 @@
 package com.campusya.service.impl;
 
 import com.campusya.domain.notice.Notice;
-import com.campusya.domain.notice.NoticeScrap; // 👈 변경
+import com.campusya.domain.notice.NoticeScrap;
 import com.campusya.domain.user.User;
-import com.campusya.dto.scrap.ScrapResponseDto; // 👈 변경
+import com.campusya.dto.scrap.ScrapResponseDto;
 import com.campusya.dto.notice.NoticeDetailResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
-import com.campusya.repository.notice.NoticeScrapRepository; // 👈 변경
+import com.campusya.repository.notice.NoticeScrapRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.NoticeService;
@@ -17,10 +17,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.campusya.service.impl.SchoolServiceImpl;
 
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -28,7 +27,7 @@ import java.util.List;
 public class NoticeServiceImpl implements NoticeService {
 
     private final NoticeRepository noticeRepository;
-    private final NoticeScrapRepository noticeScrapRepository; // 👈 변경
+    private final NoticeScrapRepository noticeScrapRepository;
     private final UserRepository userRepository;
     private final SchoolServiceImpl schoolService;
 
@@ -45,8 +44,6 @@ public class NoticeServiceImpl implements NoticeService {
         Notice notice = noticeRepository.findById(noticeId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
 
-        // 🔴 [수정] 단일 비교(equals) -> 리스트 포함 여부 확인(contains)
-        // 내 캠퍼스(서울)거나 공통(본교) 캠퍼스 글이면 통과
         List<Long> accessibleIds = schoolService.getAccessibleCampusIds(user);
         
         if (!accessibleIds.contains(notice.getCampus().getId())) {
@@ -68,8 +65,6 @@ public class NoticeServiceImpl implements NoticeService {
         Notice notice = noticeRepository.findById(noticeId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
 
-        // 🔴 [수정] 단일 비교(equals) -> 리스트 포함 여부 확인(contains)
-        // 공통 캠퍼스 글도 스크랩 가능해야 함
         List<Long> accessibleIds = schoolService.getAccessibleCampusIds(user);
 
         if (!accessibleIds.contains(notice.getCampus().getId())) {
@@ -101,25 +96,26 @@ public class NoticeServiceImpl implements NoticeService {
     }
 
     @Override
-    public List<String> getNoticeCategories() {
+    public List<String> getNoticeCategories(Long departmentId) {
         User user = getCurrentUser();
         List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
-        
-        return noticeRepository.findDistinctCategoriesByCampusIdIn(targetIds);
+        return noticeRepository.findDistinctCategories(targetIds, departmentId);
     }
 
     @Override
-    public Page<NoticeListResponseDto> getNotices(String category, String query, Pageable pageable) {
+    public Page<NoticeListResponseDto> getNotices(Long departmentId, List<String> categories, String query, Pageable pageable) {
         User user = getCurrentUser();
         List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
 
-        // 검색어가 빈 문자열("")로 들어오면 null로 처리 (쿼리 단순화)
         String safeQuery = (query != null && !query.isBlank()) ? query : null;
-        // 카테고리가 "전체" 혹은 빈 문자열이면 null 처리
-        String safeCategory = (category != null && !category.isBlank() && !"전체".equals(category)) ? category : null;
 
-        // [핵심] 하나의 통합 쿼리로 해결
-        Page<Notice> notices = noticeRepository.searchNotices(targetIds, safeCategory, safeQuery, pageable);
+        // 리스트 Null Safety 처리
+        // 1. null이거나 비어있으면 -> null로 전달 (Repository에서 무시)
+        // 2. "전체"라는 텍스트가 포함되어 있으면 -> null로 전달 (필터 해제)
+        List<String> safeCategories = (categories == null || categories.isEmpty() || categories.contains("전체")) 
+                                      ? null : categories;
+
+        Page<Notice> notices = noticeRepository.searchNotices(targetIds, departmentId, safeCategories, safeQuery, pageable);
 
         return notices.map(NoticeListResponseDto::from);
     }
