@@ -36,7 +36,7 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
     @Query("UPDATE Notice n SET n.scrapCount = n.scrapCount - 1 WHERE n.id = :noticeId")
     void decrementScrapCount(@Param("noticeId") Long noticeId);
 
-    // 4. AI Native Query (FTS) - 수정됨 (COALESCE 추가)
+    // 4. AI Native Query (FTS)
     @Query(value = """
         SELECT * FROM notice n
         WHERE n.campus_id IN (:campusIds)
@@ -55,18 +55,33 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
         """, nativeQuery = true)
     List<VectorSearchResult> findByVectorSimilarity(@Param("vectorStr") String vectorStr, @Param("campusIds") List<Long> campusIds);
     
-    // 1. 카테고리 목록 조회
-    @Query("SELECT DISTINCT n.category FROM Notice n WHERE n.campus.id IN :campusIds AND n.category IS NOT NULL ORDER BY n.category ASC")
-    List<String> findDistinctCategoriesByCampusIdIn(@Param("campusIds") List<Long> campusIds);
+    // [Sprint 3] 1. 카테고리 목록 조회
+    @Query("SELECT DISTINCT n.category FROM Notice n " +
+           "WHERE n.campus.id IN :campusIds " +
+           "AND n.category IS NOT NULL " +
+           "AND (" +
+           "  (:departmentId IS NULL AND n.department IS NULL) OR " +
+           "  (n.department.id = :departmentId)" +
+           ") " +
+           "ORDER BY n.category ASC")
+    List<String> findDistinctCategories(@Param("campusIds") List<Long> campusIds, 
+                                        @Param("departmentId") Long departmentId);
 
-    // 2. 통합 검색
+    // [Sprint 3] 2. 통합 검색 및 목록 조회 (다중 카테고리 필터)
+    // categories가 NULL이면 전체 조회
+    // categories가 값이 있으면 IN (...) 조건으로 조회
     @Query("SELECT n FROM Notice n " +
            "WHERE n.campus.id IN :campusIds " +
-           "AND (:category IS NULL OR n.category = :category) " +
+           "AND (" +
+           "  (:departmentId IS NULL AND n.department IS NULL) OR " +
+           "  (n.department.id = :departmentId)" +
+           ") " +
+           "AND (:categories IS NULL OR n.category IN :categories) " +
            "AND (:keyword IS NULL OR LOWER(n.title) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')))")
     Page<Notice> searchNotices(
             @Param("campusIds") List<Long> campusIds,
-            @Param("category") String category,
+            @Param("departmentId") Long departmentId,
+            @Param("categories") List<String> categories, // 👈 List로 변경됨
             @Param("keyword") String keyword,
             Pageable pageable
     );
