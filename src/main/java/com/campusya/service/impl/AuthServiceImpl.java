@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -341,10 +343,14 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
+    /**
+     * 회원가입/재가입 시 기본 게시판 자동 핀 (중복 방지 로직 추가)
+     */
     private void autoPinBoards(User user) {
         Long campusId = user.getCampus().getId();
+        
+        // 1. 핀 할 대상 게시판 목록 수집 (기존 로직 동일)
         List<Board> boardsToPin = new ArrayList<>();
-
         boardsToPin.addAll(boardRepository.findAllByCampusIdAndType(campusId, BoardType.ESSENTIAL));
 
         List<UserDepartment> userDepartments = userDepartmentRepository.findAllByUser(user); 
@@ -359,7 +365,20 @@ public class AuthServiceImpl implements AuthService {
                     .ifPresent(boardsToPin::add);
         }
 
-        List<BoardPin> pins = boardsToPin.stream()
+        // ---------------------------------------------------------
+        // [FIX] 중복 핀 방지 로직 추가
+        // 재가입 유저의 경우, 탈퇴 전의 BoardPin 데이터가 남아있을 수 있음.
+        // 따라서 이미 핀 된 게시판은 제외하고 '새로운' 것만 저장해야 함.
+        // ---------------------------------------------------------
+        
+        // 2. 현재 유저가 이미 가지고 있는 핀(Board ID) 조회
+        Set<Long> existingBoardIds = boardPinRepository.findAllByUserOrderByPinOrderAsc(user).stream()
+                .map(pin -> pin.getBoard().getId())
+                .collect(Collectors.toSet());
+
+        // 3. 이미 존재하는 핀은 제외하고, 새로운 핀 객체 생성
+        List<BoardPin> newPins = boardsToPin.stream()
+                .filter(board -> !existingBoardIds.contains(board.getId())) // 중복 제거 필터링
                 .map(board -> BoardPin.builder()
                         .user(user)
                         .board(board)
@@ -367,7 +386,13 @@ public class AuthServiceImpl implements AuthService {
                         .build())
                 .toList();
         
-        boardPinRepository.saveAll(pins);
+        // 4. 새로운 핀이 있을 경우에만 저장
+        if (!newPins.isEmpty()) {
+            boardPinRepository.saveAll(newPins);
+            log.info("User(ID:{}) 재가입/가입으로 인한 게시판 핀 {}개 추가 완료", user.getId(), newPins.size());
+        } else {
+            log.info("User(ID:{}) 재가입 - 기존 핀 정보가 유지되어 추가할 핀이 없습니다.", user.getId());
+        }
     }
     
     private void validateAdditionalInfo(AdditionalInfoRequestDto dto) {

@@ -35,10 +35,10 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
 
-        // 👈 [수정된 부분] 실제 서비스 도메인들을 추가합니다.
         config.setAllowedOriginPatterns(List.of(
                 "https://*.app.github.dev",      // Codespace
                 "http://localhost:*",            // 로컬 개발
+                "https://localhost:*",
                 "http://127.0.0.1:*",            // 로컬 개발
                 "https://campusya.pages.dev",    // [추가] Cloudflare Pages 기본 주소
                 "https://campusya.kr",           // [추가] 메인 도메인
