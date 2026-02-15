@@ -12,6 +12,7 @@ import org.hibernate.annotations.ColumnDefault;
 import com.campusya.config.converter.DoubleListToVectorConverter;
 import org.hibernate.annotations.ColumnTransformer;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Entity
@@ -28,10 +29,15 @@ public class Notice extends BaseEntity {
     @JoinColumn(name = "campus_id", nullable = false)
     private Campus campus;
 
-    // null일 경우 '학교 전체 공지'로 간주합니다.
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "department_id")
-    private Department department;
+    // [Sprint 3] 수정: 다대다(N:M) 관계로 변경
+    // departments가 비어있으면(Empty) '학교 전체 공지'로 간주합니다.
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "notice_department",
+        joinColumns = @JoinColumn(name = "notice_id"),
+        inverseJoinColumns = @JoinColumn(name = "department_id")
+    )
+    private List<Department> departments = new ArrayList<>();
 
     @Column(nullable = false)
     private String title;
@@ -65,10 +71,11 @@ public class Notice extends BaseEntity {
         this.embedding = embedding;
     }
 
+    // [Sprint 3] 수정: Builder에 List<Department> 파라미터 추가
     @Builder
-    public Notice(Campus campus, Department department, String title, String category, String content, String summary, String originalUrl, List<Double> embedding) {
+    public Notice(Campus campus, List<Department> departments, String title, String category, String content, String summary, String originalUrl, List<Double> embedding) {
         this.campus = campus;
-        this.department = department;
+        this.departments = (departments != null) ? departments : new ArrayList<>(); // Null Safety
         this.title = title;
         this.category = category;
         this.summary = summary;
