@@ -2,6 +2,7 @@ package com.campusya.domain.notice;
 
 import com.campusya.domain.common.BaseEntity;
 import com.campusya.domain.school.Campus;
+import com.campusya.domain.school.Department;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -10,8 +11,8 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 import com.campusya.config.converter.DoubleListToVectorConverter;
 import org.hibernate.annotations.ColumnTransformer;
-import io.hypersistence.utils.hibernate.type.json.JsonType;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Entity
@@ -27,6 +28,16 @@ public class Notice extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "campus_id", nullable = false)
     private Campus campus;
+
+    // [Sprint 3] 수정: 다대다(N:M) 관계로 변경
+    // departments가 비어있으면(Empty) '학교 전체 공지'로 간주합니다.
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "notice_department",
+        joinColumns = @JoinColumn(name = "notice_id"),
+        inverseJoinColumns = @JoinColumn(name = "department_id")
+    )
+    private List<Department> departments = new ArrayList<>();
 
     @Column(nullable = false)
     private String title;
@@ -47,24 +58,24 @@ public class Notice extends BaseEntity {
     @ColumnDefault("0")
     private Long viewCount = 0L;
 
-    // 👇 [수정] 좋아요 -> 스크랩 수
     @Column(nullable = false)
     @ColumnDefault("0")
     private Integer scrapCount = 0;
 
     @Convert(converter = DoubleListToVectorConverter.class)
     @Column(columnDefinition = "vector(3072)")
-    @ColumnTransformer(write = "?::vector") // 👈 추가
+    @ColumnTransformer(write = "?::vector")
     private List<Double> embedding;
 
-    // [추가] 임베딩 업데이트 편의 메서드
     public void updateEmbedding(List<Double> embedding) {
         this.embedding = embedding;
     }
 
+    // [Sprint 3] 수정: Builder에 List<Department> 파라미터 추가
     @Builder
-    public Notice(Campus campus, String title, String category, String content, String summary, String originalUrl, List<Double> embedding) {
+    public Notice(Campus campus, List<Department> departments, String title, String category, String content, String summary, String originalUrl, List<Double> embedding) {
         this.campus = campus;
+        this.departments = (departments != null) ? departments : new ArrayList<>(); // Null Safety
         this.title = title;
         this.category = category;
         this.summary = summary;
@@ -72,14 +83,13 @@ public class Notice extends BaseEntity {
         this.embedding = embedding;
         this.content = content;
         this.viewCount = 0L;
-        this.scrapCount = 0; // 초기화
+        this.scrapCount = 0;
     }
 
     public void increaseViewCount() {
         this.viewCount++;
     }
 
-    // 👇 [수정] 스크랩 메서드
     public void increaseScrapCount() {
         this.scrapCount++;
     }

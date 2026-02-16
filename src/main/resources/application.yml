@@ -32,6 +32,7 @@ app:
 logging:
   level:
     org.springframework.security: DEBUG
+    org.springframework.web.cors: DEBUG
 
 ai:
   google:

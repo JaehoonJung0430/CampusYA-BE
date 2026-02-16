@@ -3,11 +3,11 @@ package com.campusya.repository.notice;
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.notice.NoticeScrap;
 import com.campusya.domain.user.User;
-import org.springframework.data.domain.Page; // 👈 추가
-import org.springframework.data.domain.Pageable; // 👈 추가
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query; // 👈 추가
-import org.springframework.data.repository.query.Param; // 👈 추가
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -17,8 +17,9 @@ public interface NoticeScrapRepository extends JpaRepository<NoticeScrap, Long> 
     Optional<NoticeScrap> findByNoticeAndUser(Notice notice, User user);
     boolean existsByNoticeAndUser(Notice notice, User user);
 
-    // 👇 [추가] 내가 스크랩한 공지사항 목록 조회 (최신 스크랩한 순서대로)
-    // NoticeScrap 엔티티를 통해 Notice 엔티티까지 한 번에 가져옵니다.
+    // [Fix] FETCH JOIN 제거
+    // default_batch_fetch_size 설정 덕분에 DTO 변환 시점에 departments 정보를
+    // 자동으로 최적화된 쿼리(IN 절)로 가져옵니다. (LazyInitializationException 방지용 트랜잭션 필수)
     @Query("SELECT ns.notice FROM NoticeScrap ns " +
            "WHERE ns.user = :user " +
            "ORDER BY ns.createdAt DESC")

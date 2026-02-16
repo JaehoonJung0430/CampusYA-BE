@@ -1,13 +1,18 @@
 package com.campusya.service.impl;
 
+import com.campusya.domain.enums.MajorType;
 import com.campusya.domain.notice.Notice;
-import com.campusya.domain.notice.NoticeScrap; // 👈 변경
+import com.campusya.domain.notice.NoticeScrap;
+import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
-import com.campusya.dto.scrap.ScrapResponseDto; // 👈 변경
+import com.campusya.domain.user.UserDepartment;
+import com.campusya.dto.school.DepartmentResponseDto;
+import com.campusya.dto.scrap.ScrapResponseDto;
 import com.campusya.dto.notice.NoticeDetailResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
-import com.campusya.repository.notice.NoticeScrapRepository; // 👈 변경
+import com.campusya.repository.notice.NoticeScrapRepository;
 import com.campusya.repository.notice.NoticeRepository;
+import com.campusya.repository.school.DepartmentRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.NoticeService;
 import lombok.RequiredArgsConstructor;
@@ -17,10 +22,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.campusya.service.impl.SchoolServiceImpl;
 
-import java.util.Optional;
-import java.util.List;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -28,7 +32,8 @@ import java.util.List;
 public class NoticeServiceImpl implements NoticeService {
 
     private final NoticeRepository noticeRepository;
-    private final NoticeScrapRepository noticeScrapRepository; // 👈 변경
+    private final NoticeScrapRepository noticeScrapRepository;
+    private final DepartmentRepository departmentRepository;
     private final UserRepository userRepository;
     private final SchoolServiceImpl schoolService;
 
@@ -45,8 +50,6 @@ public class NoticeServiceImpl implements NoticeService {
         Notice notice = noticeRepository.findById(noticeId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
 
-        // 🔴 [수정] 단일 비교(equals) -> 리스트 포함 여부 확인(contains)
-        // 내 캠퍼스(서울)거나 공통(본교) 캠퍼스 글이면 통과
         List<Long> accessibleIds = schoolService.getAccessibleCampusIds(user);
         
         if (!accessibleIds.contains(notice.getCampus().getId())) {
@@ -68,8 +71,6 @@ public class NoticeServiceImpl implements NoticeService {
         Notice notice = noticeRepository.findById(noticeId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
 
-        // 🔴 [수정] 단일 비교(equals) -> 리스트 포함 여부 확인(contains)
-        // 공통 캠퍼스 글도 스크랩 가능해야 함
         List<Long> accessibleIds = schoolService.getAccessibleCampusIds(user);
 
         if (!accessibleIds.contains(notice.getCampus().getId())) {
@@ -100,26 +101,71 @@ public class NoticeServiceImpl implements NoticeService {
                 .build();
     }
 
+    // [Sprint 3] Task 4: 공지사항용 학과 목록 조회 (정렬 로직 포함)
     @Override
-    public List<String> getNoticeCategories() {
+    public List<DepartmentResponseDto> getNoticeDepartments() {
         User user = getCurrentUser();
-        List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
+        Long campusId = user.getCampus().getId();
+
+        // 1. 캠퍼스의 모든 학과 조회
+        List<Department> allDepartments = departmentRepository.findAllByCampusId(campusId);
+
+        // 2. 유저의 학과 정보 조회 (주전공, 복수전공 등 식별 위함)
+        List<UserDepartment> myDepartments = user.getDepartments();
         
-        return noticeRepository.findDistinctCategoriesByCampusIdIn(targetIds);
+        // 주전공 ID 찾기
+        Set<Long> primaryMajorIds = myDepartments.stream()
+                .filter(ud -> ud.getId().getMajorType() == MajorType.PRIMARY)
+                .map(ud -> ud.getDepartment().getId())
+                .collect(Collectors.toSet());
+
+        // 부/복수전공 등 기타 전공 ID 찾기
+        Set<Long> otherMajorIds = myDepartments.stream()
+                .filter(ud -> ud.getId().getMajorType() != MajorType.PRIMARY)
+                .map(ud -> ud.getDepartment().getId())
+                .collect(Collectors.toSet());
+
+        // 3. 정렬 로직 (Comparator)
+        // [Fix] 컴파일러 타입 추론 오류 해결: Comparator<Department> 명시적 선언 및 comparingInt 사용
+        Comparator<Department> deptComparator = Comparator.comparingInt(d -> {
+            if (primaryMajorIds.contains(d.getId())) return 0; // 내 주전공 (최우선)
+            if (otherMajorIds.contains(d.getId())) return 1;   // 내 기타 전공
+            return 2;                                          // 나머지
+        });
+        
+        allDepartments.sort(deptComparator.thenComparing(Department::getName));
+
+        // 4. DTO 변환
+        List<DepartmentResponseDto> responseList = new ArrayList<>();
+        
+        // 5. "전체 공지" 옵션을 리스트 최상단(0번 인덱스)에 추가
+        responseList.add(DepartmentResponseDto.all());
+        
+        // 나머지 학과 추가
+        responseList.addAll(allDepartments.stream()
+                .map(DepartmentResponseDto::from)
+                .toList());
+
+        return responseList;
     }
 
     @Override
-    public Page<NoticeListResponseDto> getNotices(String category, String query, Pageable pageable) {
+    public List<String> getNoticeCategories(Long departmentId) {
+        User user = getCurrentUser();
+        List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
+        return noticeRepository.findDistinctCategories(targetIds, departmentId);
+    }
+
+    @Override
+    public Page<NoticeListResponseDto> getNotices(Long departmentId, List<String> categories, String query, Pageable pageable) {
         User user = getCurrentUser();
         List<Long> targetIds = schoolService.getAccessibleCampusIds(user);
 
-        // 검색어가 빈 문자열("")로 들어오면 null로 처리 (쿼리 단순화)
         String safeQuery = (query != null && !query.isBlank()) ? query : null;
-        // 카테고리가 "전체" 혹은 빈 문자열이면 null 처리
-        String safeCategory = (category != null && !category.isBlank() && !"전체".equals(category)) ? category : null;
+        List<String> safeCategories = (categories == null || categories.isEmpty() || categories.contains("전체")) 
+                                      ? null : categories;
 
-        // [핵심] 하나의 통합 쿼리로 해결
-        Page<Notice> notices = noticeRepository.searchNotices(targetIds, safeCategory, safeQuery, pageable);
+        Page<Notice> notices = noticeRepository.searchNotices(targetIds, departmentId, safeCategories, safeQuery, pageable);
 
         return notices.map(NoticeListResponseDto::from);
     }
