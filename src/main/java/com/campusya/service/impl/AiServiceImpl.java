@@ -17,6 +17,9 @@ import com.campusya.domain.enums.UserType;
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.petition.Petition;
 import com.campusya.domain.user.User;
+import com.campusya.domain.academics.UserSpec;
+import com.campusya.domain.academics.Course;
+import com.campusya.domain.academics.Semester;
 import com.campusya.dto.ai.*;
 import com.campusya.repository.ai.AiChatMessageRepository;
 import com.campusya.repository.ai.AiChatRoomRepository;
@@ -29,6 +32,8 @@ import com.campusya.repository.character.CharacterRepository;
 import com.campusya.repository.notice.NoticeRepository;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.user.UserRepository;
+import com.campusya.repository.academics.UserSpecRepository;
+import com.campusya.repository.academics.SemesterRepository;
 import com.campusya.service.AiService;
 import com.campusya.util.LlmRouter;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -86,6 +91,8 @@ public class AiServiceImpl implements AiService {
     private final AiGreetingRepository aiGreetingRepository;
     private final CharacterImageRepository characterImageRepository;
     private final CampusCharacterRepository campusCharacterRepository;
+    private final SemesterRepository semesterRepository;
+    private final UserSpecRepository userSpecRepository;
     private final Client client;
     private final LlmRouter llmRouter;
     private final Executor aiTaskExecutor;
@@ -386,18 +393,20 @@ public class AiServiceImpl implements AiService {
 
     private String buildFinalPrompt(User user, AiChatRoom room, String history, RetrievedContext ragResult, String question, boolean isSchoolQuery, boolean hasSpecificContext) {
         Character c = room.getCharacter();
-        String userStatus = getUserStatusDescription(user); 
+        
+        // 단순 신분 문자열 대신, 상세 학업 정보를 포함한 Description 생성
+        String userDetailContext = getUserAcademicContext(user); 
 
         String persona = String.format(
-                "너의 이름은 '%s'이고, '%s' 말투를 사용하는 %s야. " +
-                "너는 %s의 AI 캠퍼스 도우미로서, 학생들에게 친절하고 명확하게 정보를 제공해야 해.",
-                c.getName(), c.getTone(), c.getPersonality(),
-                user.getCampus().getSchool().getName()
+            "너의 이름은 '%s'이고, '%s' 말투를 사용하는 %s야. " +
+            "너는 %s의 AI 캠퍼스 도우미로서, 학생들에게 친절하고 명확하게 정보를 제공해야 해.",
+            c.getName(), c.getTone(), c.getPersonality(),
+            user.getCampus().getSchool().getName()
         );
 
         String userContext = String.format(
-                "[사용자 정보]\n- 이름: %s\n- 소속: %s %s\n- 신분: %s",
-                user.getNickname(), user.getCampus().getSchool().getName(), user.getCampus().getName(), userStatus
+            "[사용자 정보]\n%s", 
+            userDetailContext
         );
 
         String ragSection;
@@ -438,6 +447,59 @@ public class AiServiceImpl implements AiService {
                 "%s\n\n%s\n\n%s\n\n%s\n\n[질문]: %s",
                 persona, userContext, ragSection, historySection, question
         );
+    }
+
+    private String getUserAcademicContext(User user) {
+        StringBuilder sb = new StringBuilder();
+        
+        // 1. 기본 신분
+        sb.append(String.format("- 이름: %s\n", user.getNickname()));
+        sb.append(String.format("- 소속: %s %s\n", user.getCampus().getSchool().getName(), user.getCampus().getName()));
+        sb.append(String.format("- 신분: %s\n", getUserStatusDescription(user))); // 기존 메서드 재사용 (1학년, 휴학생 등)
+
+        // 2. 성적 요약 (데이터가 있는 경우만)
+        if (user.getTotalCredits() > 0) {
+            sb.append("- [학업 성취도]\n");
+            sb.append(String.format("  - 총 평점: %.2f / 4.5\n", user.getTotalGpa()));
+            sb.append(String.format("  - 전공 평점: %.2f / 4.5\n", user.getMajorGpa()));
+            sb.append(String.format("  - 총 이수학점: %d학점 (전공 %d학점)\n", user.getTotalCredits(), user.getMajorCredits()));
+        }
+
+        // 3. 상세 수강 이력 (학기별 과목 리스트)
+        // N+1 문제 방지를 위해 fetch join된 메서드 사용 필수
+        List<Semester> semesters = semesterRepository.findAllByUserWithCourses(user);
+        boolean hasAnyCourse = semesters.stream().anyMatch(s -> !s.getCourses().isEmpty());
+
+        if (hasAnyCourse) {
+            sb.append("- [상세 수강 이력]\n");
+            for (Semester s : semesters) {
+                if (s.getCourses().isEmpty()) continue; // 수강 내역 없는 학기는 생략하여 토큰 절약
+
+                String termLabel = (s.getGrade() == 0) ? "기타 학기" : s.getGrade() + "학년 " + s.getTerm() + "학기";
+                sb.append(String.format("  - [%s] (평점: %.2f)\n", termLabel, s.getSemesterGpa()));
+
+                for (Course c : s.getCourses()) {
+                    sb.append(String.format("    - %s (%s, %d학점%s)\n",
+                            c.getName(),
+                            c.getGrade().getLabel(), // A+, B0 등
+                            c.getCredit(),
+                            c.isMajor() ? ", 전공" : ""
+                    ));
+                }
+            }
+        }
+
+        // 4. 스펙 요약
+        List<UserSpec> specs = userSpecRepository.findAllByUserOrderByDateDesc(user);
+        if (!specs.isEmpty()) {
+            sb.append("- [보유 스펙]\n");
+            for (UserSpec spec : specs) {
+                String dateStr = (spec.getDate() != null) ? String.format(" (%s)", spec.getDate()) : "";
+                sb.append(String.format("  - %s%s\n", spec.getName(), dateStr));
+            }
+        }
+
+        return sb.toString();
     }
 
     private RetrievedContext fetchSpecificContext(Long noticeId, Long postId, Long petitionId) {
