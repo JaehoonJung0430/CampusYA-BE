@@ -18,6 +18,7 @@ import com.campusya.dto.user.UserUpdateRequestDto;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import jakarta.persistence.Column;
 
 @Entity
 @Getter
@@ -86,6 +87,21 @@ public class User extends BaseEntity {
     private LocalDateTime deletedAt;
     private Integer dailyTokenLimit;
 
+    // -------------------------------------------------------
+    // 학업 성취도 요약 (캐싱용 컬럼)
+    // -------------------------------------------------------
+    @Column(columnDefinition = "DOUBLE PRECISION DEFAULT 0.0")
+    private Double totalGpa = 0.0;
+
+    @Column(columnDefinition = "DOUBLE PRECISION DEFAULT 0.0")
+    private Double majorGpa = 0.0;
+
+    @Column(columnDefinition = "INTEGER DEFAULT 0")
+    private Integer totalCredits = 0;
+
+    @Column(columnDefinition = "INTEGER DEFAULT 0")
+    private Integer majorCredits = 0;
+
     @Builder
     public User(Campus campus, String email, String password, String nickname, String profileImageUrl,
                 Integer entranceYear, Integer grade, UserType userType, EnrollmentStatus enrollmentStatus, 
@@ -149,5 +165,16 @@ public class User extends BaseEntity {
 
     public void updateCurrentCharacter(Long characterId) {
         this.currentCharacterId = characterId;
+    }
+
+    /**
+     * 학업 통계 업데이트
+     * AcademicsService에서 성적 변동 시 호출
+     */
+    public void updateAcademicStats(Double totalGpa, Double majorGpa, Integer totalCredits, Integer majorCredits) {
+        this.totalGpa = totalGpa;
+        this.majorGpa = majorGpa;
+        this.totalCredits = totalCredits;
+        this.majorCredits = majorCredits;
     }
 }

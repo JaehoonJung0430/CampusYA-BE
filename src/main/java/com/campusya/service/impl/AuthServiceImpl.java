@@ -11,6 +11,7 @@ import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
 import com.campusya.domain.user.UserDepartmentId;
+import com.campusya.domain.academics.Semester;
 import com.campusya.dto.auth.*;
 import com.campusya.repository.board.BoardPinRepository;
 import com.campusya.repository.board.BoardRepository;
@@ -22,6 +23,7 @@ import com.campusya.repository.school.DepartmentRepository;
 import com.campusya.repository.school.SchoolEmailDomainRepository;
 import com.campusya.repository.user.UserDepartmentRepository;
 import com.campusya.repository.user.UserRepository;
+import com.campusya.repository.academics.SemesterRepository;
 import com.campusya.service.AuthService;
 import com.campusya.util.JwtUtil;
 import com.campusya.util.RedisUtil;
@@ -67,6 +69,7 @@ public class AuthServiceImpl implements AuthService {
     private final BoardRepository boardRepository;
     private final BoardPinRepository boardPinRepository;
     private final CampusCharacterRepository campusCharacterRepository;
+    private final SemesterRepository semesterRepository; 
     private final SpringTemplateEngine templateEngine;
 
     @Value("${resend.api.key}")
@@ -328,6 +331,13 @@ public class AuthServiceImpl implements AuthService {
 
         autoPinBoards(savedUser);
 
+        // -----------------------------------------------------------
+        // 학기 데이터 초기화 (신규 가입이거나, 학기 데이터가 없는 경우)
+        // -----------------------------------------------------------
+        if (!semesterRepository.existsByUser(savedUser)) {
+            createInitialSemesters(savedUser);
+        }
+
         redisUtil.deleteData(REG_PROFILE_PREFIX + email);
 
         String accessToken = jwtUtil.createAccessToken(email);
@@ -393,6 +403,21 @@ public class AuthServiceImpl implements AuthService {
         } else {
             log.info("User(ID:{}) 재가입 - 기존 핀 정보가 유지되어 추가할 핀이 없습니다.", user.getId());
         }
+    }
+
+    // 1-1 ~ 6-2 + ETC 학기 생성
+    private void createInitialSemesters(User user) {
+        List<Semester> semesters = new ArrayList<>();
+        
+        // 1~6학년, 1,2학기
+        for (int grade = 1; grade <= 6; grade++) {
+            semesters.add(Semester.builder().user(user).grade(grade).term("1").isOutside(false).build());
+            semesters.add(Semester.builder().user(user).grade(grade).term("2").isOutside(false).build());
+        }
+        // 기타 학기 (grade=0, term="ETC")
+        semesters.add(Semester.builder().user(user).grade(0).term("ETC").isOutside(false).build());
+
+        semesterRepository.saveAll(semesters);
     }
     
     private void validateAdditionalInfo(AdditionalInfoRequestDto dto) {
