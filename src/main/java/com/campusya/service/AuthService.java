@@ -1,13 +1,13 @@
 // src/main/java/com/campusya/service/AuthService.java
 package com.campusya.service;
 
-import com.campusya.dto.auth.*; // 👈 [수정] 신규 DTO 임포트
+import com.campusya.dto.auth.*;
 
 public interface AuthService {
     void sendVerificationEmail(EmailSendRequestDto dto);
     EmailVerifyResponseDto verifyEmail(EmailVerifyRequestDto dto);
     ProfileSetupResponseDto setupProfile(String token, ProfileSetupRequestDto dto);
-    AuthResponseDto completeRegistration(String token, AdditionalInfoRequestDto dto);
+    AuthResponseDto completeRegistration(String bearerToken, AdditionalInfoRequestDto dto, String ipAddress, String userAgent);
     AuthResponseDto login(LoginRequestDto dto);
     void logout();
     AuthResponseDto refreshAccessToken(TokenRefreshRequestDto dto);

@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import jakarta.persistence.Column;
+import java.util.UUID;
 
 @Entity
 @Getter
@@ -135,7 +136,11 @@ public class User extends BaseEntity {
 
     public void withdraw() {
         this.accountStatus = AccountStatus.WITHDRAWN;
-        this.nickname = "탈퇴한 사용자";
+        
+        // 닉네임 Unique 제약조건 충돌 방지를 위해 무작위 난수 8자리 부여
+        // 예: 탈퇴한사용자_a1b2c3d4
+        this.nickname = "탈퇴한사용자_" + UUID.randomUUID().toString().substring(0, 8);
+        
         this.profileImageUrl = DEFAULT_PROFILE_IMAGE_URL;
         this.deletedAt = LocalDateTime.now();
     }
