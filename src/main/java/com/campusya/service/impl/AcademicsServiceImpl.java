@@ -152,13 +152,26 @@ public class AcademicsServiceImpl implements AcademicsService {
             throw new IllegalArgumentException("권한이 없습니다.");
         }
 
-        // [수정] 해당 학기의 과목만 전체 삭제 (학기 객체는 유지)
+        // 해당 학기의 과목만 전체 삭제 (학기 객체는 유지)
         semester.getCourses().clear();
         semester.updateStats(0.0, 0.0, 0, 0);
         
         updateUserStats(user); // 유저 전체 통계 재계산
 
         return buildUpdateResponse(null, user, semester);
+    }
+
+    @Override
+    public AcademicsUpdateResponseDto updateGraduationRequirements(RequirementUpdateRequestDto dto) {
+        User user = getCurrentUser();
+        
+        Integer newTotal = dto.requiredTotalCredits() != null ? dto.requiredTotalCredits() : user.getRequiredTotalCredits();
+        Integer newMajor = dto.requiredMajorCredits() != null ? dto.requiredMajorCredits() : user.getRequiredMajorCredits();
+        
+        user.updateGraduationRequirements(newTotal, newMajor);
+        
+        // 요구 학점만 변경될 때는 학기(semester) 정보가 연관되지 않으므로 null을 전달합니다.
+        return buildUpdateResponse(null, user, null);
     }
 
     // --- Private Helpers ---
@@ -209,8 +222,9 @@ public class AcademicsServiceImpl implements AcademicsService {
                 .id(id)
                 .updatedSummary(new AcademicSummaryDto(
                         user.getTotalGpa(), user.getMajorGpa(),
-                        user.getTotalCredits(), user.getMajorCredits()))
-                .updatedSemester(SemesterSummaryDto.from(semester))
+                        user.getTotalCredits(), user.getMajorCredits(),
+                        user.getRequiredTotalCredits(), user.getRequiredMajorCredits()))
+                .updatedSemester(semester != null ? SemesterSummaryDto.from(semester) : null)
                 .build();
     }
 

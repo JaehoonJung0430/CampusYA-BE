@@ -84,4 +84,19 @@ public class AcademicsController {
     public ResponseEntity<AcademicsUpdateResponseDto> resetSemester(@PathVariable Long semesterId) {
         return ResponseEntity.ok(academicsService.resetSemester(semesterId));
     }
+
+    @Operation(
+        summary = "졸업 요구 학점 수정", 
+        description = """
+            사용자 개인의 졸업 요구 총 이수학점 및 전공 이수학점을 수정합니다.
+            
+            **[참고: 부분 수정 지원]**
+            두 가지 학점 중 변경하고 싶은 항목만 전송하면 됩니다.
+            보내지 않은 항목(또는 `null`로 보낸 항목)은 기존에 설정된 값이 그대로 유지됩니다.
+            """
+    )
+    @PatchMapping("/requirements")
+    public ResponseEntity<AcademicsUpdateResponseDto> updateGraduationRequirements(@RequestBody RequirementUpdateRequestDto dto) {
+        return ResponseEntity.ok(academicsService.updateGraduationRequirements(dto));
+    }
 }
