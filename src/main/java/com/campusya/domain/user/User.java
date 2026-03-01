@@ -103,6 +103,14 @@ public class User extends BaseEntity {
     @Column(columnDefinition = "INTEGER DEFAULT 0")
     private Integer majorCredits = 0;
 
+    // 졸업을 위한 요구 총 이수학점 (기본값 132)
+    @Column(nullable = false, columnDefinition = "INTEGER DEFAULT 132")
+    private Integer requiredTotalCredits = 132;
+
+    // 졸업을 위한 요구 전공 이수학점 (기본값 50)
+    @Column(nullable = false, columnDefinition = "INTEGER DEFAULT 50")
+    private Integer requiredMajorCredits = 50;
+
     @Builder
     public User(Campus campus, String email, String password, String nickname, String profileImageUrl,
                 Integer entranceYear, Integer grade, UserType userType, EnrollmentStatus enrollmentStatus, 
@@ -120,6 +128,8 @@ public class User extends BaseEntity {
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
         this.currentCharacterId = currentCharacterId;
+        this.requiredTotalCredits = 132;
+        this.requiredMajorCredits = 50;
     }
     /**
      * [수정] 서비스 레이어에서 '최종' 검증된 값으로만 유저 정보를 업데이트합니다.
@@ -170,6 +180,15 @@ public class User extends BaseEntity {
 
     public void updateCurrentCharacter(Long characterId) {
         this.currentCharacterId = characterId;
+    }
+
+    /**
+     * 사용자의 졸업 요구 학점을 수정합니다.
+     * 엔티티 내부에 비즈니스 로직을 두어 객체 지향적으로 상태를 변경합니다.
+     */
+    public void updateGraduationRequirements(Integer requiredTotalCredits, Integer requiredMajorCredits) {
+        this.requiredTotalCredits = requiredTotalCredits;
+        this.requiredMajorCredits = requiredMajorCredits;
     }
 
     /**

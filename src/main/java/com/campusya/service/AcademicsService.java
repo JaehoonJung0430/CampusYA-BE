@@ -17,4 +17,7 @@ public interface AcademicsService {
 
     // 학기 초기화
     AcademicsUpdateResponseDto resetSemester(Long semesterId);
+
+    // 요구 학점 관리
+    AcademicsUpdateResponseDto updateGraduationRequirements(RequirementUpdateRequestDto dto);
 }
