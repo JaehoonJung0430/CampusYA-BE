@@ -44,6 +44,16 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import com.campusya.domain.term.Term;
+import com.campusya.domain.term.UserTermAgreement;
+import com.campusya.dto.term.TermConsentToggleResponseDto;
+import com.campusya.repository.term.TermRepository;
+import com.campusya.repository.term.UserTermAgreementRepository;
+import lombok.extern.slf4j.Slf4j;
+import java.util.Optional;
+import com.campusya.dto.term.TermConsentResponseDto;
+import java.util.List;
+import java.util.stream.Collectors;
 
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.board.post.PostLike;
@@ -56,9 +66,10 @@ import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.HashSet;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
@@ -78,6 +89,8 @@ public class UserServiceImpl implements UserService {
     private final PostScrapRepository postScrapRepository;
     private final PetitionRepository petitionRepository;
     private final SignatureRepository signatureRepository;
+    private final TermRepository termRepository;
+    private final UserTermAgreementRepository userTermAgreementRepository;
     private final Random random = new Random();
 
     private User getCurrentUser() {
@@ -344,5 +357,77 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 캐릭터입니다."));
         
         user.updateCurrentCharacter(character.getId());
+    }
+
+    @Override
+    public TermConsentToggleResponseDto toggleTermConsent(String email, Long termId, String ipAddress, String userAgent) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+
+        Term term = termRepository.findById(termId)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 약관입니다."));
+
+        // 🚨 [안전장치] 필수 약관은 마이페이지에서 철회 불가!
+        if (term.getIsRequired()) {
+            throw new IllegalArgumentException("필수 약관은 동의를 철회할 수 없습니다.");
+        }
+
+        // 기존 동의 이력 조회
+        Optional<UserTermAgreement> agreementOpt = userTermAgreementRepository.findByUserAndTerm(user, term);
+
+        boolean isAgreedNow;
+
+        if (agreementOpt.isPresent()) {
+            // [철회 로직] 이미 동의 내역이 존재함 -> 토글 Off (데이터 삭제)
+            userTermAgreementRepository.delete(agreementOpt.get());
+            isAgreedNow = false;
+            log.info("User(ID:{}) 선택 약관(ID:{}) 동의 철회 완료", user.getId(), termId);
+        } else {
+            // [재동의 로직] 동의 내역이 없음 -> 토글 On (데이터 생성)
+            UserTermAgreement newAgreement = UserTermAgreement.builder()
+                    .user(user)
+                    .term(term)
+                    .ipAddress(ipAddress)
+                    .userAgent(userAgent)
+                    .build();
+            userTermAgreementRepository.save(newAgreement);
+            isAgreedNow = true;
+            log.info("User(ID:{}) 선택 약관(ID:{}) 재동의 완료", user.getId(), termId);
+        }
+
+        return TermConsentToggleResponseDto.builder()
+                .termId(termId)
+                .isAgreed(isAgreedNow)
+                .build();
+    }
+
+    // 내 약관 동의 상태 목록 조회 로직
+    @Transactional(readOnly = true)
+    @Override
+    public List<TermConsentResponseDto> getMyTermConsents(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+
+        // 1. 활성화된 전체 약관 조회 (노출 순서대로)
+        List<Term> activeTerms = termRepository.findAllByIsActiveTrueOrderByDisplayOrderAsc();
+
+        // 2. 유저의 현재 동의 이력 모두 조회
+        List<UserTermAgreement> userAgreements = userTermAgreementRepository.findAllByUser(user);
+
+        // 3. 약관별 상태 매핑
+        return activeTerms.stream().map(term -> {
+            boolean isAgreed = userAgreements.stream()
+                    .filter(agreement -> agreement.getTerm().getId().equals(term.getId()))
+                    .findFirst()
+                    .map(UserTermAgreement::getIsAgreed)
+                    .orElse(false); // 이력이 전혀 없으면 미동의(false) 상태로 간주
+
+            return TermConsentResponseDto.builder()
+                    .termId(term.getId())
+                    .title(term.getTitle())
+                    .isRequired(term.getIsRequired())
+                    .isAgreed(isAgreed)
+                    .build();
+        }).collect(Collectors.toList());
     }
 }
