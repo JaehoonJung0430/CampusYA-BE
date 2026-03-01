@@ -5,7 +5,7 @@ import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.auth.*;
 import com.campusya.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter; // 👈 [중요] import 확인
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
 
 @Tag(name = "Auth", description = "회원가입, 로그인, 인증 등 계정 관리 API")
 @RestController
@@ -64,19 +65,29 @@ public class AuthController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "회원가입 4단계: 추가 정보 입력 (최종)", description = "학년, 재학 상태, 학과 등 추가 정보를 입력하여 회원가입을 완료합니다. Authorization 헤더에 'registrationToken'을 Bearer 토큰으로 포함해야 합니다.")
+    @Operation(summary = "회원가입 4단계: 추가 정보 입력 (최종)", description = "학년, 재학 상태, 학과 등 추가 정보를 입력하고 약관에 동의하여 회원가입을 완료합니다. Authorization 헤더에 'registrationToken'을 Bearer 토큰으로 포함해야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "회원가입 최종 성공. 응답 body에 즉시 로그인 가능한 'accessToken'과 'refreshToken', 그리고 재가입 여부('isReactivated')가 포함됩니다."),
             @ApiResponse(responseCode = "400", description = "프로필 정보가 만료(10분)되었거나, 잘못된 학과 ID를 보낸 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
+            HttpServletRequest request, // 👈 [추가] 클라이언트 IP 및 User-Agent 추출용
             @RequestHeader("Authorization")
-            @Parameter(hidden = true) // 👈 [수정]
+            @Parameter(hidden = true)
             String token,
             @RequestBody @Validated AdditionalInfoRequestDto dto) {
 
-        AuthResponseDto response = authService.completeRegistration(token, dto);
+        // IP 추출 로직 (프록시 환경 고려)
+        String ipAddress = request.getHeader("X-Forwarded-For");
+        if (ipAddress == null || ipAddress.isEmpty() || "unknown".equalsIgnoreCase(ipAddress)) {
+            ipAddress = request.getRemoteAddr();
+        }
+        // User-Agent 추출
+        String userAgent = request.getHeader("User-Agent");
+
+        // authService.completeRegistration 에 ipAddress와 userAgent 파라미터 추가 전달
+        AuthResponseDto response = authService.completeRegistration(token, dto, ipAddress, userAgent);
         return ResponseEntity.ok(response);
     }
 

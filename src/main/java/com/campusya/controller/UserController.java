@@ -33,6 +33,12 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
 import java.util.stream.Collectors;
+import com.campusya.dto.term.TermConsentToggleResponseDto;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.core.context.SecurityContextHolder;
+import com.campusya.dto.term.TermConsentResponseDto;
+import org.springframework.web.bind.annotation.GetMapping;
+import java.util.List;
 
 @Tag(name = "User", description = "내 정보 (마이페이지) 및 내 활동 API")
 @RestController
@@ -268,6 +274,40 @@ public class UserController {
     public ResponseEntity<Void> updateMyCharacter(@RequestBody @Validated CharacterUpdateRequestDto dto) {
         userService.updateMyCharacter(dto);
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "선택 약관 동의/철회 토글", description = "마이페이지의 '정보 동의 설정'에서 선택 약관(마케팅 수신 등)을 켜고 끕니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "토글 성공. 현재 상태(On/Off) 반환"),
+            @ApiResponse(responseCode = "400", description = "필수 약관이거나 존재하지 않는 약관인 경우")
+    })
+    @PatchMapping("/me/terms/{termId}")
+    public ResponseEntity<TermConsentToggleResponseDto> toggleTermConsent(
+            @PathVariable Long termId,
+            HttpServletRequest request) {
+
+        // Spring Security에서 현재 로그인한 유저의 이메일 추출
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+
+        // [증거 확보] IP 및 User-Agent 추출 (재동의 시 저장용)
+        String ipAddress = request.getHeader("X-Forwarded-For");
+        if (ipAddress == null || ipAddress.isEmpty() || "unknown".equalsIgnoreCase(ipAddress)) {
+            ipAddress = request.getRemoteAddr();
+        }
+        String userAgent = request.getHeader("User-Agent");
+
+        TermConsentToggleResponseDto response = userService.toggleTermConsent(email, termId, ipAddress, userAgent);
+        return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "내 약관 동의 상태 조회", description = "마이페이지 '정보 동의 설정' 진입 시, 유저의 약관별 동의 상태(On/Off) 목록을 조회합니다.")
+    @GetMapping("/me/terms")
+    public ResponseEntity<List<TermConsentResponseDto>> getMyTermConsents() {
+        // Spring Security에서 현재 로그인한 유저의 이메일 추출
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        
+        List<TermConsentResponseDto> response = userService.getMyTermConsents(email);
+        return ResponseEntity.ok(response);
     }
 
     private Sort convertSortForRelation(String sortStr) {

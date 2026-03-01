@@ -39,6 +39,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import com.campusya.domain.term.Term;
+import com.campusya.domain.term.UserTermAgreement;
+import com.campusya.repository.term.TermRepository;
+import com.campusya.repository.term.UserTermAgreementRepository;
+import java.util.HashSet;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -60,6 +65,9 @@ public class AuthServiceImpl implements AuthService {
     private final UserDepartmentRepository userDepartmentRepository;
     private final CampusRepository campusRepository;
     private final SchoolEmailDomainRepository schoolEmailDomainRepository;
+        private final TermRepository termRepository;
+    private final UserTermAgreementRepository userTermAgreementRepository;
+
     private final PasswordEncoder passwordEncoder;
     
     private final RedisUtil redisUtil;
@@ -251,7 +259,8 @@ public class AuthServiceImpl implements AuthService {
 
     @Transactional 
     @Override
-    public AuthResponseDto completeRegistration(String bearerToken, AdditionalInfoRequestDto dto) {
+    // 파라미터에 String ipAddress, String userAgent 가 정확히 들어갔는지 확인하세요!
+    public AuthResponseDto completeRegistration(String bearerToken, AdditionalInfoRequestDto dto, String ipAddress, String userAgent) { 
         String token = jwtUtil.resolveToken(bearerToken);
         if (token == null || !jwtUtil.validateToken(token)) {
             throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
@@ -269,6 +278,9 @@ public class AuthServiceImpl implements AuthService {
         String[] parts = profileData.split(":");
         String nickname = parts[0];
         String encodedPassword = parts[1];
+
+        // 약관 동의 내역 검증 로직 호출 (필수 약관이 모두 포함되어 있는지)
+        validateTermAgreements(dto.agreedTermIds());
 
         validateAdditionalInfo(dto);
 
@@ -315,6 +327,9 @@ public class AuthServiceImpl implements AuthService {
             isReactivated = false;
         }
 
+        // 유저 엔티티 저장 후, 동의한 약관 이력(UserTermAgreement) Bulk Insert
+        saveTermAgreements(savedUser, dto.agreedTermIds(), ipAddress, userAgent);
+
         userDepartmentRepository.deleteAllByUser(savedUser);
         
         dto.departments().forEach(deptInfo -> {
@@ -343,7 +358,6 @@ public class AuthServiceImpl implements AuthService {
         String accessToken = jwtUtil.createAccessToken(email);
         String refreshToken = jwtUtil.createRefreshToken(email);
 
-        // [변경] Key: RT:{토큰값}, Value: {이메일} -> 멀티 디바이스 지원
         redisUtil.setData(REFRESH_TOKEN_PREFIX + refreshToken, email, REFRESH_TOKEN_DURATION_MIN);
 
         return AuthResponseDto.builder()
@@ -566,5 +580,54 @@ public class AuthServiceImpl implements AuthService {
         // [Note] 키 구조 변경으로 인해, 여기서 모든 기기를 강제 로그아웃 시키려면 
         // Redis의 모든 키를 스캔해야 하는데 이는 성능 이슈가 있습니다.
         // 현재는 비밀번호 변경 후에도 기존 로그인된 기기들은 유지됩니다.
+    }
+
+    // --- 약관 검증 및 저장 프라이빗 메서드 --- //
+    
+    /**
+     * 필수 약관 포함 여부 및 유효하지 않은 약관 ID 요청을 엄격하게 검증합니다.
+     */
+    private void validateTermAgreements(List<Long> agreedTermIds) {
+        if (agreedTermIds == null || agreedTermIds.isEmpty()) {
+            throw new IllegalArgumentException("약관 동의 내역이 없습니다.");
+        }
+
+        // 1. DB에 존재하는 '활성화된 전체 약관' 조회
+        List<Term> allActiveTerms = termRepository.findAllByIsActiveTrueOrderByDisplayOrderAsc();
+        Set<Long> validTermIds = allActiveTerms.stream().map(Term::getId).collect(Collectors.toSet());
+
+        // 2. [신규 추가] 존재하지 않거나 비활성화된 약관 ID가 요청에 포함되어 있는지 검증 (9999 방어)
+        for (Long requestedId : agreedTermIds) {
+            if (!validTermIds.contains(requestedId)) {
+                throw new IllegalArgumentException("유효하지 않거나 비활성화된 약관 ID가 포함되어 있습니다: " + requestedId);
+            }
+        }
+
+        // 3. 필수 약관 누락 검증
+        Set<Long> agreedIdsSet = new HashSet<>(agreedTermIds);
+        for (Term term : allActiveTerms) {
+            if (term.getIsRequired() && !agreedIdsSet.contains(term.getId())) {
+                throw new IllegalArgumentException("필수 약관에 동의해야 합니다: " + term.getTitle());
+            }
+        }
+    }
+
+    /**
+     * 사용자가 동의한 약관 이력을 DB에 저장합니다.
+     */
+    private void saveTermAgreements(User user, List<Long> agreedTermIds, String ipAddress, String userAgent) {
+        List<Term> terms = termRepository.findAllById(agreedTermIds);
+        
+        List<UserTermAgreement> agreements = terms.stream()
+                .map(term -> UserTermAgreement.builder()
+                        .user(user)
+                        .term(term)
+                        .ipAddress(ipAddress)
+                        .userAgent(userAgent)
+                        .build())
+                .toList();
+                
+        userTermAgreementRepository.saveAll(agreements);
+        log.info("User(ID:{}) 약관 동의 이력 {}건 저장 완료", user.getId(), agreements.size());
     }
 }

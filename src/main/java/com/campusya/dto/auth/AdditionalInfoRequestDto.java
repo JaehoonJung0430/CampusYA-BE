@@ -30,6 +30,10 @@ public record AdditionalInfoRequestDto(
 
         @Schema(description = "학과 목록 (최소 1개 이상)")
         @NotEmpty(message = "학과는 최소 1개 이상 선택해야 합니다.")
-        List<DepartmentInfo> departments
+        List<DepartmentInfo> departments,
+
+        @Schema(description = "동의한 약관 ID 목록", example = "[1, 2, 3, 4, 5]")
+        @NotEmpty(message = "최소한 필수 약관에는 동의해야 합니다.")
+        List<Long> agreedTermIds
 ) {
 }

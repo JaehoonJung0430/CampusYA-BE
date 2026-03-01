@@ -4,7 +4,7 @@ package com.campusya.service;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto; 
-import com.campusya.dto.petition.PetitionResponseDto; // 👈 [필수] 추가
+import com.campusya.dto.petition.PetitionResponseDto;
 import com.campusya.dto.user.PasswordUpdateRequestDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
@@ -12,6 +12,10 @@ import com.campusya.dto.character.CharacterUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
+import com.campusya.dto.term.TermConsentToggleResponseDto;
+import com.campusya.dto.term.TermConsentToggleResponseDto;
+import com.campusya.dto.term.TermConsentResponseDto;
+import java.util.List;
 
 import java.io.IOException;
 
@@ -35,7 +39,7 @@ public interface UserService {
 
     void updatePassword(PasswordUpdateRequestDto dto);
 
-    // 👇 [신규] 내가 스크랩한 공지사항 목록
+    // 내가 스크랩한 공지사항 목록
     Page<NoticeListResponseDto> getMyScrappedNotices(Pageable pageable);
 
     Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable);
@@ -44,4 +48,9 @@ public interface UserService {
     Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable);
 
     void updateMyCharacter(CharacterUpdateRequestDto dto);
+
+    TermConsentToggleResponseDto toggleTermConsent(String email, Long termId, String ipAddress, String userAgent);
+
+    // 내 약관 동의 상태 목록 조회
+    List<TermConsentResponseDto> getMyTermConsents(String email);
 }

@@ -71,7 +71,8 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/schools/**", 
                                 "/campuses/**",
-                                "/auth/**" // auth 하위 전체 허용으로 단순화
+                                "/auth/**", // auth 하위 전체 허용으로 단순화
+                                "/terms"
                         ).permitAll()
                         .anyRequest().authenticated() 
                 )
