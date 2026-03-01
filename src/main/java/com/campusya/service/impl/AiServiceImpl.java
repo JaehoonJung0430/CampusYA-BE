@@ -462,7 +462,12 @@ public class AiServiceImpl implements AiService {
             sb.append("- [학업 성취도]\n");
             sb.append(String.format("  - 총 평점: %.2f / 4.5\n", user.getTotalGpa()));
             sb.append(String.format("  - 전공 평점: %.2f / 4.5\n", user.getMajorGpa()));
-            sb.append(String.format("  - 총 이수학점: %d학점 (전공 %d학점)\n", user.getTotalCredits(), user.getMajorCredits()));
+            sb.append(String.format("  - 총 이수학점: %d학점 / 졸업 요건: %d학점\n", user.getTotalCredits(), user.getRequiredTotalCredits()));
+            sb.append(String.format("  - 전공 이수학점: %d학점 / 졸업 요건: %d학점\n", user.getMajorCredits(), user.getRequiredMajorCredits()));
+        } else {
+            sb.append("- [학업 성취도]\n");
+            sb.append(String.format("  - 졸업 요건(목표): 총 %d학점, 전공 %d학점\n", user.getRequiredTotalCredits(), user.getRequiredMajorCredits()));
+            sb.append("  - (아직 등록된 수강 내역이 없습니다.)\n");
         }
 
         // 3. 상세 수강 이력 (학기별 과목 리스트)
