@@ -9,6 +9,8 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Getter
@@ -25,24 +27,31 @@ public class AiChatMessage {
     @JoinColumn(name = "chat_room_id", nullable = false)
     private AiChatRoom chatRoom;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_message_id")
+    private AiChatMessage parentMessage;
+
+    @OneToMany(mappedBy = "parentMessage", cascade = CascadeType.ALL)
+    private List<AiChatMessage> childMessages = new ArrayList<>();
+
+    // 👇 [수정됨] 1:1 (@OneToOne) 에서 1:N (@OneToMany) 로 변경
+    @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    private List<AiGenerationLog> generationLogs = new ArrayList<>();
+
     @Column(nullable = false)
     private String role; // "USER" or "ASSISTANT"
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
-    
-    // RAG 출처 (JSON) - 필요 시 사용 (이번에는 생략하거나 필요하면 추가)
-    @Column(columnDefinition = "TEXT")
-    private String sources;
 
     @CreatedDate
     private LocalDateTime createdAt;
 
     @Builder
-    public AiChatMessage(AiChatRoom chatRoom, String role, String content, String sources) {
+    public AiChatMessage(AiChatRoom chatRoom, AiChatMessage parentMessage, String role, String content) {
         this.chatRoom = chatRoom;
+        this.parentMessage = parentMessage;
         this.role = role;
         this.content = content;
-        this.sources = sources;
     }
 }
