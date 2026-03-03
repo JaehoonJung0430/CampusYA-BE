@@ -10,13 +10,14 @@ import java.util.List;
 @Builder
 public record AiAskResponseDto(
         @Schema(description = "채팅방 ID (첫 질문 시 생성된 방 ID 확인용)", example = "1")
-        Long chatRoomId, // 👈 [필수 추가]
+        Long chatRoomId,
 
-        @Schema(description = "AI 대화 이력 ID (Message ID)")
-        Long aiHistoryId,
+        // 👇 [수정됨] aiHistoryId -> messageId 로 통일 (GET API 응답과 일치시킴)
+        @Schema(description = "이번에 생성된 AI 답변 메시지의 고유 ID (추후 이어하기/재생성 시 parentMessageId로 사용)")
+        Long messageId,
 
         @Schema(description = "화자 (ASSISTANT)", example = "ASSISTANT")
-        String role, // 👈 [선택] 프론트 편의상 추가 추천
+        String role,
 
         @Schema(description = "AI가 생성한 답변")
         String answer,
@@ -25,13 +26,13 @@ public record AiAskResponseDto(
         List<AiSourceDto> sources,
         
         @Schema(description = "생성 일시")
-        LocalDateTime createdAt // 👈 [선택] UI 표시용
+        LocalDateTime createdAt
 ) {
-    // 💡 Entity -> DTO 변환 편의 메서드
     public static AiAskResponseDto from(AiChatMessage message, List<AiSourceDto> sources) {
         return AiAskResponseDto.builder()
                 .chatRoomId(message.getChatRoom().getId())
-                .aiHistoryId(message.getId())
+                // 👇 필드명 변경 적용
+                .messageId(message.getId())
                 .role(message.getRole())
                 .answer(message.getContent())
                 .sources(sources)

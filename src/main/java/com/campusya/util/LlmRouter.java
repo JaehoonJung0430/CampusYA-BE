@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.GenerateContentResponseUsageMetadata; // 👈 수정됨
 import com.google.genai.types.Schema;
 import com.google.genai.types.Type;
 import lombok.RequiredArgsConstructor;
@@ -25,10 +26,13 @@ public class LlmRouter {
 
     private final Client client;
     private final ObjectMapper objectMapper;
+    
+    // 👇 [최적화] 라우팅 태스크는 빠르고 저렴한 flash-lite 사용
+    private static final String ROUTER_MODEL = "gemini-2.0-flash-lite";
 
-    private static final String ROUTER_MODEL = "gemini-2.0-flash";
+    public record RouterResult(AiRoutingResponse response, int promptTokens, int completionTokens, int totalTokens) {}
 
-    public AiRoutingResponse classify(String question, String history, String currentContext) {
+    public RouterResult classify(String question, String history, String currentContext) {
         String prompt = """
                 You are a 'University Context-Aware Search Agent'.
                 Your goal is to analyze the user's question, conversation history, and **currently viewed document** to determine search intent and generate precise keywords.
@@ -99,50 +103,32 @@ public class LlmRouter {
         propertiesMap.put("needsSearch", Schema.builder().type(Type.Known.BOOLEAN).build());
         propertiesMap.put("reasoning", Schema.builder().type(Type.Known.STRING).build());
 
-        Schema schema = Schema.builder()
-                .type(Type.Known.OBJECT)
-                .properties(propertiesMap)
-                .required(Arrays.asList("intents", "keywords", "strategy", "needsSearch", "reasoning"))
-                .build();
-
-        GenerateContentConfig config = GenerateContentConfig.builder()
-                .responseMimeType("application/json")
-                .responseSchema(schema)
-                .temperature(0.0f)
-                .build();
+        Schema schema = Schema.builder().type(Type.Known.OBJECT).properties(propertiesMap).required(Arrays.asList("intents", "keywords", "strategy", "needsSearch", "reasoning")).build();
+        GenerateContentConfig config = GenerateContentConfig.builder().responseMimeType("application/json").responseSchema(schema).temperature(0.0f).build();
 
         try {
-            String fullInput = String.format(
-                "%s\n\n[Conversation History]\n%s\n\n[Current Document Context]\n%s\n\n[User Question]\n%s",
-                prompt,
-                (history == null || history.isEmpty()) ? "No history." : history,
-                (currentContext == null || currentContext.isEmpty()) ? "None (User is not viewing any specific document)." : currentContext,
-                question
-            );
+            String fullInput = String.format("%s\n\n[Conversation History]\n%s\n\n[Current Document Context]\n%s\n\n[User Question]\n%s", prompt, (history == null || history.isEmpty()) ? "No history." : history, (currentContext == null || currentContext.isEmpty()) ? "None." : currentContext, question);
 
-            GenerateContentResponse response = client.models.generateContent(
-                    ROUTER_MODEL,
-                    fullInput,
-                    config
-            );
+            GenerateContentResponse response = client.models.generateContent(ROUTER_MODEL, fullInput, config);
+            String jsonResponse = response.text().replaceAll("^```json", "").replaceAll("^```", "").trim();
+            AiRoutingResponse routingResponse = objectMapper.readValue(jsonResponse, AiRoutingResponse.class);
 
-            String jsonResponse = response.text();
-            log.info("Router AI Response: {}", jsonResponse);
-
-            if (jsonResponse.startsWith("```")) {
-                jsonResponse = jsonResponse.replaceAll("^```json", "").replaceAll("^```", "").trim();
+            int pTokens = 0, cTokens = 0, tTokens = 0;
+            if (response.usageMetadata().isPresent()) {
+                // 👇 [수정됨] 정확한 클래스명 매핑 및 candidatesTokenCount 사용
+                GenerateContentResponseUsageMetadata meta = response.usageMetadata().get();
+                pTokens = meta.promptTokenCount().orElse(0);
+                cTokens = meta.candidatesTokenCount().orElse(0);
+                tTokens = meta.totalTokenCount().orElse(0);
             }
 
-            return objectMapper.readValue(jsonResponse, AiRoutingResponse.class);
+            return new RouterResult(routingResponse, pTokens, cTokens, tTokens);
 
         } catch (Exception e) {
             log.error("Router AI Error: {}", e.getMessage());
-            return new AiRoutingResponse(
-                    List.of(AiSearchType.NOTICE, AiSearchType.POST),
-                    List.of(question),
-                    AiSearchStrategy.ACCURACY,
-                    true,
-                    "Error fallback: " + e.getMessage()
+            return new RouterResult(
+                new AiRoutingResponse(List.of(AiSearchType.NOTICE, AiSearchType.POST), List.of(question), AiSearchStrategy.ACCURACY, true, "Error"),
+                0, 0, 0
             );
         }
     }

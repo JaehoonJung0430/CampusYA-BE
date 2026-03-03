@@ -21,15 +21,11 @@ public interface AiChatRoomRepository extends JpaRepository<AiChatRoom, Long> {
     
     Optional<AiChatRoom> findByUserAndSourceTypeAndSourceId(User user, AiSourceType sourceType, Long sourceId);
 
-    // 제목만 부분 업데이트 (동시성 문제 해결)
     @Transactional
     @Modifying(clearAutomatically = true)
     @Query("UPDATE AiChatRoom r SET r.title = :title WHERE r.id = :id")
     void updateTitleById(@Param("id") Long id, @Param("title") String title);
 
-    // 요약만 부분 업데이트 (동시성 문제 해결)
-    @Transactional
-    @Modifying(clearAutomatically = true)
-    @Query("UPDATE AiChatRoom r SET r.summary = :summary WHERE r.id = :id")
-    void updateSummaryById(@Param("id") Long id, @Param("summary") String summary);
+    // ⚠️ 기존 updateSummaryById는 테이블에서 summary가 제거되었으므로 삭제되었습니다.
+    // 비즈니스 로직(AiServiceImpl)에서 해당 메서드 호출 부분을 제거해야 합니다.
 }

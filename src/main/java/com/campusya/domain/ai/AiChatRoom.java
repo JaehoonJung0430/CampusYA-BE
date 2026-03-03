@@ -2,7 +2,7 @@ package com.campusya.domain.ai;
 
 import com.campusya.domain.character.Character;
 import com.campusya.domain.common.BaseEntity;
-import com.campusya.domain.enums.AiSourceType; // 👈 추가
+import com.campusya.domain.enums.AiSourceType;
 import com.campusya.domain.user.User;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -31,14 +31,11 @@ public class AiChatRoom extends BaseEntity {
     @Column(length = 50)
     private String title;
 
-    private String lastMessageContent;
-
-    @Column(columnDefinition = "TEXT")
-    private String summary;
-
     private Boolean isPinned = false;
 
-    // 👇 [신규] 연결된 소스 정보 추가
+    // 목록 조회 성능 최적화를 위한 최신 메시지 캐싱 컬럼
+    private String lastMessageContent;
+
     @Enumerated(EnumType.STRING)
     private AiSourceType sourceType;
 
@@ -50,17 +47,8 @@ public class AiChatRoom extends BaseEntity {
         this.character = character;
         this.title = title;
         this.isPinned = false;
-        // 👇 소스 정보 초기화
         this.sourceType = sourceType;
         this.sourceId = sourceId;
-    }
-
-    public void updateLastMessage(String content) {
-        this.lastMessageContent = content;
-    }
-
-    public void updateSummary(String summary) {
-        this.summary = summary;
     }
 
     public void togglePin() {
@@ -69,5 +57,10 @@ public class AiChatRoom extends BaseEntity {
 
     public void updateTitle(String title) {
         this.title = title;
+    }
+
+    // 더티 체킹용 업데이트 메서드
+    public void updateLastMessage(String content) {
+        this.lastMessageContent = content;
     }
 }
