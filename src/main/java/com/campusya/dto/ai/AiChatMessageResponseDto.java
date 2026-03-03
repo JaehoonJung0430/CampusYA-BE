@@ -1,49 +1,35 @@
 package com.campusya.dto.ai;
 
-import com.campusya.domain.ai.AiChatMessage;
-import com.campusya.dto.ai.AiSourceDto; // 기존에 만든 것 재사용
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Service 레이어에서 파싱을 끝내서 넘겨주므로, 
+ * Entity에 직접 의존하던 기존 from() 메서드를 삭제하고 순수 Record로 유지합니다.
+ */
 @Builder
 public record AiChatMessageResponseDto(
-    @Schema(description = "채팅방 ID")
+        @Schema(description = "채팅방 ID")
         Long chatRoomId,
-        @Schema(description = "메시지 ID") Long messageId,
-        @Schema(description = "화자 (USER / ASSISTANT)") String role,
-        @Schema(description = "메시지 내용") String content,
-        @Schema(description = "참고 자료 (ASSISTANT일 경우)") List<AiSourceDto> sources,
-        @Schema(description = "생성 시간") LocalDateTime createdAt
-) {
-    private static final Logger log = LoggerFactory.getLogger(AiChatMessageResponseDto.class);
 
-    public static AiChatMessageResponseDto from(AiChatMessage message, ObjectMapper objectMapper) {
-        List<AiSourceDto> sourcesList = new ArrayList<>();
+        @Schema(description = "메시지 ID")
+        Long messageId,
 
-        // sources가 있고, ASSISTANT인 경우에만 파싱
-        if (message.getSources() != null && !message.getSources().isBlank()) {
-            try {
-                sourcesList = objectMapper.readValue(message.getSources(), new TypeReference<List<AiSourceDto>>() {});
-            } catch (Exception e) {
-                log.warn("JSON 파싱 실패 (MessageId: {}): {}", message.getId(), e.getMessage());
-            }
-        }
+        @Schema(description = "부모 메시지 ID (트리 UI 구성용)", nullable = true)
+        Long parentMessageId,
 
-        return AiChatMessageResponseDto.builder()
-        .chatRoomId(message.getChatRoom().getId())
-                .messageId(message.getId())
-                .role(message.getRole())
-                .content(message.getContent())
-                .sources(sourcesList)
-                .createdAt(message.getCreatedAt())
-                .build();
-    }
-}
+        @Schema(description = "화자 (USER / ASSISTANT)")
+        String role,
+
+        @Schema(description = "메시지 내용")
+        String content,
+
+        @Schema(description = "참고 자료 (ASSISTANT일 경우)")
+        List<AiSourceDto> sources,
+
+        @Schema(description = "생성 시간")
+        LocalDateTime createdAt
+) {}
