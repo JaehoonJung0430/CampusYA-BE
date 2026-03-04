@@ -12,9 +12,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Tag(name = "AI", description = "AI 채팅(v2) API - 대화 브랜칭 및 Gemini 스타일 경로 조회 지원")
 @RestController
@@ -48,7 +50,7 @@ public class AiController {
 
     // --- 메시지 ---
 
-    @Operation(summary = "AI와 대화하기 (방 생성/이어하기/답변 재생성 통합)", 
+    @Operation(summary = "[V1] AI와 대화하기 (방 생성/이어하기/답변 재생성 통합 - 동기화 방식)", 
                description = """
                        유저의 질문을 전송하고 AI의 답변을 받습니다. (대화 트리 Branching 지원)
                        
@@ -66,6 +68,57 @@ public class AiController {
     @PostMapping("/chat")
     public ResponseEntity<AiAskResponseDto> chat(@RequestBody AiAskRequestDto dto) {
         return ResponseEntity.ok(aiService.chat(dto));
+    }
+
+    /**
+     * 👇 [V2 스트리밍 신규 추가] 프론트엔드를 위한 상세 가이드 포함
+     */
+    @Operation(summary = "[V2] AI와 대화하기 (SSE 스트리밍 & 동적 출처 렌더링)", 
+               description = """
+                       **🚨 [프론트엔드 필독] 스트리밍 통신 및 출처 표기 가이드 🚨**
+                       
+                       이 API는 `SseEmitter`를 통해 응답을 잘게 쪼개서 실시간으로 내려줍니다.
+                       Fetch API 등을 사용하여 응답 스트림을 구독해야 합니다.
+                       
+                       ---
+                       
+                       ### 1. Request Body (AiStreamRequestDto) 주요 필드
+                       - `actionType` (필수): `NEW`(새 대화/이어하기), `REGENERATE`(답변 다시 줘), `EDIT`(내 과거 질문 수정). 백엔드 로깅 및 처리를 위해 명확히 구분해서 보내주세요.
+                       
+                       ### 2. SSE 이벤트 종류 및 처리 방법
+                       
+                       **이벤트 A: `event: sources` (선 전송 데이터)**
+                       - AI가 텍스트를 생성하기 **직전, 단 1번** 전송됩니다.
+                       - **데이터:** 이번 질문과 관련하여 AI가 검색한 '참고문헌 리스트(JSON 배열)'입니다.
+                       - **프론트엔드 역할:** 화면에 바로 그리지 말고, `const hiddenSources = JSON.parse(data)` 형태로 **메모리에 조용히 보관**해 둡니다.
+                       
+                       **이벤트 B: `event: message` (실시간 텍스트 스트리밍)**
+                       - AI의 답변이 생성되는 대로 수십 번에 걸쳐 쪼개져서(Chunk) 전송됩니다.
+                       - 텍스트 중간에 `<cite>4</cite>`, `<cite>1</cite>` 같은 태그가 섞여서 옵니다.
+                       
+                       ---
+                       
+                       ### 3. 🎯 핵심: 출처 번호 동적 렌더링 (1, 2, 4 -> ①, ②, ③)
+                       AI는 검색된 5개의 소스 중 3번을 안 쓰고 1, 2, 4번만 참고할 수 있습니다. 
+                       유저 화면에 [1], [2], [4]로 이빨 빠진 번호가 나오지 않게 하려면 프론트엔드에서 **가로채기(Interceptor)**를 해야 합니다.
+                       
+                       **[프론트엔드 구현 로직 (Pseudo-code)]**
+                       1. `displayCounter = 1` 변수와 `citationMap = {}` 사전을 준비합니다.
+                       2. 텍스트 청크에서 `<cite>X</cite>`가 파싱될 때마다:
+                          - **`citationMap[X]`가 없다면 (처음 등장한 번호):**
+                            `citationMap[X] = displayCounter` 저장.
+                            화면에는 `displayCounter` 값으로 **예쁜 뱃지(예: ①)**를 그립니다.
+                            아까 보관해둔 `hiddenSources` 배열에서 `targetId == X`인 데이터를 찾아, **화면 하단 참고문헌 UI 리스트의 마지막에 추가**합니다.
+                            `displayCounter++` (다음 뱃지는 2번).
+                          - **`citationMap[X]`가 있다면 (이미 등장했던 번호):**
+                            새 번호를 따지 않고, `citationMap[X]`에 저장된 번호로 다시 뱃지를 그립니다.
+                            하단 리스트에는 이미 있으므로 추가하지 않습니다.
+                       
+                       이렇게 하면 AI가 어떤 문서를 건너뛰더라도, 유저 화면에는 항상 **①, ②, ③...** 순서대로 완벽하게 정렬된 출처가 보입니다!
+                       """)
+    @PostMapping(value = "/v2/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamChat(@Validated @RequestBody AiStreamRequestDto dto) {
+        return aiService.streamChat(dto);
     }
 
     @Operation(summary = "채팅 내역 조회 (Gemini 스타일 활성 경로 렌더링)", 

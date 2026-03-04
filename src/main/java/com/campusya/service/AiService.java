@@ -5,6 +5,7 @@ import com.campusya.dto.ai.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.util.List;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 public interface AiService {
 
@@ -16,7 +17,6 @@ public interface AiService {
 
     RandomGreetingResponseDto getRandomGreeting();
 
-    // [필수] 구현체에 추가된 메서드들 선언
     AiChatRoomDetailResponseDto getChatRoomDetail(Long roomId);
 
     void toggleChatRoomPin(Long roomId);
@@ -26,4 +26,7 @@ public interface AiService {
     List<Double> generateEmbedding(String text);
     
     AiChatRoomCheckResponseDto checkChatRoomBySource(AiSourceType sourceType, Long sourceId);
+
+    // [V2 신규 추가] SSE 스트리밍 채팅 메서드
+    SseEmitter streamChat(AiStreamRequestDto dto);
 }
