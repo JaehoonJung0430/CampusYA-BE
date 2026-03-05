@@ -41,6 +41,14 @@ public class AiChatRoom extends BaseEntity {
 
     private Long sourceId;
 
+    /**
+     * 장기 대화 컨텍스트 유지를 위한 대화 내역 요약본 (Hybrid Context 전략)
+     * - 매번 수십 개의 과거 메시지를 DB에서 조회해 LLM에 넘기면 토큰 낭비 및 Latency가 증가합니다.
+     * - 일정 주기(또는 비동기)로 과거 대화를 요약하여 이 컬럼에 캐싱해둡니다.
+     */
+    @Column(columnDefinition = "text")
+    private String contextSummary;
+
     @Builder
     public AiChatRoom(User user, Character character, String title, AiSourceType sourceType, Long sourceId) {
         this.user = user;
@@ -62,5 +70,13 @@ public class AiChatRoom extends BaseEntity {
     // 더티 체킹용 업데이트 메서드
     public void updateLastMessage(String content) {
         this.lastMessageContent = content;
+    }
+
+    /**
+     * 대화 요약본 업데이트 메서드 (도메인 주도 설계 - 객체 상태 변경)
+     * @param contextSummary 새롭게 생성된 대화 요약본 텍스트
+     */
+    public void updateContextSummary(String contextSummary) {
+        this.contextSummary = contextSummary;
     }
 }
