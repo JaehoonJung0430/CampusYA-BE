@@ -1,5 +1,6 @@
 package com.campusya.service.impl;
 
+import com.campusya.domain.enums.AiSourceType;
 import com.campusya.domain.enums.PetitionCategory;
 import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.domain.enums.Role;
@@ -8,6 +9,7 @@ import com.campusya.domain.petition.PetitionImage;
 import com.campusya.domain.petition.Signature;
 import com.campusya.domain.user.User;
 import com.campusya.dto.petition.*;
+import com.campusya.repository.ai.DocumentChunkRepository;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
 import com.campusya.repository.user.UserRepository;
@@ -40,15 +42,14 @@ public class PetitionServiceImpl implements PetitionService {
     private final SignatureRepository signatureRepository;
     private final UserRepository userRepository;
     private final S3UploadService s3UploadService;
+    private final DocumentChunkRepository documentChunkRepository; // 🔴 신규 주입
     private final AiService aiService;
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        return userRepository.findByEmail(email).orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
 
-    // 👇 [수정] 반환 타입 void -> Long 변경 및 ID 리턴 로직 추가
     @Override
     @Transactional
     public Long createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException {
@@ -83,17 +84,32 @@ public class PetitionServiceImpl implements PetitionService {
         
         petitionRepository.save(petition); // save 호출 시 ID 생성됨
 
-        // 임베딩 생성 (비동기 실패 시에도 청원 생성은 성공 처리)
+        // 🔴 [핵심 변경] 청크 단위로 쪼개어 임베딩 저장
         try {
             String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
-            List<Double> vector = aiService.generateEmbedding(textToEmbed);
-            if (vector != null) petition.updateEmbedding(vector);
+            List<String> chunks = aiService.chunkText(textToEmbed, 400);
+            int idx = 1;
+            for (String chunk : chunks) {
+                List<Double> vector = aiService.generateEmbedding(chunk);
+                if (vector != null) {
+                    documentChunkRepository.insertChunk(
+                        AiSourceType.PETITION, 
+                        petition.getId(), 
+                        user.getCampus().getId(), 
+                        idx++, 
+                        chunk, 
+                        vector.toString()
+                    );
+                }
+            }
         } catch (Exception e) {
             log.error("Embedding Error", e);
         }
 
-        return petition.getId(); // 👈 생성된 ID 반환
+        return petition.getId(); 
     }
+
+    // ... (이하 조회 로직 및 서명 로직은 100% 동일하게 유지됨) ...
 
     @Override
     public Page<PetitionResponseDto> getPetitions(PetitionStatus status, PetitionCategory category, String query, Pageable pageable) {
@@ -119,12 +135,9 @@ public class PetitionServiceImpl implements PetitionService {
     @Transactional
     public PetitionResponseDto getPetitionDetail(Long petitionId) {
         User user = getCurrentUser();
-        Petition petition = petitionRepository.findById(petitionId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+        Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
 
-        if (!petition.getCampus().getId().equals(user.getCampus().getId())) {
-            throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
-        }
+        if (!petition.getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
 
         petitionRepository.incrementViewCount(petitionId);
         petition = petitionRepository.findById(petitionId).orElseThrow();
@@ -139,54 +152,28 @@ public class PetitionServiceImpl implements PetitionService {
     @Transactional
     public void signPetition(Long petitionId, SignatureCreateRequestDto dto) {
         User user = getCurrentUser();
-        Petition petition = petitionRepository.findById(petitionId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+        Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
 
-        if (!petition.getCampus().getId().equals(user.getCampus().getId())) {
-            throw new AccessDeniedException("타 캠퍼스의 청원에는 동의할 수 없습니다.");
-        }
+        if (!petition.getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("타 캠퍼스의 청원에는 동의할 수 없습니다.");
+        if (petition.getStatus() != PetitionStatus.ONGOING && petition.getStatus() != PetitionStatus.WAITING) throw new IllegalArgumentException("진행 중이거나 답변 대기 중인 청원에만 동의할 수 있습니다.");
+        if (signatureRepository.existsByPetitionAndUser(petition, user)) throw new IllegalArgumentException("이미 동의한 청원입니다.");
 
-        if (petition.getStatus() != PetitionStatus.ONGOING && petition.getStatus() != PetitionStatus.WAITING) {
-            throw new IllegalArgumentException("진행 중이거나 답변 대기 중인 청원에만 동의할 수 있습니다.");
-        }
-
-        if (signatureRepository.existsByPetitionAndUser(petition, user)) {
-            throw new IllegalArgumentException("이미 동의한 청원입니다.");
-        }
-
-        Signature signature = Signature.builder()
-                .petition(petition)
-                .user(user)
-                .message(dto.message())
-                .isPublic(dto.isPublic())
-                .build();
+        Signature signature = Signature.builder().petition(petition).user(user).message(dto.message()).isPublic(dto.isPublic()).build();
         signatureRepository.save(signature);
-
         petitionRepository.incrementSignatureCount(petitionId);
     }
 
     @Override
     public Page<SignatureResponseDto> getPetitionSignatures(Long petitionId, Pageable pageable) {
-        Petition petition = petitionRepository.findById(petitionId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
-
+        Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
         User user = getCurrentUser();
-        if (!petition.getCampus().getId().equals(user.getCampus().getId())) {
-            throw new AccessDeniedException("타 캠퍼스의 청원 서명 목록은 볼 수 없습니다.");
-        }
+        if (!petition.getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("타 캠퍼스의 청원 서명 목록은 볼 수 없습니다.");
 
         Page<Signature> signatures = signatureRepository.findByPetitionOrderByCreatedAtDesc(petition, pageable);
 
         return signatures.map(sig -> {
-            String displayMessage = Boolean.TRUE.equals(sig.getIsPublic()) 
-                    ? sig.getMessage() 
-                    : "비공개 의견입니다.";
-
-            return SignatureResponseDto.builder()
-                    .signatureId(sig.getId())
-                    .message(displayMessage)
-                    .createdAt(sig.getCreatedAt())
-                    .build();
+            String displayMessage = Boolean.TRUE.equals(sig.getIsPublic()) ? sig.getMessage() : "비공개 의견입니다.";
+            return SignatureResponseDto.builder().signatureId(sig.getId()).message(displayMessage).createdAt(sig.getCreatedAt()).build();
         });
     }
 
@@ -194,13 +181,9 @@ public class PetitionServiceImpl implements PetitionService {
     @Transactional
     public void answerPetition(Long petitionId, PetitionAnswerRequestDto dto) {
         User user = getCurrentUser();
-        if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) {
-            throw new AccessDeniedException("권한 없음");
-        }
+        if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) throw new AccessDeniedException("권한 없음");
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
-        if (petition.getStatus() == PetitionStatus.ANSWERED) {
-            throw new IllegalArgumentException("이미 답변 등록됨");
-        }
+        if (petition.getStatus() == PetitionStatus.ANSWERED) throw new IllegalArgumentException("이미 답변 등록됨");
         petition.registerAnswer(dto.answerContent(), user);
     }
 
@@ -208,13 +191,9 @@ public class PetitionServiceImpl implements PetitionService {
     @Transactional
     public void updatePetitionAnswer(Long petitionId, PetitionAnswerRequestDto dto) {
         User user = getCurrentUser();
-        if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) {
-            throw new AccessDeniedException("권한 없음");
-        }
+        if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) throw new AccessDeniedException("권한 없음");
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
-        if (petition.getStatus() != PetitionStatus.ANSWERED) {
-            throw new IllegalArgumentException("답변 없음");
-        }
+        if (petition.getStatus() != PetitionStatus.ANSWERED) throw new IllegalArgumentException("답변 없음");
         petition.updateAnswer(dto.answerContent(), user);
     }
 }
