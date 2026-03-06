@@ -4,26 +4,30 @@ import com.campusya.domain.board.comment.Comment;
 import com.campusya.domain.board.comment.CommentLike;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.board.post.PostLike;
+import com.campusya.domain.enums.AiSourceType;
 import com.campusya.domain.user.User;
 import com.campusya.dto.like.LikeResponseDto;
+import com.campusya.repository.ai.DocumentChunkRepository;
 import com.campusya.repository.board.comment.CommentLikeRepository;
 import com.campusya.repository.board.comment.CommentRepository;
 import com.campusya.repository.board.post.PostLikeRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.user.UserRepository;
-import com.campusya.service.AiService; // 👈 [추가]
+import com.campusya.service.AiService; 
 import com.campusya.service.LikeService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j; // 👈 [추가]
+import lombok.extern.slf4j.Slf4j; 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate; // 🔴 [추가]
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture; // 🔴 [추가]
 
-@Slf4j // 👈 [추가]
+@Slf4j 
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -35,7 +39,9 @@ public class LikeServiceImpl implements LikeService {
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
     
-    private final AiService aiService; // 👈 [추가] AI 서비스 주입
+    private final AiService aiService; 
+    private final DocumentChunkRepository documentChunkRepository; 
+    private final TransactionTemplate transactionTemplate; // 🔴 [신규 주입] 백그라운드 독립 트랜잭션용
 
     // --- Helper: 현재 로그인 유저 조회 ---
     private User getCurrentUser() {
@@ -58,7 +64,7 @@ public class LikeServiceImpl implements LikeService {
 
         if (existingLike.isPresent()) {
             postLikeRepository.delete(existingLike.get());
-            postLikeRepository.flush(); // 👈 [핵심] 삭제 쿼리를 즉시 DB로 전송!
+            postLikeRepository.flush(); 
             postRepository.decrementLikeCount(postId);
         } else {
             PostLike newLike = PostLike.builder()
@@ -66,15 +72,13 @@ public class LikeServiceImpl implements LikeService {
                     .user(user)
                     .build();
             postLikeRepository.save(newLike);
-            postLikeRepository.flush(); // 👈 [핵심] 저장 쿼리를 즉시 DB로 전송!
+            postLikeRepository.flush(); 
             postRepository.incrementLikeCount(postId);
 
-            // 좋아요 수가 늘어났을 때만 AI 임베딩 조건 체크 (다시 조회해서 정확한 카운트 확인)
             Post updatedPost = postRepository.findById(postId).orElseThrow();
             checkAndGenerateEmbedding(updatedPost);
         }
         
-        // 최신 카운트 반환을 위해 post 다시 조회 (선택 사항이나 정확도를 위해 권장)
         Post updatedPost = postRepository.findById(postId).orElse(post);
 
         return LikeResponseDto.builder()
@@ -88,7 +92,6 @@ public class LikeServiceImpl implements LikeService {
         Comment comment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new IllegalArgumentException("댓글을 찾을 수 없습니다."));
 
-        // 🚨 [보안] 타 캠퍼스 댓글 좋아요 차단
         if (!comment.getPost().getBoard().getCampus().getId().equals(user.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스 댓글에는 좋아요를 누를 수 없습니다.");
         }
@@ -97,7 +100,7 @@ public class LikeServiceImpl implements LikeService {
 
         if (existingLike.isPresent()) {
             commentLikeRepository.delete(existingLike.get());
-            commentLikeRepository.flush(); // 👈 [핵심] flush 추가
+            commentLikeRepository.flush(); 
             commentRepository.decrementLikeCount(commentId);
         } else {
             CommentLike newLike = CommentLike.builder()
@@ -105,7 +108,7 @@ public class LikeServiceImpl implements LikeService {
                     .user(user)
                     .build();
             commentLikeRepository.save(newLike);
-            commentLikeRepository.flush(); // 👈 [핵심] flush 추가
+            commentLikeRepository.flush(); 
             commentRepository.incrementLikeCount(commentId);
         }
         
@@ -116,27 +119,54 @@ public class LikeServiceImpl implements LikeService {
                 .build();
     }
 
-    // 👇 [신규] 임베딩 생성 로직 (PostService와 동일한 로직)
+    // 🔴 [수정] 응답 지연 및 트랜잭션 롤백 방지를 위한 비동기 처리
     private void checkAndGenerateEmbedding(Post post) {
-        // 이미 임베딩이 있으면 중복 생성 방지
-        if (post.getEmbedding() != null) return;
-
-        // 조건: 좋아요 10개 이상 OR 스크랩 5개 이상
+        // 1. 빠른 조건 검사 (메인 스레드)
         if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
+            
             String textToEmbed = "제목: " + post.getTitle() + "\n내용: " + post.getContent();
-            
-            log.info("🚀 [LikeService] Generating embedding for Hot Post ID: {}", post.getId());
-            
-            try {
-                List<Double> vector = aiService.generateEmbedding(textToEmbed);
-                if (vector != null) {
-                    post.updateEmbedding(vector);
-                    // Dirty Checking으로 자동 저장됨
-                    log.info("✅ Embedding saved via Like Trigger");
-                }
-            } catch (Exception e) {
-                log.error("❌ Embedding generation failed", e);
+            if (post.getMetadata() != null && !post.getMetadata().isEmpty()) {
+                textToEmbed += "\n메타데이터: " + post.getMetadata().toString();
             }
+            
+            // 비동기 스레드로 넘길 불변(Final) 변수 복사
+            final String finalText = textToEmbed;
+            final Long postId = post.getId();
+            final Long campusId = post.getBoard().getCampus().getId();
+            
+            log.info("🚀 [LikeService] Triggering async Chunk embeddings for Hot Post ID: {}", postId);
+            
+            // 2. 완벽하게 격리된 백그라운드 스레드 & 트랜잭션 실행
+            CompletableFuture.runAsync(() -> {
+                transactionTemplate.execute(status -> {
+                    try {
+                        // 중복 생성 방지
+                        if (documentChunkRepository.existsBySourceTypeAndSourceId(AiSourceType.POST, postId)) return null;
+                        
+                        List<String> chunks = aiService.chunkText(finalText, 400);
+                        int idx = 1;
+                        
+                        for (String chunk : chunks) {
+                            List<Double> vector = aiService.generateEmbedding(chunk);
+                            if (vector != null) {
+                                documentChunkRepository.insertChunk(
+                                    AiSourceType.POST, 
+                                    postId, 
+                                    campusId, 
+                                    idx++, 
+                                    chunk, 
+                                    vector.toString()
+                                );
+                            }
+                        }
+                        log.info("✅ [LikeService] Async Chunk Embeddings saved successfully!");
+                    } catch (Exception e) {
+                        log.error("❌ [LikeService] Async Chunk Embedding failed", e);
+                        status.setRollbackOnly(); // 백그라운드 트랜잭션만 안전하게 롤백
+                    }
+                    return null;
+                });
+            });
         }
     }
 }

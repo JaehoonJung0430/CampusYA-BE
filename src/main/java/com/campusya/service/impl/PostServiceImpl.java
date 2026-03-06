@@ -6,6 +6,7 @@ import com.campusya.domain.board.post.Post;
 import com.campusya.domain.board.post.PostAnonymousUser;
 import com.campusya.domain.board.post.PostImage;
 import com.campusya.domain.board.post.PostScrap;
+import com.campusya.domain.enums.AiSourceType;
 import com.campusya.domain.user.User;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
@@ -14,6 +15,7 @@ import com.campusya.dto.post.PostCreateResponseDto;
 import com.campusya.dto.post.PostDetailResponseDto;
 import com.campusya.dto.post.PostUpdateRequestDto;
 import com.campusya.dto.scrap.ScrapResponseDto;
+import com.campusya.repository.ai.DocumentChunkRepository;
 import com.campusya.repository.board.BoardRepository;
 import com.campusya.repository.board.comment.CommentLikeRepository;
 import com.campusya.repository.board.comment.CommentRepository;
@@ -57,43 +59,30 @@ public class PostServiceImpl implements PostService {
     private final PostLikeRepository postLikeRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final PostScrapRepository postScrapRepository;
+    private final DocumentChunkRepository documentChunkRepository; // 🔴 신규 주입
     private final AiService aiService;
 
-    // Helper 메서드
+    // ... (Helper 메서드 및 조회 로직들은 100% 동일하게 유지됨) ...
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        return userRepository.findByEmail(email).orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
     }
 
-    /**
-     * Native Query 실행 시 Pageable 정렬 필드명을 DB 컬럼명(Snake Case)으로 변환하는 메서드
-     */
     private Pageable convertToNativeQueryPageable(Pageable pageable) {
-        if (pageable.getSort().isUnsorted()) {
-            return pageable;
-        }
-
-        List<Sort.Order> orders = pageable.getSort().stream()
-                .map(order -> {
-                    String property = order.getProperty();
-                    String mappedProperty;
-
-                    // Java Field(CamelCase) -> DB Column(SnakeCase) 매핑
-                    switch (property) {
-                        case "createdAt": mappedProperty = "created_at"; break;
-                        case "updatedAt": mappedProperty = "updated_at"; break;
-                        case "likeCount": mappedProperty = "like_count"; break;
-                        case "viewCount": mappedProperty = "view_count"; break;
-                        case "scrapCount": mappedProperty = "scrap_count"; break;
-                        case "commentCount": mappedProperty = "comment_count"; break;
-                        default: mappedProperty = property; // 매핑되지 않은 필드는 그대로 사용
-                    }
-
-                    return new Sort.Order(order.getDirection(), mappedProperty);
-                })
-                .collect(Collectors.toList());
-
+        if (pageable.getSort().isUnsorted()) return pageable;
+        List<Sort.Order> orders = pageable.getSort().stream().map(order -> {
+            String property = order.getProperty();
+            String mappedProperty = switch (property) {
+                case "createdAt" -> "created_at";
+                case "updatedAt" -> "updated_at";
+                case "likeCount" -> "like_count";
+                case "viewCount" -> "view_count";
+                case "scrapCount" -> "scrap_count";
+                case "commentCount" -> "comment_count";
+                default -> property;
+            };
+            return new Sort.Order(order.getDirection(), mappedProperty);
+        }).collect(Collectors.toList());
         return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(orders));
     }
 
@@ -102,43 +91,31 @@ public class PostServiceImpl implements PostService {
         User user = getCurrentUser();
         Long userCampusId = user.getCampus().getId();
         List<Long> targetCampusIds = Collections.singletonList(userCampusId);
-
         Page<Post> posts;
 
         if (boardId != null) {
-            // 1. 특정 게시판 내 검색
-            Board board = boardRepository.findById(boardId)
-                    .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
-
-            if (!board.getCampus().getId().equals(userCampusId)) {
-                throw new AccessDeniedException("해당 게시판에 접근할 권한이 없습니다. (타 캠퍼스)");
-            }
-
+            Board board = boardRepository.findById(boardId).orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
+            if (!board.getCampus().getId().equals(userCampusId)) throw new AccessDeniedException("해당 게시판에 접근할 권한이 없습니다. (타 캠퍼스)");
             if (query == null || query.isBlank()) {
                 posts = postRepository.findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalse(boardId, pageable);
             } else {
-                // [수정] Native Query 사용 시 Pageable 변환 적용
                 Pageable nativePageable = convertToNativeQueryPageable(pageable);
                 posts = postRepository.searchByBoardIdAndKeyword(boardId, query, nativePageable);
             }
         } else {
-            // 2. 캠퍼스 전체 검색
             if (query == null || query.isBlank()) {
                 posts = postRepository.findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(targetCampusIds, pageable);
             } else {
-                // [수정] Native Query 사용 시 Pageable 변환 적용
                 Pageable nativePageable = convertToNativeQueryPageable(pageable);
                 posts = postRepository.searchByCampusIdsAndKeyword(targetCampusIds, query, nativePageable);
             }
         }
-        
         return convertToDtoWithStatus(posts, user);
     }
 
     private Page<PostListResponseDto> convertToDtoWithStatus(Page<Post> posts, User user) {
         Set<Long> likedPostIds = new HashSet<>(postLikeRepository.findLikedPostIdsByUser(user));
         Set<Long> scrappedPostIds = new HashSet<>(postScrapRepository.findScrappedPostIdsByUser(user));
-
         return posts.map(post -> {
             boolean isLiked = likedPostIds.contains(post.getId());
             boolean isScrapped = scrappedPostIds.contains(post.getId());
@@ -149,18 +126,10 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional
     public PostDetailResponseDto getPostDetail(Long postId) {
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 게시글을 찾을 수 없습니다."));
-
-        if (post.getIsDeleted() || post.getIsHidden()) {
-            throw new IllegalArgumentException("삭제되었거나 접근할 수 없는 게시글입니다.");
-        }
-
+        Post post = postRepository.findById(postId).orElseThrow(() -> new IllegalArgumentException("해당 게시글을 찾을 수 없습니다."));
+        if (post.getIsDeleted() || post.getIsHidden()) throw new IllegalArgumentException("삭제되었거나 접근할 수 없는 게시글입니다.");
         User currentUser = getCurrentUser();
-
-        if (!post.getBoard().getCampus().getId().equals(currentUser.getCampus().getId())) {
-            throw new AccessDeniedException("해당 게시글에 접근할 권한이 없습니다. (타 캠퍼스 게시글)");
-        }
+        if (!post.getBoard().getCampus().getId().equals(currentUser.getCampus().getId())) throw new AccessDeniedException("해당 게시글에 접근할 권한이 없습니다. (타 캠퍼스 게시글)");
 
         postRepository.incrementViewCount(postId);
         post = postRepository.findById(postId).orElseThrow();
@@ -168,19 +137,12 @@ public class PostServiceImpl implements PostService {
         boolean isPostLiked = postLikeRepository.existsByPostAndUser(post, currentUser);
         boolean isPostScrapped = postScrapRepository.existsByPostAndUser(post, currentUser);
 
-        Map<Long, Integer> anonymousUserMap = postAnonymousUserRepository.findAllByPost(post)
-                .stream()
-                .collect(Collectors.toMap(
-                        pau -> pau.getUser().getId(),
-                        PostAnonymousUser::getAnonymousNumber
-                ));
-        
+        Map<Long, Integer> anonymousUserMap = postAnonymousUserRepository.findAllByPost(post).stream().collect(Collectors.toMap(pau -> pau.getUser().getId(), PostAnonymousUser::getAnonymousNumber));
         List<Long> likedCommentIdList = commentLikeRepository.findLikedCommentIdsByPostAndUser(postId, currentUser.getId());
         Set<Long> likedCommentIds = new HashSet<>(likedCommentIdList);
 
         Long postAuthorId = post.getUser().getId();
         List<CommentResponseDto> commentTree = buildCommentTree(postId, postAuthorId, anonymousUserMap, currentUser, likedCommentIds);
-        
         return PostDetailResponseDto.from(post, commentTree, currentUser, isPostLiked, isPostScrapped);
     }
 
@@ -188,58 +150,35 @@ public class PostServiceImpl implements PostService {
     @Override
     public PostCreateResponseDto createPost(Long boardId, PostCreateRequestDto dto, List<MultipartFile> images) throws IOException {
         User user = getCurrentUser();
-        Board board = boardRepository.findById(boardId)
-                .orElseThrow(() -> new IllegalArgumentException("게시판 정보를 찾을 수 없습니다."));
+        Board board = boardRepository.findById(boardId).orElseThrow(() -> new IllegalArgumentException("게시판 정보를 찾을 수 없습니다."));
+        if (!board.getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("해당 게시판에 글을 작성할 권한이 없습니다.");
 
-        if (!board.getCampus().getId().equals(user.getCampus().getId())) {
-            throw new AccessDeniedException("해당 게시판에 글을 작성할 권한이 없습니다.");
-        }
-
-        Post newPost = Post.builder()
-                .title(dto.title())
-                .content(dto.content())
-                .isAnonymous(dto.isAnonymous())
-                .metadata(dto.metadata())
-                .user(user)
-                .board(board)
-                .build();
+        Post newPost = Post.builder().title(dto.title()).content(dto.content()).isAnonymous(dto.isAnonymous()).metadata(dto.metadata()).user(user).board(board).build();
 
         if (images != null && !images.isEmpty()) {
             AtomicInteger imageOrder = new AtomicInteger(0);
             for (MultipartFile file : images) {
                 if (!file.isEmpty()) {
                     String imageUrl = s3UploadService.uploadFile(file, "post");
-                    PostImage postImage = PostImage.builder()
-                            .post(newPost)
-                            .imageUrl(imageUrl)
-                            .imageOrder(imageOrder.getAndIncrement())
-                            .build();
+                    PostImage postImage = PostImage.builder().post(newPost).imageUrl(imageUrl).imageOrder(imageOrder.getAndIncrement()).build();
                     newPost.getImages().add(postImage);
                 }
             }
         }
         Post savedPost = postRepository.save(newPost);
-        return PostCreateResponseDto.builder()
-                .postId(savedPost.getId())
-                .build();
+        return PostCreateResponseDto.builder().postId(savedPost.getId()).build();
     }
 
     @Override
     @Transactional
     public PostDetailResponseDto updatePost(Long postId, PostUpdateRequestDto dto) {
         User user = getCurrentUser();
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
-
-        if (!post.getUser().getId().equals(user.getId())) {
-             throw new AccessDeniedException("게시글 수정 권한이 없습니다.");
-        }
+        Post post = postRepository.findById(postId).orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
+        if (!post.getUser().getId().equals(user.getId())) throw new AccessDeniedException("게시글 수정 권한이 없습니다.");
 
         post.update(dto.title(), dto.content(), dto.isAnonymous(), dto.metadata());
-        
         boolean isLiked = postLikeRepository.existsByPostAndUser(post, user);
         boolean isScrapped = postScrapRepository.existsByPostAndUser(post, user);
-
         return PostDetailResponseDto.from(post, Collections.emptyList(), user, isLiked, isScrapped);
     }
 
@@ -247,22 +186,15 @@ public class PostServiceImpl implements PostService {
     @Override
     public void deletePost(Long postId) {
         User currentUser = getCurrentUser();
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new IllegalArgumentException("게시글 정보를 찾을 수 없습니다."));
-        
-        if (!post.getUser().getId().equals(currentUser.getId())) {
-            throw new AccessDeniedException("게시글을 삭제할 권한이 없습니다.");
-        }
+        Post post = postRepository.findById(postId).orElseThrow(() -> new IllegalArgumentException("게시글 정보를 찾을 수 없습니다."));
+        if (!post.getUser().getId().equals(currentUser.getId())) throw new AccessDeniedException("게시글을 삭제할 권한이 없습니다.");
         post.delete();
     }
 
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
         User user = getCurrentUser();
-        Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalse(
-                10, 
-                pageable
-        );
+        Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalse(10, pageable);
         return convertToDtoWithStatus(posts, user);
     }
     
@@ -270,12 +202,8 @@ public class PostServiceImpl implements PostService {
     @Transactional
     public ScrapResponseDto togglePostScrap(Long postId) {
         User user = getCurrentUser();
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
-
-        if (!post.getBoard().getCampus().getId().equals(user.getCampus().getId())) {
-            throw new AccessDeniedException("타 캠퍼스의 게시글은 스크랩할 수 없습니다.");
-        }
+        Post post = postRepository.findById(postId).orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
+        if (!post.getBoard().getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("타 캠퍼스의 게시글은 스크랩할 수 없습니다.");
 
         Optional<PostScrap> existingScrap = postScrapRepository.findByPostAndUser(post, user);
         boolean isScrapped;
@@ -297,31 +225,39 @@ public class PostServiceImpl implements PostService {
         }
         
         Post updatedPost = postRepository.findById(postId).orElse(post);
-
-        return ScrapResponseDto.builder()
-                .scrapCount(updatedPost.getScrapCount())
-                .isScrapped(isScrapped)
-                .build();
+        return ScrapResponseDto.builder().scrapCount(updatedPost.getScrapCount()).isScrapped(isScrapped).build();
     }
 
+    // 🔴 [핵심 변경] 원본 Entity의 embedding 대신 Chunking 후 별도 DB 저장
     @Transactional
     public void checkAndGenerateEmbedding(Post post) {
-        if (post.getEmbedding() != null) return;
+        if (documentChunkRepository.existsBySourceTypeAndSourceId(AiSourceType.POST, post.getId())) return;
+        
         if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
-            // [수정] 메타데이터도 임베딩 텍스트에 포함하도록 변경
             StringBuilder textBuilder = new StringBuilder();
             textBuilder.append("제목: ").append(post.getTitle()).append("\n");
             textBuilder.append("내용: ").append(post.getContent()).append("\n");
-
             if (post.getMetadata() != null && !post.getMetadata().isEmpty()) {
                 textBuilder.append("메타데이터: ").append(post.getMetadata().toString());
             }
-
             String textToEmbed = textBuilder.toString();
-            log.info("Generating embedding for Popular Post ID: {}", post.getId());
-            List<Double> vector = aiService.generateEmbedding(textToEmbed);
-            if (vector != null) {
-                post.updateEmbedding(vector);
+            
+            log.info("Generating Chunk embeddings for Popular Post ID: {}", post.getId());
+            
+            List<String> chunks = aiService.chunkText(textToEmbed, 400);
+            int idx = 1;
+            for (String chunk : chunks) {
+                List<Double> vector = aiService.generateEmbedding(chunk);
+                if (vector != null) {
+                    documentChunkRepository.insertChunk(
+                        AiSourceType.POST, 
+                        post.getId(), 
+                        post.getBoard().getCampus().getId(), 
+                        idx++, 
+                        chunk, 
+                        vector.toString()
+                    );
+                }
             }
         }
     }
@@ -336,14 +272,9 @@ public class PostServiceImpl implements PostService {
             String parentNickname = null;
             if (comment.getParent() != null) {
                 Comment parent = commentEntityMap.get(comment.getParent().getId());
-                if (parent != null) {
-                    parentNickname = getNicknameForComment(parent, postAuthorId, anonymousUserMap);
-                }
+                if (parent != null) parentNickname = getNicknameForComment(parent, postAuthorId, anonymousUserMap);
             }
-
-            CommentResponseDto dto = CommentResponseDto.from(
-                    comment, new ArrayList<>(), postAuthorId, anonymousUserMap, currentUser, likedCommentIds, parentNickname
-            );
+            CommentResponseDto dto = CommentResponseDto.from(comment, new ArrayList<>(), postAuthorId, anonymousUserMap, currentUser, likedCommentIds, parentNickname);
             commentDtoMap.put(comment.getId(), dto);
 
             if (comment.getParent() != null) {
