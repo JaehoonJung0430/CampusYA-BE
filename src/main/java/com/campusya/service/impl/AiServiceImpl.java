@@ -2,7 +2,9 @@ package com.campusya.service.impl;
 
 import com.campusya.domain.ai.AiChatMessage;
 import com.campusya.domain.ai.AiChatRoom;
+import com.campusya.domain.ai.AiEvaluation;
 import com.campusya.domain.ai.AiGenerationLog;
+import com.campusya.domain.ai.AiInteractionLog;
 import com.campusya.domain.board.post.Post;
 import com.campusya.domain.character.AiGreeting;
 import com.campusya.domain.character.CampusCharacter;
@@ -23,7 +25,9 @@ import com.campusya.domain.academics.Semester;
 import com.campusya.dto.ai.*;
 import com.campusya.repository.ai.AiChatMessageRepository;
 import com.campusya.repository.ai.AiChatRoomRepository;
+import com.campusya.repository.ai.AiEvaluationRepository;
 import com.campusya.repository.ai.AiGenerationLogRepository;
+import com.campusya.repository.ai.AiInteractionLogRepository;
 import com.campusya.repository.ai.DocumentChunkRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.character.AiGreetingRepository;
@@ -93,6 +97,10 @@ public class AiServiceImpl implements AiService {
     private final AiChatRoomRepository aiChatRoomRepository;
     private final AiChatMessageRepository aiChatMessageRepository;
     private final AiGenerationLogRepository aiGenerationLogRepository;
+    // 👇 신규 주입
+    private final AiEvaluationRepository aiEvaluationRepository;
+    private final AiInteractionLogRepository aiInteractionLogRepository;
+    
     private final CharacterRepository characterRepository;
     private final AiGreetingRepository aiGreetingRepository;
     private final CharacterImageRepository characterImageRepository;
@@ -136,6 +144,11 @@ public class AiServiceImpl implements AiService {
         List<Long> activePathIds = aiChatMessageRepository.findActivePathIdsByLatestMessageId(latestMessageOpt.get().getId());
         List<AiChatMessage> activePath = aiChatMessageRepository.findMessagesWithLogsByIds(activePathIds);
 
+        // 👇 [버그 픽스 반영] user 객체 대신 명확하게 user.getId()를 넘기도록 수정
+        List<Long> messageIds = activePath.stream().map(AiChatMessage::getId).toList();
+        List<AiEvaluation> evaluations = aiEvaluationRepository.findByMessageIdInAndUserId(messageIds, user.getId());
+        Map<Long, AiEvaluation> evalMap = evaluations.stream().collect(Collectors.toMap(e -> e.getMessage().getId(), e -> e));
+
         List<AiChatMessageResponseDto> dtoList = activePath.stream().map(msg -> {
             List<AiSourceDto> sourceList = new ArrayList<>();
             if (msg.getGenerationLogs() != null && !msg.getGenerationLogs().isEmpty()) {
@@ -148,6 +161,9 @@ public class AiServiceImpl implements AiService {
                         } catch (Exception e) {}
                     });
             }
+            
+            AiEvaluation myEval = evalMap.get(msg.getId());
+
             return AiChatMessageResponseDto.builder()
                     .chatRoomId(chatRoom.getId())
                     .messageId(msg.getId())
@@ -156,6 +172,8 @@ public class AiServiceImpl implements AiService {
                     .content(msg.getContent())
                     .sources(sourceList)
                     .createdAt(msg.getCreatedAt())
+                    .isLiked(myEval != null ? myEval.getIsLiked() : null)
+                    .reasonCode(myEval != null ? myEval.getReasonCode() : null)
                     .build();
         }).collect(Collectors.toList());
 
@@ -227,6 +245,65 @@ public class AiServiceImpl implements AiService {
         throw new UnsupportedOperationException("V1 Chat API는 더 이상 지원하지 않습니다. V2 스트리밍(streamChat)을 이용하세요.");
     }
 
+    // =========================================================================
+    // 👇 신규 추가 (평가 및 로깅 비즈니스 로직)
+    // =========================================================================
+    
+    @Override
+    @Transactional
+    public void evaluateMessage(Long messageId, AiEvaluationRequestDto dto) {
+        User user = getCurrentUser();
+        AiChatMessage message = aiChatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 메시지를 찾을 수 없습니다."));
+
+        // [수정됨] objectMapper 직렬화 로직 삭제. 바로 객체(dto.userContext())를 전달합니다.
+        Optional<AiEvaluation> existingEval = aiEvaluationRepository.findByMessageAndUser(message, user);
+
+        if (existingEval.isPresent()) {
+            existingEval.get().updateEvaluation(dto.isLiked(), dto.reasonCode(), dto.comment(), dto.userContext());
+        } else {
+            AiEvaluation newEval = AiEvaluation.builder()
+                    .message(message)
+                    .user(user)
+                    .isLiked(dto.isLiked())
+                    .reasonCode(dto.reasonCode())
+                    .comment(dto.comment())
+                    .userContext(dto.userContext())
+                    .build();
+            aiEvaluationRepository.save(newEval);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void cancelEvaluation(Long messageId) {
+        User user = getCurrentUser();
+        AiChatMessage message = aiChatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 메시지를 찾을 수 없습니다."));
+        
+        // 평가 내역 삭제 (토글 Off)
+        aiEvaluationRepository.findByMessageAndUser(message, user)
+                .ifPresent(aiEvaluationRepository::delete);
+    }
+
+    @Override
+    @Transactional
+    public void logInteraction(Long messageId, AiInteractionLogRequestDto dto) {
+        User user = getCurrentUser();
+        AiChatMessage message = aiChatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 메시지를 찾을 수 없습니다."));
+
+        AiInteractionLog logEntry = AiInteractionLog.builder()
+                .message(message)
+                .user(user)
+                .actionType(dto.actionType()) // String -> AiInteractionType Enum 적용
+                .actionMetadata(dto.actionMetadata())
+                .build();
+
+        aiInteractionLogRepository.save(logEntry);
+    }
+    // =========================================================================
+
     @Override
     @Transactional
     public SseEmitter streamChat(AiStreamRequestDto dto) {
@@ -292,9 +369,9 @@ public class AiServiceImpl implements AiService {
                 String finalPrompt = basePrompt + """
                         \n\n<규칙 (매우 중요)>
                         1. 출처 표기 (Citation): 답변 작성 시 **[검색된 자료]**에 있는 내용을 인용했다면, 반드시 해당 문장 끝에 <cite>문서번호</cite> 형태로 태그를 다세요.
-                           - ❌ 절대 금지: [검색된 자료]에 제공되지 않은 번호(예: 자료가 1~4번뿐인데 <cite>5</cite>를 쓰는 행위)는 환각이므로 **절대 창작하지 마세요.**
-                           - ❌ 복수 표기 자제: 가급적 한 문장에는 가장 핵심이 되는 출처 1개만 <cite>2</cite> 형식으로 다세요. (부득이한 경우에만 <cite>1, 2</cite> 허용)
-                           - 오직 제공된 데이터의 '숫자(targetId)'만 태그 안에 넣으세요.
+                            - ❌ 절대 금지: [검색된 자료]에 제공되지 않은 번호(예: 자료가 1~4번뿐인데 <cite>5</cite>를 쓰는 행위)는 환각이므로 **절대 창작하지 마세요.**
+                            - ❌ 복수 표기 자제: 가급적 한 문장에는 가장 핵심이 되는 출처 1개만 <cite>2</cite> 형식으로 다세요. (부득이한 경우에만 <cite>1, 2</cite> 허용)
+                            - 오직 제공된 데이터의 '숫자(targetId)'만 태그 안에 넣으세요.
                         2. 개인화 안내: 만약 질문에 답하기 위한 사용자의 '학업 정보(학점 등)'가 부족하다면, 답변 맨 마지막에 "좌측 상단 메뉴 -> 학업 프로필 등록하기를 통해 정보를 작성해주시면 더 정확한 답변이 가능합니다."라는 뉘앙스의 문구를 추가하세요.
                         """;
 
@@ -322,9 +399,16 @@ public class AiServiceImpl implements AiService {
                     }
                 }
                 long chatLatencyMs = System.currentTimeMillis() - chatStartTime;
-                emitter.complete();
-
+                
+                // 트랜잭션을 태워서 메시지를 DB에 안전하게 먼저 저장합니다.
                 AiChatMessage aiMessage = saveMessageInNewTransaction(chatRoom, userMessage, "ASSISTANT", fullAnswer.toString());
+
+                // 👇 [신규 추가] 프론트엔드에게 생성된 messageId를 전달하여 👎 버튼 렌더링을 돕습니다.
+                AiStreamMetadataDto metadataDto = new AiStreamMetadataDto(chatRoom.getId(), aiMessage.getId());
+                emitter.send(SseEmitter.event().name("metadata").data(objectMapper.writeValueAsString(metadataDto)));
+                
+                // 메타데이터 전송 후 스트리밍을 정상 종료합니다.
+                emitter.complete();
                 
                 if (!forceSearch) {
                     saveGenerationLog(aiMessage, "ROUTER", "gemini-2.0-flash-lite", "v2_agentic_router", 
@@ -416,7 +500,6 @@ public class AiServiceImpl implements AiService {
             var response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt.toString(), GenerateContentConfig.builder().temperature(0.0f).build());
             long latency = System.currentTimeMillis() - startTime;
             
-            // 🔴 [신규] Re-ranking 호출에 대한 로그 적재 (message 객체는 없으므로 null 전달)
             saveGenerationLog(null, "RE_RANKING", TITLE_GENERATION_MODEL, "v2_rerank_with_history", 
                               BigDecimal.ZERO, null, null, (int) latency, response, 0, 0, 0);
 
@@ -494,12 +577,10 @@ public class AiServiceImpl implements AiService {
         try {
             var config = com.google.genai.types.EmbedContentConfig.builder()
                             .outputDimensionality(768).build();
-            // 🔴 파이썬 문법 에러 수정본 (substring 사용)
             String safeText = text.length() > 9000 ? text.substring(0, 9000) : text;
             var response = client.models.embedContent(EMBEDDING_MODEL, safeText, config);
             long latency = System.currentTimeMillis() - startTime;
             
-            // 🔴 [신규] Embedding 호출에 대한 로그 적재 (요청 텍스트 길이에 비례해 토큰 소모 발생)
             saveGenerationLog(null, "EMBEDDING", EMBEDDING_MODEL, "v1_embedding", 
                               null, null, null, (int) latency, null, 0, 0, 0);
 

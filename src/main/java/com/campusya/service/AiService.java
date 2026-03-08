@@ -31,4 +31,10 @@ public interface AiService {
     SseEmitter streamChat(AiStreamRequestDto dto);
 
     List<String> chunkText(String text, int maxChunkSize);
+
+    void evaluateMessage(Long messageId, AiEvaluationRequestDto dto);
+    
+    void cancelEvaluation(Long messageId);
+
+    void logInteraction(Long messageId, AiInteractionLogRequestDto dto);
 }

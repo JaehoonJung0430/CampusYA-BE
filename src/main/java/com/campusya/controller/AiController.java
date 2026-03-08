@@ -51,28 +51,12 @@ public class AiController {
     // --- 메시지 ---
 
     @Operation(summary = "[V1] AI와 대화하기 (방 생성/이어하기/답변 재생성 통합 - 동기화 방식)", 
-               description = """
-                       유저의 질문을 전송하고 AI의 답변을 받습니다. (대화 트리 Branching 지원)
-                       
-                       **[프론트엔드 파라미터 전송 가이드]**
-                       **1. 새 채팅 시작:** `roomId` = null, `parentMessageId` = null
-                       
-                       **2. 일반적인 대화 이어하기:** `roomId` = 현재 방 ID, `parentMessageId` = 화면에 보이는 가장 마지막 AI 답변의 `messageId`
-                       *(만약 parentMessageId를 null로 보내면, 서버가 알아서 현재 방의 가장 최신 메시지를 부모로 삼습니다.)*
-                       
-                       **3. [핵심] 답변 재생성 / 과거 질문 수정하기:**
-                       - 만약 유저가 과거의 특정 지점으로 돌아가서 "다른 질문"을 하거나 "재생성"을 누른다면?
-                       - `parentMessageId` = **돌아가고자 하는 분기점 바로 직전 메시지의 ID**
-                       - 요청을 보내는 순간, 기존 대화 줄기(Branch)는 버려지고 **새로운 대화 줄기가 뻗어나가며 "최신 활성 경로(Active Path)"로 등록**됩니다.
-                       """)
+               description = "V1 Chat API는 더 이상 지원하지 않습니다. V2 스트리밍(streamChat)을 이용하세요.")
     @PostMapping("/chat")
     public ResponseEntity<AiAskResponseDto> chat(@RequestBody AiAskRequestDto dto) {
         return ResponseEntity.ok(aiService.chat(dto));
     }
 
-    /**
-     * 👇 [V2 스트리밍 신규 추가] 프론트엔드를 위한 상세 가이드 포함
-     */
     @Operation(summary = "[V2] AI와 대화하기 (SSE 스트리밍 & 동적 출처 렌더링)", 
                description = """
                        **🚨 [프론트엔드 필독] 스트리밍 통신 및 출처 표기 가이드 🚨**
@@ -128,14 +112,129 @@ public class AiController {
                        
                        - 유저가 과거 대화에서 분기(Branch)를 쳐서 딴소리를 했다면, 기존에 버려진 가지의 대화 내역은 응답에서 **자동으로 숨김(Hide) 처리**됩니다.
                        - 프론트엔드는 이 API가 주는 응답 배열(List)을 별도의 가공 없이 **그대로 화면에 시간순으로 순서대로 렌더링**하기만 하면 됩니다. (UI 복잡도 Zero)
-                       
-                       **페이징 주의:** 트리 구조의 특성상 내부적으로 리스트 전체를 뽑아낸 후 메모리 페이징을 적용하므로, 일반적인 채팅 분량에서 사용을 권장합니다.
                        """)
     @GetMapping("/chat-rooms/{roomId}/messages")
     public ResponseEntity<Page<AiChatMessageResponseDto>> getChatMessages(
             @PathVariable Long roomId,
             @ParameterObject @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(aiService.getChatMessages(roomId, pageable));
+    }
+
+    // --- 신규: AI 평가 및 분석 (Analytics Layer) ---
+
+    @Operation(summary = "AI 답변 평가 (마이크로 피드백)",
+               description = """
+                       AI의 답변 메시지(messageId)에 대해 사용자가 남긴 평가(좋아요/싫어요)를 저장합니다.
+                       
+                       **🚨 [프론트엔드 구현 가이드 - 필독] 🚨**
+                       프론트엔드는 이 API 하나로 '생성'과 '수정(덮어쓰기)'을 모두 처리합니다. (UPSERT 방식)
+                       
+                       ---
+                       
+                       ### 1. `isLiked` (필수)
+                       - `true`: 좋아요 (👍)
+                       - `false`: 싫어요 (👎)
+                       
+                       ### 2. `reasonCode` (선택, isLiked가 false일 때만 권장)
+                       사용자가 싫어요를 눌렀을 때 선택할 수 있는 사유입니다. 아래 **정확한 영문 Enum 값**을 전송해주세요.
+                       (사유 창을 무시하고 그냥 싫어요만 누른 경우 `null`로 전송하면 됩니다.)
+                       
+                       * `HALLUCINATION` : 사실과 다르거나 없는 정보예요
+                       * `OUTDATED_INFO` : 너무 예전 정보예요
+                       * `INTENT_MISMATCH` : 질문한 내용과 엉뚱한 대답이에요
+                       * `POOR_QUALITY` : 정보가 부실하거나 도움이 안 돼요
+                       * `CONTEXT_IGNORED` : 보고 있는 화면의 내용을 모르는 것 같아요
+                       * `PERSONA_BREAK` : 평소 말투나 성격과 달라요
+                       * `HIGH_LATENCY` : 답변이 나오는 데 너무 오래 걸렸어요
+                       * `FORMATTING_ERROR` : 글씨나 표가 깨져서 읽기 불편해요
+                       * `OTHERS` : 기타 (직접 입력)
+                       
+                       ### 3. `comment` (선택)
+                       - 사용자가 직접 입력한 주관식 피드백 문자열입니다. 없으면 `null`.
+                       
+                       ### 4. `userContext` (선택, 연구 목적의 핵심 데이터)
+                       **[매우 중요]** 사용자가 이 챗봇을 열고 질문할 당시, **앱에서 보고 있던 화면의 문맥 정보**를 객체로 전송합니다.
+                       
+                       * `currentScreen` (String, 필수): 현재 화면 이름 (예: `"NOTICE_DETAIL"`, `"POST_DETAIL"`, `"HOME"`, `"MY_PAGE"`)
+                       * `sourceType` (String, 선택): 특정 글 안에서 열었을 경우 도메인 타입 (예: `"NOTICE"`, `"POST"`, `"PETITION"`). 일반 화면이면 `null`.
+                       * `sourceId` (Long, 선택): 특정 글 안에서 열었을 경우 해당 글의 고유 ID (예: `123`). 일반 화면이면 `null`.
+                       
+                       **(예시) 공지사항 123번을 보다가 질문한 경우 Body:**
+                       ```json
+                       {
+                         "isLiked": false,
+                         "reasonCode": "HALLUCINATION",
+                         "comment": "123번 공지사항 내용이랑 다르게 말해요.",
+                         "userContext": {
+                           "currentScreen": "NOTICE_DETAIL",
+                           "sourceType": "NOTICE",
+                           "sourceId": 123
+                         }
+                       }
+                       ```
+                       """)
+    @PostMapping("/messages/{messageId}/evaluations")
+    public ResponseEntity<Void> evaluateMessage(
+            @Parameter(description = "평가 대상이 되는 AI 메시지의 ID", required = true)
+            @PathVariable Long messageId,
+            @Validated @RequestBody AiEvaluationRequestDto dto
+    ) {
+        aiService.evaluateMessage(messageId, dto);
+        return ResponseEntity.ok().build(); 
+    }
+
+    @Operation(summary = "AI 답변 평가 취소",
+               description = """
+                       유저가 👎 또는 👍 버튼을 다시 눌러서 평가를 아예 취소(토글 Off)할 때 호출합니다.
+                       해당 평가 내역이 DB에서 완전히 삭제됩니다.
+                       """)
+    @DeleteMapping("/messages/{messageId}/evaluations")
+    public ResponseEntity<Void> cancelEvaluation(@PathVariable Long messageId) {
+        aiService.cancelEvaluation(messageId);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "AI 인터랙션 로깅 (출처 클릭 등)",
+               description = """
+                       사용자가 AI 채팅 화면에서 수행한 특정 행동(출처 링크 클릭, 더보기 펼침, 텍스트 복사 등)을 연구 목적으로 비동기 로깅합니다.
+                       
+                       **🚨 [프론트엔드 구현 가이드 - 필독] 🚨**
+                       이 API는 사용자 경험에 지장을 주지 않도록 **비동기(Fire and Forget)**로 호출해주세요. (응답을 기다리지 않음)
+                       
+                       ---
+                       
+                       ### 1. `actionType` (필수)
+                       아래 정의된 3가지 Enum 값 중 하나를 정확히 전송해주세요.
+                       
+                       * `SOURCE_CLICK` : 출처 뱃지나 링크를 완전히 클릭해서 해당 글로 이동함
+                       * `SOURCE_EXPAND` : 출처 내용을 채팅창 하단 아코디언(더보기)으로 펼쳐서 확인만 함
+                       * `COPY_TEXT` : AI의 답변 텍스트를 클립보드에 복사함
+                       
+                       ### 2. `actionMetadata` (필수)
+                       발생한 행동에 대한 상세 데이터를 JSON Object 형태로 자유롭게 담아주세요.
+                       
+                       **[필수 규칙]** `SOURCE_CLICK` 액션일 경우, **어떤 출처를 눌렀는지** 식별하기 위해 반드시 아래 두 키를 포함해야 합니다.
+                       * `sourceType`: `"NOTICE"`, `"POST"`, `"PETITION"` 중 하나
+                       * `sourceId`: 해당 출처 글의 고유 번호 (Long)
+                       
+                       **(예시) 1번 뱃지(공지사항 45번)를 클릭했을 경우 Body:**
+                       ```json
+                       {
+                         "actionType": "SOURCE_CLICK",
+                         "actionMetadata": {
+                           "sourceType": "NOTICE",
+                           "sourceId": 45
+                         }
+                       }
+                       ```
+                       """)
+    @PostMapping("/messages/{messageId}/interactions")
+    public ResponseEntity<Void> logInteraction(
+            @PathVariable Long messageId,
+            @Validated @RequestBody AiInteractionLogRequestDto dto
+    ) {
+        aiService.logInteraction(messageId, dto);
+        return ResponseEntity.ok().build();
     }
 
     // --- 유틸리티 및 기타 ---
