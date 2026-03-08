@@ -29,4 +29,12 @@ public interface AiService {
 
     // [V2 신규 추가] SSE 스트리밍 채팅 메서드
     SseEmitter streamChat(AiStreamRequestDto dto);
+
+    List<String> chunkText(String text, int maxChunkSize);
+
+    void evaluateMessage(Long messageId, AiEvaluationRequestDto dto);
+    
+    void cancelEvaluation(Long messageId);
+
+    void logInteraction(Long messageId, AiInteractionLogRequestDto dto);
 }
