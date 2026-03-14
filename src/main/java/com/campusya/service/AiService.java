@@ -37,4 +37,6 @@ public interface AiService {
     void cancelEvaluation(Long messageId);
 
     void logInteraction(Long messageId, AiInteractionLogRequestDto dto);
+
+    List<AiTopQuestionResponseDto> getTopQuestions();
 }
