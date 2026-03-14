@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import java.util.List;
 
 @Tag(name = "AI", description = "AI 채팅(v2) API - 대화 브랜칭 및 Gemini 스타일 경로 조회 지원")
 @RestController
@@ -266,5 +267,11 @@ public class AiController {
     ) {
         aiService.updateChatRoomTitle(roomId, dto.title());
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "캠퍼스별 AI 추천 질문 TOP 3 조회", description = "현재 로그인한 유저의 캠퍼스를 기준으로 관리자가 세팅한 추천 질문 3개를 조회합니다.")
+    @GetMapping("/top-questions")
+    public ResponseEntity<List<AiTopQuestionResponseDto>> getTopQuestions() {
+        return ResponseEntity.ok(aiService.getTopQuestions());
     }
 }
