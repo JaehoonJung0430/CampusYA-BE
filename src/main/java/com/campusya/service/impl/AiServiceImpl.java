@@ -29,6 +29,7 @@ import com.campusya.repository.ai.AiEvaluationRepository;
 import com.campusya.repository.ai.AiGenerationLogRepository;
 import com.campusya.repository.ai.AiInteractionLogRepository;
 import com.campusya.repository.ai.DocumentChunkRepository;
+import com.campusya.repository.ai.AiTopQuestionRepository;
 import com.campusya.repository.board.post.PostRepository;
 import com.campusya.repository.character.AiGreetingRepository;
 import com.campusya.repository.character.CampusCharacterRepository;
@@ -100,6 +101,7 @@ public class AiServiceImpl implements AiService {
     // 👇 신규 주입
     private final AiEvaluationRepository aiEvaluationRepository;
     private final AiInteractionLogRepository aiInteractionLogRepository;
+    private final AiTopQuestionRepository aiTopQuestionRepository;
     
     private final CharacterRepository characterRepository;
     private final AiGreetingRepository aiGreetingRepository;
@@ -113,6 +115,20 @@ public class AiServiceImpl implements AiService {
 
     @Value("${ai.google.chat.model-name}")
     private String mainModelName;
+
+    @Override
+    public List<AiTopQuestionResponseDto> getTopQuestions() {
+        User user = getCurrentUser(); // 기존에 있던 유저 조회 메서드 활용
+        Long campusId = user.getCampus().getId();
+
+        return aiTopQuestionRepository.findTop3ByCampusIdAndIsActiveTrueOrderByDisplayOrderAsc(campusId)
+                .stream()
+                .map(q -> AiTopQuestionResponseDto.builder()
+                        .topQuestionId(q.getId())
+                        .question(q.getQuestion())
+                        .build())
+                .toList();
+    }
 
     @Override
     public Page<AiChatRoomResponseDto> getMyChatRooms(Pageable pageable) {
