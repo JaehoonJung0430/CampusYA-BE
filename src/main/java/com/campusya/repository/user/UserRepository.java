@@ -1,6 +1,7 @@
 package com.campusya.repository.user;
 
 import com.campusya.domain.enums.AccountStatus;
+import com.campusya.domain.enums.AuthProvider;
 import com.campusya.domain.user.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -44,4 +45,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("schoolId") Long schoolId,
             @Param("emailPrefix") String emailPrefix
     );
+
+    // 💡 [신규 추가] 소셜 제공자와 고유 식별자로 유저를 조회하는 쿼리 (소셜 로그인 판별 시 사용)
+    Optional<User> findByProviderAndProviderId(AuthProvider provider, String providerId);
 }
