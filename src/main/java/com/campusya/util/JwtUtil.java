@@ -1,6 +1,6 @@
-// src/main/java/com/campusya/util/JwtUtil.java
 package com.campusya.util;
 
+import com.campusya.domain.enums.AuthProvider;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -17,22 +17,47 @@ public class JwtUtil {
     private final Key key;
     // 유효기간 설정
     private static final long REGISTRATION_TOKEN_EXPIRATION_TIME = 1000 * 60 * 10; // 10분
-    private static final long PASSWORD_RESET_TOKEN_EXPIRATION_TIME = 1000 * 60 * 5; // 👈 [추가] 5분
+    private static final long PASSWORD_RESET_TOKEN_EXPIRATION_TIME = 1000 * 60 * 5; // 5분
+    // 소셜 로그인 후 미가입 유저가 학교 인증을 완료할 때까지의 여유 시간 (30분)
+    private static final long SOCIAL_REGISTRATION_TOKEN_EXPIRATION_TIME = 1000 * 60 * 30;
     private static final long ACCESS_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60; // 1시간
-    private static final long REFRESH_TOKEN_EXPIRATION_TIME = 1000 * 60 * 60 * 24 * 7 * 4 * 6; // 6개월
+    private static final long REFRESH_TOKEN_EXPIRATION_TIME = 1000L * 60 * 60 * 24 * 7 * 4 * 6; // 6개월
 
     public JwtUtil(@Value("${JWT_SECRET_KEY}") String secretKey) {
         this.key = Keys.hmacShaKeyFor(secretKey.getBytes());
     }
-    
 
-    // 회원가입 진행용 임시 토큰 생성 (campusId 추가)
-    public String createRegistrationToken(String email, Long campusId) {
-        Claims claims = Jwts.claims().setSubject(email); // subject에 email 설정
-        claims.put("campusId", campusId); // "campusId"라는 이름으로 추가 정보 저장
+    /**
+     * 소셜 로그인 후 '미가입 유저'에게 발급하는 임시 토큰
+     * 학교 이메일 인증 단계로 넘어갈 때 사용됩니다.
+     */
+    public String createSocialRegistrationToken(AuthProvider provider, String providerId) {
+        Claims claims = Jwts.claims().setSubject("SOCIAL_TEMP"); // 아직 이메일이 없으므로 임시 식별자 사용
+        claims.put("provider", provider.name());
+        claims.put("providerId", providerId);
 
         return Jwts.builder()
-                .setClaims(claims) // claims 설정
+                .setClaims(claims)
+                .setIssuedAt(new Date(System.currentTimeMillis()))
+                .setExpiration(new Date(System.currentTimeMillis() + SOCIAL_REGISTRATION_TOKEN_EXPIRATION_TIME))
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    /**
+     * 학교 이메일 인증 통과 후, 프로필 설정을 위해 발급하는 토큰 (소셜 정보 병합)
+     */
+    public String createRegistrationToken(String email, Long campusId, AuthProvider provider, String providerId) {
+        Claims claims = Jwts.claims().setSubject(email);
+        claims.put("campusId", campusId);
+        // 소셜 정보가 없다면 기본값 LOCAL 할당
+        claims.put("provider", provider != null ? provider.name() : AuthProvider.LOCAL.name());
+        if (providerId != null) {
+            claims.put("providerId", providerId);
+        }
+
+        return Jwts.builder()
+                .setClaims(claims)
                 .setIssuedAt(new Date(System.currentTimeMillis()))
                 .setExpiration(new Date(System.currentTimeMillis() + REGISTRATION_TOKEN_EXPIRATION_TIME))
                 .signWith(key, SignatureAlgorithm.HS256)
@@ -67,8 +92,7 @@ public class JwtUtil {
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
     }
-    
-    // 토큰에서 Claims 추출을 위한 private 메소드
+
     private Claims parseClaims(String token) {
         return Jwts.parserBuilder()
                 .setSigningKey(key)
@@ -84,11 +108,24 @@ public class JwtUtil {
 
     // 토큰에서 campusId 추출
     public Long getCampusIdFromToken(String token) {
-        // [수정] campusId가 없는 토큰(예: resetToken)에서 호출될 수 있으므로 null 체크 추가
         return parseClaims(token).get("campusId", Long.class);
     }
 
-    // 토큰 유효성 검증
+    /**
+     * 토큰에서 로그인 제공자 추출 (없을 경우 일반 회원인 LOCAL 반환)
+     */
+    public AuthProvider getProviderFromToken(String token) {
+        String providerStr = parseClaims(token).get("provider", String.class);
+        return providerStr != null ? AuthProvider.valueOf(providerStr) : AuthProvider.LOCAL;
+    }
+
+    /**
+     * 토큰에서 소셜 고유 ID 추출
+     */
+    public String getProviderIdFromToken(String token) {
+        return parseClaims(token).get("providerId", String.class);
+    }
+
     public boolean validateToken(String token) {
         try {
             Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token);
@@ -98,8 +135,7 @@ public class JwtUtil {
             return false;
         }
     }
-    
-    // Authorization 헤더에서 "Bearer " 접두사 제거
+
     public String resolveToken(String bearerToken) {
         if (bearerToken != null && bearerToken.startsWith("Bearer ")) {
             return bearerToken.substring(7);

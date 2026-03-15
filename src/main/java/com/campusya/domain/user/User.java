@@ -1,29 +1,29 @@
-// src/main/java/com/campusya/domain/user/User.java
 package com.campusya.domain.user;
 
 import com.campusya.domain.common.BaseEntity;
 import com.campusya.domain.enums.AccountStatus;
+import com.campusya.domain.enums.AuthProvider;
 import com.campusya.domain.enums.EnrollmentStatus;
 import com.campusya.domain.enums.Role;
 import com.campusya.domain.enums.UserType;
-import com.campusya.dto.auth.AdditionalInfoRequestDto;
 import com.campusya.domain.school.Campus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import com.campusya.dto.user.UserUpdateRequestDto;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import jakarta.persistence.Column;
 import java.util.UUID;
 
 @Entity
 @Getter
-@Table(name = "users")
+// 💡 [수정] provider와 provider_id의 조합이 중복되지 않도록 복합 유니크(Unique) 인덱스를 설정합니다.
+@Table(name = "users", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_provider_provider_id", columnNames = {"provider", "provider_id"})
+})
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends BaseEntity {
 
@@ -43,24 +43,33 @@ public class User extends BaseEntity {
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<UserDepartment> departments = new ArrayList<>();
 
+    // 기존 로그인 수단 겸 인증 이메일입니다. 
+    // 소셜 로그인 유저도 가입 과정에서 학교 이메일 인증을 거치므로 동일하게 저장됩니다.
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(nullable = false)
+    // 소셜 로그인 유저는 비밀번호가 없으므로 nullable 허용으로 변경합니다.
+    @Column
     private String password;
+
+    // 로그인 제공자 (LOCAL, KAKAO, GOOGLE, APPLE)
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private AuthProvider provider;
+
+    // 소셜 로그인 시 벤더사(구글/카카오)에서 부여하는 고유 식별자 ID
+    // 로컬 가입자(LOCAL)인 경우 null로 저장됩니다.
+    @Column(name = "provider_id")
+    private String providerId;
 
     @Column(nullable = false, unique = true)
     private String nickname;
     
     private String profileImageUrl;
 
-    // 
-    // 👈 [수정] (nullable = false) 제거 (DB와 일치)
     @Column 
     private Integer entranceYear;
 
-    // 
-    // 👈 [수정] (nullable = false) 제거 (DB와 일치)
     @Column 
     private Integer grade;
 
@@ -68,8 +77,6 @@ public class User extends BaseEntity {
     @Column(nullable = false)
     private UserType userType;
 
-    // 
-    // 👈 [수정] (nullable = false) 제거 (DB와 일치)
     @Enumerated(EnumType.STRING)
     @Column 
     private EnrollmentStatus enrollmentStatus;
@@ -114,7 +121,7 @@ public class User extends BaseEntity {
     @Builder
     public User(Campus campus, String email, String password, String nickname, String profileImageUrl,
                 Integer entranceYear, Integer grade, UserType userType, EnrollmentStatus enrollmentStatus, 
-                Role role, Long currentCharacterId) {
+                Role role, Long currentCharacterId, AuthProvider provider, String providerId) {
         this.campus = campus;
         this.email = email;
         this.password = password;
@@ -130,12 +137,12 @@ public class User extends BaseEntity {
         this.currentCharacterId = currentCharacterId;
         this.requiredTotalCredits = 132;
         this.requiredMajorCredits = 50;
+        
+        // 💡 신규 파라미터 맵핑. null일 경우 기본값으로 LOCAL(일반 이메일 가입) 처리
+        this.provider = (provider != null) ? provider : AuthProvider.LOCAL;
+        this.providerId = providerId;
     }
-    /**
-     * [수정] 서비스 레이어에서 '최종' 검증된 값으로만 유저 정보를 업데이트합니다.
-     * 이 메서드는 더 이상 'if (dto.field() != null)' 체크를 하지 않습니다.
-     * 서비스 레이어에서 null로 검증했다면, null로 덮어씁니다.
-     */
+
     public void update(String nickname, UserType userType, Integer entranceYear, Integer grade, EnrollmentStatus enrollmentStatus) {
         this.nickname = nickname;
         this.userType = userType;
@@ -146,20 +153,16 @@ public class User extends BaseEntity {
 
     public void withdraw() {
         this.accountStatus = AccountStatus.WITHDRAWN;
-        
-        // 닉네임 Unique 제약조건 충돌 방지를 위해 무작위 난수 8자리 부여
-        // 예: 탈퇴한사용자_a1b2c3d4
         this.nickname = "탈퇴한사용자_" + UUID.randomUUID().toString().substring(0, 8);
-        
         this.profileImageUrl = DEFAULT_PROFILE_IMAGE_URL;
         this.deletedAt = LocalDateTime.now();
     }
 
     /**
-     * [수정] reRegister 메서드도 서비스 레이어에서 검증된 null 값을 받을 수 있도록 수정합니다.
-     * (AuthServiceImpl의 'completeRegistration'에서 이 로직을 사용)
+     * [수정] 재가입 시 소셜 정보(provider, providerId)를 함께 업데이트할 수 있도록 지원합니다.
      */
-    public void reRegister(String nickname, String password, UserType userType, Integer entranceYear, Integer grade, EnrollmentStatus enrollmentStatus) {
+    public void reRegister(String nickname, String password, UserType userType, Integer entranceYear, 
+                           Integer grade, EnrollmentStatus enrollmentStatus, AuthProvider provider, String providerId) {
         this.nickname = nickname;
         this.password = password;
         this.userType = userType;
@@ -168,6 +171,10 @@ public class User extends BaseEntity {
         this.enrollmentStatus = enrollmentStatus;
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
+        
+        // 💡 재가입 시 새로운 수단(소셜/로컬)으로 덮어씁니다.
+        this.provider = (provider != null) ? provider : AuthProvider.LOCAL;
+        this.providerId = providerId;
     }
 
     public void updateProfileImage(String profileImageUrl) {
