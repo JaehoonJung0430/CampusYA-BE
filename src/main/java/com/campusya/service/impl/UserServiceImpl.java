@@ -140,6 +140,12 @@ public class UserServiceImpl implements UserService {
             aiImageUrl = character.getSelectionImageUrl();
         }
 
+        // 프라이빗 학생증 내부 Key를 3분짜리 임시 보안 URL로 변환
+        String studentIdPresignedUrl = null;
+        if (user.getStudentIdImageUrl() != null) {
+            studentIdPresignedUrl = s3UploadService.generatePresignedUrl(user.getStudentIdImageUrl());
+        }
+
         return UserResponseDto.builder()
                 .nickname(user.getNickname())
                 .email(user.getEmail())
@@ -149,12 +155,13 @@ public class UserServiceImpl implements UserService {
                 .homeCharacterImageUrl(homeImageUrl)
                 .aiCharacterImageUrl(aiImageUrl)
                 .aiCharacterName(characterName)
-                .role(user.getRole()) // 👈 [핵심] Role 매핑 추가 (누락되어 있었음)
+                .role(user.getRole())
                 .userType(user.getUserType())
                 .entranceYear(user.getEntranceYear())
                 .enrollmentStatus(user.getEnrollmentStatus())
                 .grade(user.getGrade())
                 .departments(user.getDepartments().stream().map(UserDepartmentResponseDto::from).collect(Collectors.toList()))
+                .studentIdImageUrl(studentIdPresignedUrl)
                 .build();
     }
 
@@ -316,6 +323,22 @@ public class UserServiceImpl implements UserService {
         if (oldImageUrl != null && !oldImageUrl.equals(User.DEFAULT_PROFILE_IMAGE_URL)) {
             s3UploadService.deleteFile(oldImageUrl);
         }
+    }
+
+    // 학생증 이미지 갱신 로직 (과거 증빙 보존을 위해 기존 파일 삭제 X)
+    @Transactional
+    @Override
+    public void updateStudentIdImage(MultipartFile imageFile) throws IOException {
+        if (imageFile == null || imageFile.isEmpty()) {
+            throw new IllegalArgumentException("이미지 파일이 비어있습니다.");
+        }
+        User user = getCurrentUser();
+
+        // 1. 프라이빗 버킷에 새 파일 업로드 (퍼블릭 URL이 아닌 '내부 Key' 반환)
+        String newImageKey = s3UploadService.uploadPrivateFile(imageFile, "student-id");
+
+        // 2. User 엔티티의 최신 학생증 필드만 갱신 (기존 S3 파일 유지)
+        user.updateStudentIdImage(newImageKey);
     }
 
     @Transactional

@@ -46,12 +46,16 @@ public class Signature {
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "signer_student_id_image_url")
+    private String signerStudentIdImageUrl;
+
     @Builder
-    public Signature(Petition petition, User user, String message, Boolean isPublic) {
+    public Signature(Petition petition, User user, String message, Boolean isPublic, String signerStudentIdImageUrl) {
         this.petition = petition;
         this.user = user;
         this.message = message;
         // null이 들어오면 기본값 true(공개)로 설정
         this.isPublic = (isPublic != null) ? isPublic : true;
+        this.signerStudentIdImageUrl = signerStudentIdImageUrl;
     }
 }

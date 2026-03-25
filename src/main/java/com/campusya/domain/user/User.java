@@ -20,7 +20,6 @@ import java.util.UUID;
 
 @Entity
 @Getter
-// 💡 [수정] provider와 provider_id의 조합이 중복되지 않도록 복합 유니크(Unique) 인덱스를 설정합니다.
 @Table(name = "users", uniqueConstraints = {
         @UniqueConstraint(name = "uk_provider_provider_id", columnNames = {"provider", "provider_id"})
 })
@@ -66,6 +65,10 @@ public class User extends BaseEntity {
     private String nickname;
     
     private String profileImageUrl;
+
+    // 유저의 가장 최근 학생증 이미지 경로 (Private R2 Key) 저장용
+    @Column(name = "student_id_image_url")
+    private String studentIdImageUrl;
 
     @Column 
     private Integer entranceYear;
@@ -138,7 +141,6 @@ public class User extends BaseEntity {
         this.requiredTotalCredits = 132;
         this.requiredMajorCredits = 50;
         
-        // 💡 신규 파라미터 맵핑. null일 경우 기본값으로 LOCAL(일반 이메일 가입) 처리
         this.provider = (provider != null) ? provider : AuthProvider.LOCAL;
         this.providerId = providerId;
     }
@@ -158,9 +160,6 @@ public class User extends BaseEntity {
         this.deletedAt = LocalDateTime.now();
     }
 
-    /**
-     * [수정] 재가입 시 소셜 정보(provider, providerId)를 함께 업데이트할 수 있도록 지원합니다.
-     */
     public void reRegister(String nickname, String password, UserType userType, Integer entranceYear, 
                            Integer grade, EnrollmentStatus enrollmentStatus, AuthProvider provider, String providerId) {
         this.nickname = nickname;
@@ -172,13 +171,17 @@ public class User extends BaseEntity {
         this.accountStatus = AccountStatus.ACTIVE;
         this.dailyTokenLimit = DEFAULT_DAILY_TOKEN_LIMIT;
         
-        // 💡 재가입 시 새로운 수단(소셜/로컬)으로 덮어씁니다.
         this.provider = (provider != null) ? provider : AuthProvider.LOCAL;
         this.providerId = providerId;
     }
 
     public void updateProfileImage(String profileImageUrl) {
         this.profileImageUrl = profileImageUrl;
+    }
+
+    // 💡 [신규] 학생증 이미지 경로를 갱신하는 비즈니스 로직
+    public void updateStudentIdImage(String studentIdImageUrl) {
+        this.studentIdImageUrl = studentIdImageUrl;
     }
 
     public void updatePassword(String newEncodedPassword) {

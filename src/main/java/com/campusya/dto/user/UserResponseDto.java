@@ -35,7 +35,7 @@ public record UserResponseDto(
         String aiCharacterName,
         
         @Schema(description = "사용자 권한 (USER, STUDENT_COUNCIL, ADMIN)")
-        Role role, // 👈 [추가] 프론트엔드 버튼 노출 제어용
+        Role role,
 
         @Schema(description = "사용자 구분", example = "UNDERGRAD")
         UserType userType,
@@ -50,6 +50,9 @@ public record UserResponseDto(
         EnrollmentStatus enrollmentStatus,
         
         @Schema(description = "등록된 학과 목록")
-        List<UserDepartmentResponseDto> departments
+        List<UserDepartmentResponseDto> departments,
+
+        @Schema(description = "모바일 학생증 이미지 URL (3분 만료 Presigned URL). 미등록 시 null 반환.")
+        String studentIdImageUrl
 ) {
 }
