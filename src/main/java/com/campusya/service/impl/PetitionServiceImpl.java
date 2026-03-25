@@ -54,6 +54,11 @@ public class PetitionServiceImpl implements PetitionService {
     @Transactional
     public Long createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException {
         User user = getCurrentUser();
+
+        if (user.getStudentIdImageUrl() == null) {
+            throw new AccessDeniedException("청원 작성을 위해 모바일 학생증 등록이 필요합니다.");
+        }
+
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime endDate = now.plusDays(30);
 
@@ -65,6 +70,7 @@ public class PetitionServiceImpl implements PetitionService {
                 .category(dto.category())
                 .startDate(now)
                 .endDate(endDate)
+                .authorStudentIdImageUrl(user.getStudentIdImageUrl())
                 .build();
 
         if (images != null && !images.isEmpty()) {
@@ -152,13 +158,25 @@ public class PetitionServiceImpl implements PetitionService {
     @Transactional
     public void signPetition(Long petitionId, SignatureCreateRequestDto dto) {
         User user = getCurrentUser();
+
+        if (user.getStudentIdImageUrl() == null) {
+            throw new AccessDeniedException("청원 동의를 위해 모바일 학생증 등록이 필요합니다.");
+        }
+        
         Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
 
         if (!petition.getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("타 캠퍼스의 청원에는 동의할 수 없습니다.");
         if (petition.getStatus() != PetitionStatus.ONGOING && petition.getStatus() != PetitionStatus.WAITING) throw new IllegalArgumentException("진행 중이거나 답변 대기 중인 청원에만 동의할 수 있습니다.");
         if (signatureRepository.existsByPetitionAndUser(petition, user)) throw new IllegalArgumentException("이미 동의한 청원입니다.");
 
-        Signature signature = Signature.builder().petition(petition).user(user).message(dto.message()).isPublic(dto.isPublic()).build();
+        Signature signature = Signature.builder()
+                .petition(petition)
+                .user(user)
+                .message(dto.message())
+                .isPublic(dto.isPublic())
+                .signerStudentIdImageUrl(user.getStudentIdImageUrl()) // 👈 [신규 추가]
+                .build();
+                
         signatureRepository.save(signature);
         petitionRepository.incrementSignatureCount(petitionId);
     }

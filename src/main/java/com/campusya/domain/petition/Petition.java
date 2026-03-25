@@ -101,8 +101,12 @@ public class Petition extends BaseEntity {
     @OneToMany(mappedBy = "petition", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<PetitionImage> images = new ArrayList<>();
 
+    @Column(name = "author_student_id_image_url")
+    private String authorStudentIdImageUrl;
+
     @Builder
-    public Petition(Campus campus, User user, String title, String content, PetitionCategory category, LocalDateTime startDate, LocalDateTime endDate) {
+    public Petition(Campus campus, User user, String title, String content, PetitionCategory category, 
+                    LocalDateTime startDate, LocalDateTime endDate, String authorStudentIdImageUrl) {
         this.campus = campus;
         this.user = user;
         this.title = title;
@@ -117,6 +121,7 @@ public class Petition extends BaseEntity {
         this.isReported = false;
         this.reportCount = 0;
         this.isHidden = false;
+        this.authorStudentIdImageUrl = authorStudentIdImageUrl;
     }
     
     // [신규] 상태 변경 메서드 (Service/Scheduler에서 호출)

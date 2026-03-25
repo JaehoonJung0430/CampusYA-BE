@@ -55,6 +55,10 @@ public class UserController {
                     
                     앱의 '전역 상태(지갑)'에 저장된 사용자 정보가 오래되었거나,
                     프로필 수정 직후처럼 **정보 갱신**이 필요할 때 호출합니다.
+
+                    **[🚨 프론트엔드 학생증 이미지(studentIdImageUrl) 처리 가이드]**
+                    1. **캐싱 필수**: 3분 뒤 만료(403)되므로, 최초 로드 시 무조건 캐시에 넣고 사용해야 합니다.
+                    2. **Refetch**: 마이페이지에서 '내 학생증' 탭으로 진입할 때는 URL이 만료되었을 수 있으니 API를 다시 호출해 갱신하세요.
                     """
     )
     @ApiResponses(value = {
@@ -199,6 +203,35 @@ public class UserController {
             @RequestParam("image") MultipartFile imageFile
     ) throws IOException {
         userService.updateProfileImage(imageFile);
+        return ResponseEntity.ok().build();
+    }
+
+    // 모바일 학생증 업로드 API
+    @Operation(
+            summary = "내 학생증 이미지 등록/수정",
+            description = """
+                    모바일 학생증 캡처본을 프라이빗 스토리지에 업로드합니다. 마이페이지 및 청원 모달에서 재활용하세요.
+                    
+                    **[🚨 청원 작성/동의 플로우 가이드]**
+                    - 백엔드는 청원 요청 시 학생증 `null` 여부만 확인하여 없으면 에러를 띄웁니다.
+                    - 서버는 학생증의 '최신 여부'를 판단하지 않습니다. 최신 여부는 유저의 판단이며, 유저가 '최신 상태가 맞다'고 하면 바로 청원 작성/동의로 넘어가면 됩니다.
+                    - 유저가 '최신화하겠다'고 할 때 이 API를 호출해 사진을 덮어씌웁니다.
+                    """,
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE)
+            )
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "학생증 이미지 갱신 성공"),
+            @ApiResponse(responseCode = "400", description = "이미지 파일이 비어있는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "413", description = "파일 용량 초과 (10MB 제한)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PatchMapping(value = "/me/student-id", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> updateStudentIdImage(
+            @Schema(description = "업로드할 학생증 이미지 파일 (form-data key: 'image')")
+            @RequestParam("image") MultipartFile imageFile
+    ) throws IOException {
+        userService.updateStudentIdImage(imageFile);
         return ResponseEntity.ok().build();
     }
 
