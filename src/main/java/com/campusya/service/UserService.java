@@ -37,6 +37,8 @@ public interface UserService {
 
     void updateProfileImage(MultipartFile imageFile) throws IOException;
 
+    void updateStudentIdImage(MultipartFile imageFile) throws IOException;
+
     void updatePassword(PasswordUpdateRequestDto dto);
 
     // 내가 스크랩한 공지사항 목록

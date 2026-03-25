@@ -9,6 +9,11 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+import java.time.Duration;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -19,9 +24,13 @@ import java.util.UUID;
 public class S3UploadService {
 
     private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
 
-    @Value("${CLOUD_AWS_S3_BUCKET}") // .env의 키 이름과 일치
+    @Value("${CLOUD_AWS_S3_BUCKET}")
     private String bucketName;
+
+    @Value("${CLOUD_AWS_S3_PRIVATE_BUCKET}")
+    private String privateBucketName;
 
     // 👇 [핵심] R2 조회용 퍼블릭 도메인 주입
     @Value("${R2_PUBLIC_DOMAIN}")
@@ -94,6 +103,62 @@ public class S3UploadService {
         } catch (Exception e) {
             // 삭제 실패가 전체 로직을 망가뜨리지 않도록 로그만 남김
             log.error("R2 파일 삭제 실패: URL={}, Error={}", fileUrl, e.getMessage());
+        }
+    }
+
+    /**
+     * 프라이빗 버킷에 업로드 (학생증 등)
+     * 퍼블릭 URL이 아닌, DB 저장용 '내부 Key 경로'만 반환합니다.
+     */
+    public String uploadPrivateFile(MultipartFile file, String dirName) throws IOException {
+        if (file.isEmpty()) {
+            return null;
+        }
+
+        String originalFileName = file.getOriginalFilename();
+        String extension = (originalFileName != null && originalFileName.contains(".")) 
+                ? originalFileName.substring(originalFileName.lastIndexOf(".")) : "";
+                
+        // 예: student-id/550e8400-e29b-41d4-a716-446655440000.jpg
+        String key = dirName + "/" + UUID.randomUUID() + extension;
+
+        PutObjectRequest putObjectRequest = PutObjectRequest.builder()
+                .bucket(privateBucketName)
+                .key(key)
+                .contentType(file.getContentType())
+                .build();
+
+        s3Client.putObject(putObjectRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+        
+        log.info("Private file uploaded to R2: {}", key);
+        return key; // 퍼블릭 URL이 아닌 Key를 반환!
+    }
+
+    /**
+     * 프라이빗 파일 접근을 위한 3분짜리 임시 URL(Presigned URL) 생성
+     */
+    public String generatePresignedUrl(String key) {
+        if (key == null || key.isEmpty()) {
+            return null;
+        }
+
+        try {
+            GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                    .bucket(privateBucketName)
+                    .key(key)
+                    .build();
+
+            GetObjectPresignRequest getObjectPresignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(Duration.ofMinutes(3)) // 유효시간 3분
+                    .getObjectRequest(getObjectRequest)
+                    .build();
+
+            PresignedGetObjectRequest presignedGetObjectRequest = s3Presigner.presignGetObject(getObjectPresignRequest);
+            return presignedGetObjectRequest.url().toString();
+            
+        } catch (Exception e) {
+            log.error("Presigned URL 생성 실패: Key={}, Error={}", key, e.getMessage());
+            return null;
         }
     }
 }
