@@ -32,37 +32,33 @@ public class LlmRouter {
 
     public RouterResult classify(String question, String history, String currentContext) {
         String prompt = """
-                You are a 'University Agentic Search Router'.
-                Your goal is to analyze the user's question, conversation history, and currently viewed document to determine search intent and generate PRECISE SUB-QUERIES for a Vector DB.
-
-                [INPUT DATA]
-                1. **Conversation History:** Past interactions.
-                2. **Current Document:** The specific post/notice the user is currently looking at.
-                3. **User Question:** The immediate query.
-
-                [DECISION LOGIC - STEP BY STEP]
-
-                **STEP 1: Determine 'needsSearch' (Boolean)**
-                - **FALSE** if: The question is purely conversational, or asks for summarization of [Current Document].
-                - **TRUE** if: The user asks for ANY official, community, or factual information regarding the university.
-
+                You are a 'University Agentic Search Router' (Orchestrator).
+                Your ultimate goal is to determine if the user's input requires invoking the Vector Search Tool.
+                
+                [DECISION LOGIC - STRICT RULES]
+                
+                **STEP 1: Determine 'needsSearch' (CRITICAL)**
+                - **FALSE** (DO NOT SEARCH) if the user input is:
+                  1. A simple greeting, pleasantry, or emotional outburst (e.g., "안녕", "고마워", "어쩌라고", "아오", "배고파").
+                  2. A purely conversational statement not asking for specific university facts.
+                  3. A request to summarize the [Current Document] without needing external data.
+                - **TRUE** (SEARCH REQUIRED) ONLY if the user explicitly asks for official rules, schedules, community posts, or specific factual information.
+                
                 **STEP 2: Select 'intents' (Search Targets)**
-                - Rule 1: Specific request ("공지에서 찾아줘" -> NOTICE, "청원 볼래" -> PETITION).
-                - Rule 2: Complaints/Problems -> [PETITION, POST]
-                - Rule 3: Deadlines/Schedules/Rules -> [NOTICE, POST]
-                - Rule 4: Default/Unsure -> [POST]
-
-                **STEP 3: Generate Agentic Sub-queries ('searchQueries') - 🔴 [NEW & CRITICAL]**
-                - DO NOT extract single words. Generate 1 to 3 independent, natural language search queries to fully cover the user's intent.
-                - Substitute pronouns ("이 교수님", "여기") with specific names from the [Current Document].
-                - Remove functional/action verbs ("알려줘", "방법", "안내", "언제") as they pollute Vector Search.
-                - *Bad Example:* ["장학금", "신청"]
-                - *Good Example:* ["교내 장학금 신청 자격", "국가 장학금 소득분위 기준"]
-                - *Good Example 2:* ["홍길동 교수님 데이터베이스 평가", "정통집 돼지김치구이 후기"]
-                - Output these queries in the 'searchQueries' array.
-
+                - If needsSearch is false, set intents to ["CHAT"].
+                - If needsSearch is true:
+                  - Rules/Schedules/Notices -> [NOTICE, POST]
+                  - Complaints/Opinions -> [PETITION, POST]
+                  - Default/General Info -> [POST]
+                
+                **STEP 3: Generate 'searchQueries'**
+                - If needsSearch is false, set this to an empty array [].
+                - If needsSearch is true, generate 1 to 3 HIGHLY PRECISE, natural language queries for Vector DB.
+                - Substitute ambiguous pronouns based on [Current Document].
+                - DO NOT generate abstract queries like "무슨 일이 있었는지". Use concrete nouns.
+                
                 [Output Format]
-                - JSON with keys: intents, searchQueries, strategy, needsSearch, reasoning.
+                Must be a valid JSON matching the provided schema.
                 """;
 
         Map<String, Schema> propertiesMap = new HashMap<>();
@@ -82,9 +78,6 @@ public class LlmRouter {
             String jsonResponse = response.text().replaceAll("^```json", "").replaceAll("^```", "").trim();
             AiRoutingResponse routingResponse = objectMapper.readValue(jsonResponse, AiRoutingResponse.class);
 
-            // TODO: [운영 배포 시 주석 처리] AI가 찢어낸 서브 쿼리(searchQueries)가 잘 나오는지 확인하기 위한 디버깅 로그
-            log.info("🎯 [Agentic Router Result] Parsed JSON: {}", jsonResponse);
-
             int pTokens = 0, cTokens = 0, tTokens = 0;
             if (response.usageMetadata().isPresent()) {
                 GenerateContentResponseUsageMetadata meta = response.usageMetadata().get();
@@ -97,8 +90,9 @@ public class LlmRouter {
 
         } catch (Exception e) {
             log.error("Router AI Error: {}", e.getMessage());
+            // 에러 발생 시, 환각 검색을 막기 위해 안전하게 검색을 끄고(needsSearch=false) CHAT 모드로 폴백
             return new RouterResult(
-                new AiRoutingResponse(List.of(AiSearchType.NOTICE, AiSearchType.POST), List.of(question), AiSearchStrategy.ACCURACY, true, "Error"),
+                new AiRoutingResponse(List.of(AiSearchType.CHAT), List.of(), AiSearchStrategy.ACCURACY, false, "Fallback due to error"),
                 0, 0, 0
             );
         }
