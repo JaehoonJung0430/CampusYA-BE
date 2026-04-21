@@ -62,14 +62,15 @@ public class Notice extends BaseEntity {
     @ColumnDefault("0")
     private Integer scrapCount = 0;
 
-    @Convert(converter = DoubleListToVectorConverter.class)
-    @Column(columnDefinition = "vector(3072)")
-    @ColumnTransformer(write = "?::vector")
-    private List<Double> embedding;
+    // 청크 방식으로 변경되어 embedding 필드는 제거되었습니다.
+    // @Convert(converter = DoubleListToVectorConverter.class)
+    // @Column(columnDefinition = "vector(3072)")
+    // @ColumnTransformer(write = "?::vector")
+    // private List<Double> embedding;
 
-    public void updateEmbedding(List<Double> embedding) {
-        this.embedding = embedding;
-    }
+    // public void updateEmbedding(List<Double> embedding) {
+    //     this.embedding = embedding;
+    // }
 
     // [Sprint 3] 수정: Builder에 List<Department> 파라미터 추가
     @Builder
@@ -80,7 +81,7 @@ public class Notice extends BaseEntity {
         this.category = category;
         this.summary = summary;
         this.originalUrl = originalUrl;
-        this.embedding = embedding;
+        // this.embedding = embedding;
         this.content = content;
         this.viewCount = 0L;
         this.scrapCount = 0;
