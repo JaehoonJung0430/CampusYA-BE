@@ -17,18 +17,14 @@ public interface BoardRepository extends JpaRepository<Board, Long> {
 
     // [수정] 검색 시에도 게시글이 많은 순으로 정렬 (성능을 위해 LEFT JOIN 사용)
     @Query("SELECT b FROM Board b " +
-           "LEFT JOIN Post p ON p.board = b AND p.isDeleted = false AND p.isHidden = false " +
            "WHERE b.campus.id = :campusId AND LOWER(b.name) LIKE LOWER(CONCAT('%', :name, '%')) " +
-           "GROUP BY b.id " +
-           "ORDER BY COUNT(p.id) DESC, b.name ASC")
+           "ORDER BY b.postCount DESC, b.name ASC")
     List<Board> findByNameContainingOrderByPostCount(@Param("campusId") Long campusId, @Param("name") String name);
 
     // [신규] 게시글이 많은 순으로 게시판 목록 조회
     @Query("SELECT b FROM Board b " +
-           "LEFT JOIN Post p ON p.board = b AND p.isDeleted = false AND p.isHidden = false " +
            "WHERE b.campus.id = :campusId " +
-           "GROUP BY b.id " +
-           "ORDER BY COUNT(p.id) DESC, b.name ASC")
+           "ORDER BY b.postCount DESC, b.name ASC")
     List<Board> findAllByCampusIdOrderByPostCountDesc(@Param("campusId") Long campusId);
 
     List<Board> findAllByCampusIdAndType(Long campusId, BoardType type);

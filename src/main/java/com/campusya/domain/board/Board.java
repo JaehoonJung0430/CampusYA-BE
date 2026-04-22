@@ -40,11 +40,26 @@ public class Board extends BaseEntity {
     // 👇 [신규] 타겟 ID (학과명 '컴퓨터공학과' 또는 학년 '1' 등 저장)
     private String targetId;
 
-    // 👇 [신규] 입력 폼 템플릿 (JSONB)
+    // 👇 [신규] 입력 폼 템플릿 (JSONB) - **기획상 사용 안하기로 결정**
     // 별도 라이브러리 없이 Hibernate 6 기능 사용
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private List<Map<String, Object>> inputTemplate;
+
+    // 반정규화된 게시글 수 컬럼 매핑
+    @Column(nullable = false)
+    private Integer postCount = 0;
+
+    // 게시글 수 동기화를 위한 비즈니스 로직 (캡슐화)
+    public void increasePostCount() {
+        this.postCount++;
+    }
+
+    public void decreasePostCount() {
+        if (this.postCount > 0) {
+            this.postCount--;
+        }
+    }
 
     @Builder
     public Board(Campus campus, String name, String description, BoardType type, String targetId, List<Map<String, Object>> inputTemplate) {
@@ -54,5 +69,6 @@ public class Board extends BaseEntity {
         this.type = (type != null) ? type : BoardType.GENERAL; // 기본값
         this.targetId = targetId;
         this.inputTemplate = inputTemplate;
+        this.postCount = 0;
     }
 }
