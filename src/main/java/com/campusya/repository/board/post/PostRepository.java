@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import com.campusya.dto.board.PostListResponseDto;
 
 import java.util.List;
 import java.util.Optional;
@@ -18,8 +19,17 @@ import java.util.Optional;
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
 
-    // 1. 게시판별 전체 조회 (검색어 없음)
-    Page<Post> findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalse(Long boardId, Pageable pageable);
+    // 1. 게시판별 전체 조회 (최적화)
+    // 👇 [수정됨] SELECT new를 통해 DTO로 바로 받으며, User, Board를 JOIN하여 N+1 방지. 서브쿼리로 첫 번째 이미지 URL 획득.
+    @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
+           "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
+           "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
+           "(SELECT pi.imageUrl FROM PostImage pi WHERE pi.post = p ORDER BY pi.imageOrder ASC LIMIT 1)) " +
+           "FROM Post p " +
+           "JOIN p.board b " +
+           "JOIN p.user u " +
+           "WHERE p.board.id = :boardId AND p.isDeleted = false AND p.isHidden = false")
+    Page<PostListResponseDto> findDtoAllByBoardId(@Param("boardId") Long boardId, Pageable pageable);
 
     // [통합 검색 1] (유저 검색용 - websearch_to_tsquery 유지)
     @Query(value = """
@@ -85,7 +95,15 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Page<Post> searchByCampusIdsAndKeyword(@Param("campusIds") List<Long> campusIds, @Param("keyword") String keyword, Pageable pageable);
 
     // 4. 캠퍼스 전체 조회
-    Page<Post> findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(List<Long> campusIds, Pageable pageable);
+    @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
+           "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
+           "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
+           "(SELECT pi.imageUrl FROM PostImage pi WHERE pi.post = p ORDER BY pi.imageOrder ASC LIMIT 1)) " +
+           "FROM Post p " +
+           "JOIN p.board b " +
+           "JOIN p.user u " +
+           "WHERE b.campus.id IN :campusIds AND p.isDeleted = false AND p.isHidden = false")
+    Page<PostListResponseDto> findDtoAllByCampusIds(@Param("campusIds") List<Long> campusIds, Pageable pageable);
 
     // 5. 최신글 조회
     Optional<Post> findTopByBoardAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(Board board);
@@ -118,7 +136,15 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<VectorSearchResult> findByVectorSimilarity(@Param("embedding") String embedding, @Param("campusIds") List<Long> campusIds);
 
     // 8. 인기글 조회
-    Page<Post> findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalse(int likeCount, Pageable pageable);
+    @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
+           "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
+           "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
+           "(SELECT pi.imageUrl FROM PostImage pi WHERE pi.post = p ORDER BY pi.imageOrder ASC LIMIT 1)) " +
+           "FROM Post p " +
+           "JOIN p.board b " +
+           "JOIN p.user u " +
+           "WHERE p.likeCount >= :minLikeCount AND p.isDeleted = false AND p.isHidden = false")
+    Page<PostListResponseDto> findDtoHotPosts(@Param("minLikeCount") int minLikeCount, Pageable pageable);
 
     // 9. 내가 쓴 글 조회
     Page<Post> findAllByUserAndIsDeletedFalseAndIsHiddenFalseOrderByCreatedAtDesc(User user, Pageable pageable);
@@ -157,4 +183,28 @@ public interface PostRepository extends JpaRepository<Post, Long> {
         WHERE ranked.rn = 1
     """, nativeQuery = true)
     List<Post> findLatestPostsByBoardIds(@Param("boardIds") List<Long> boardIds);
+
+    // 👇 [추가해야 할 검색 쿼리 1] 통합 검색 (게시판별)
+    @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
+           "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
+           "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
+           "(SELECT pi.imageUrl FROM PostImage pi WHERE pi.post = p ORDER BY pi.imageOrder ASC LIMIT 1)) " +
+           "FROM Post p " +
+           "JOIN p.board b " +
+           "JOIN p.user u " +
+           "WHERE p.board.id = :boardId AND p.isDeleted = false AND p.isHidden = false " +
+           "AND (p.title LIKE %:keyword% OR p.content LIKE %:keyword%)")
+    Page<PostListResponseDto> searchDtoByBoardIdAndKeyword(@Param("boardId") Long boardId, @Param("keyword") String keyword, Pageable pageable);
+
+    // 👇 [추가해야 할 검색 쿼리 2] 통합 검색 (캠퍼스 전체)
+    @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
+           "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
+           "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
+           "(SELECT pi.imageUrl FROM PostImage pi WHERE pi.post = p ORDER BY pi.imageOrder ASC LIMIT 1)) " +
+           "FROM Post p " +
+           "JOIN p.board b " +
+           "JOIN p.user u " +
+           "WHERE b.campus.id IN :campusIds AND p.isDeleted = false AND p.isHidden = false " +
+           "AND (p.title LIKE %:keyword% OR p.content LIKE %:keyword%)")
+    Page<PostListResponseDto> searchDtoByCampusIdsAndKeyword(@Param("campusIds") List<Long> campusIds, @Param("keyword") String keyword, Pageable pageable);
 }

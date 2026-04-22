@@ -86,31 +86,53 @@ public class PostServiceImpl implements PostService {
         return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(orders));
     }
 
+    @Transactional
     @Override
     public Page<PostListResponseDto> searchPosts(Long boardId, String query, Pageable pageable) {
         User user = getCurrentUser();
         Long userCampusId = user.getCampus().getId();
         List<Long> targetCampusIds = Collections.singletonList(userCampusId);
-        Page<Post> posts;
+        
+        // 👇 [수정됨] Entity 전체가 아닌 DTO로 직접 페이징하여 받아옴
+        Page<PostListResponseDto> dtos;
 
         if (boardId != null) {
             Board board = boardRepository.findById(boardId).orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
             if (!board.getCampus().getId().equals(userCampusId)) throw new AccessDeniedException("해당 게시판에 접근할 권한이 없습니다. (타 캠퍼스)");
+            
             if (query == null || query.isBlank()) {
-                posts = postRepository.findAllByBoardIdAndIsDeletedFalseAndIsHiddenFalse(boardId, pageable);
+                dtos = postRepository.findDtoAllByBoardId(boardId, pageable);
             } else {
-                Pageable nativePageable = convertToNativeQueryPageable(pageable);
-                posts = postRepository.searchByBoardIdAndKeyword(boardId, query, nativePageable);
+                // 네이티브 쿼리가 아닌 JPQL을 타게 되므로 pageable을 변환 없이 그대로 넘깁니다.
+                dtos = postRepository.searchDtoByBoardIdAndKeyword(boardId, query, pageable);
             }
         } else {
             if (query == null || query.isBlank()) {
-                posts = postRepository.findAllByBoard_Campus_IdInAndIsDeletedFalseAndIsHiddenFalse(targetCampusIds, pageable);
+                dtos = postRepository.findDtoAllByCampusIds(targetCampusIds, pageable);
             } else {
-                Pageable nativePageable = convertToNativeQueryPageable(pageable);
-                posts = postRepository.searchByCampusIdsAndKeyword(targetCampusIds, query, nativePageable);
+                dtos = postRepository.searchDtoByCampusIdsAndKeyword(targetCampusIds, query, pageable);
             }
         }
-        return convertToDtoWithStatus(posts, user);
+        return attachStatusToDto(dtos, user);
+    }
+
+    // 👇 [신규 추가] 이미 변환된 DTO 리스트에 유저의 좋아요/스크랩 상태만 덧씌우는 메서드
+    private Page<PostListResponseDto> attachStatusToDto(Page<PostListResponseDto> dtos, User user) {
+        Set<Long> likedPostIds = new HashSet<>(postLikeRepository.findLikedPostIdsByUser(user));
+        Set<Long> scrappedPostIds = new HashSet<>(postScrapRepository.findScrappedPostIdsByUser(user));
+        
+        return dtos.map(dto -> {
+            boolean isLiked = likedPostIds.contains(dto.postId());
+            boolean isScrapped = scrappedPostIds.contains(dto.postId());
+            
+            // Record 타입이므로 기존 값을 유지한 채 새로운 상태값으로 복사하여 반환
+            return new PostListResponseDto(
+                    dto.postId(), dto.boardId(), dto.boardName(), dto.title(), dto.preview(),
+                    dto.authorNickname(), dto.authorProfileImageUrl(), dto.likeCount(),
+                    dto.commentCount(), dto.scrapCount(), dto.isAnonymous(), dto.thumbnailUrl(),
+                    dto.createdAt(), isLiked, isScrapped, dto.metadata()
+            );
+        });
     }
 
     private Page<PostListResponseDto> convertToDtoWithStatus(Page<Post> posts, User user) {
@@ -166,6 +188,7 @@ public class PostServiceImpl implements PostService {
             }
         }
         Post savedPost = postRepository.save(newPost);
+        board.increasePostCount();
         return PostCreateResponseDto.builder().postId(savedPost.getId()).build();
     }
 
@@ -189,13 +212,16 @@ public class PostServiceImpl implements PostService {
         Post post = postRepository.findById(postId).orElseThrow(() -> new IllegalArgumentException("게시글 정보를 찾을 수 없습니다."));
         if (!post.getUser().getId().equals(currentUser.getId())) throw new AccessDeniedException("게시글을 삭제할 권한이 없습니다.");
         post.delete();
+        post.getBoard().decreasePostCount();
     }
 
+    @Transactional
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
         User user = getCurrentUser();
-        Page<Post> posts = postRepository.findAllByLikeCountGreaterThanEqualAndIsDeletedFalseAndIsHiddenFalse(10, pageable);
-        return convertToDtoWithStatus(posts, user);
+        // 👇 [수정됨] DTO Projection 쿼리 호출 및 최적화된 상태 부착 로직 적용
+        Page<PostListResponseDto> dtos = postRepository.findDtoHotPosts(10, pageable);
+        return attachStatusToDto(dtos, user);
     }
     
     @Override
