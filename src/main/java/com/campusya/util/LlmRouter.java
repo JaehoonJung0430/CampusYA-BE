@@ -53,9 +53,12 @@ public class LlmRouter {
                 
                 **STEP 3: Generate 'searchQueries'**
                 - If needsSearch is false, set this to an empty array [].
-                - If needsSearch is true, generate 1 to 3 HIGHLY PRECISE, natural language queries for Vector DB.
+                - If needsSearch is true, generate 1 to 5 HIGHLY PRECISE, natural language queries for Vector DB.
                 - Substitute ambiguous pronouns based on [Current Document].
                 - DO NOT generate abstract queries like "무슨 일이 있었는지". Use concrete nouns.
+                - Expand key domain terms with synonyms and related expressions when generating searchQueries.
+                (e.g., "교환학생" → "방문학생", "자매대학", "Outbound")
+                - Include multiple variations across queries to improve recall.
                 
                 [Output Format]
                 Must be a valid JSON matching the provided schema.
