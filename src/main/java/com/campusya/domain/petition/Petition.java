@@ -1,6 +1,5 @@
 package com.campusya.domain.petition;
 
-import com.campusya.config.converter.DoubleListToVectorConverter;
 import com.campusya.domain.common.BaseEntity;
 import com.campusya.domain.enums.PetitionCategory;
 import com.campusya.domain.enums.PetitionStatus;
@@ -12,7 +11,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
-import org.hibernate.annotations.ColumnTransformer;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -93,11 +91,6 @@ public class Petition extends BaseEntity {
     @ColumnDefault("false")
     private Boolean isHidden = false;
 
-    @Convert(converter = DoubleListToVectorConverter.class)
-    @Column(columnDefinition = "vector(3072)")
-    @ColumnTransformer(write = "?::vector")
-    private List<Double> embedding;
-
     @OneToMany(mappedBy = "petition", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<PetitionImage> images = new ArrayList<>();
 
@@ -158,7 +151,4 @@ public class Petition extends BaseEntity {
         }
     }
 
-    public void updateEmbedding(List<Double> embedding) {
-        this.embedding = embedding;
-    }
 }

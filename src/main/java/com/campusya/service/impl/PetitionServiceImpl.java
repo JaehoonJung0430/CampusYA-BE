@@ -42,7 +42,7 @@ public class PetitionServiceImpl implements PetitionService {
     private final SignatureRepository signatureRepository;
     private final UserRepository userRepository;
     private final S3UploadService s3UploadService;
-    private final DocumentChunkRepository documentChunkRepository; // 🔴 신규 주입
+    private final DocumentChunkRepository documentChunkRepository;
     private final AiService aiService;
 
     private User getCurrentUser() {
@@ -88,9 +88,9 @@ public class PetitionServiceImpl implements PetitionService {
             }
         }
         
-        petitionRepository.save(petition); // save 호출 시 ID 생성됨
+        petitionRepository.save(petition); 
 
-        // 🔴 [핵심 변경] 청크 단위로 쪼개어 임베딩 저장
+        // AI 청크 단위로 쪼개어 임베딩 저장 (문서 기반 벡터화 유지)
         try {
             String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
             List<String> chunks = aiService.chunkText(textToEmbed, 400);
@@ -115,38 +115,35 @@ public class PetitionServiceImpl implements PetitionService {
         return petition.getId(); 
     }
 
-    // ... (이하 조회 로직 및 서명 로직은 100% 동일하게 유지됨) ...
-
     @Override
     public Page<PetitionResponseDto> getPetitions(PetitionStatus status, PetitionCategory category, String query, Pageable pageable) {
         User user = getCurrentUser();
         List<Long> campusIds = Collections.singletonList(user.getCampus().getId());
         
-        Page<Petition> result;
-        if(query != null && !query.isBlank()) {
-            result = petitionRepository.searchPetitions(campusIds, query, status, category, pageable);
-        } else if (status != null && category != null) {
-            result = petitionRepository.findAllByCampusIdInAndStatusAndCategory(campusIds, status, category, pageable);
-        } else if (status != null) {
-            result = petitionRepository.findAllByCampusIdInAndStatus(campusIds, status, pageable);
-        } else if (category != null) {
-            result = petitionRepository.findAllByCampusIdInAndCategory(campusIds, category, pageable);
-        } else {
-            result = petitionRepository.findAllByCampusIdIn(campusIds, pageable);
-        }
-        return result.map(PetitionResponseDto::fromForList);
+        // 🚀 [최적화 1] 더러웠던 if-else 분기 제거 및 QueryDSL 통합 쿼리 호출
+        // DB 단에서 DTO를 즉시 생성하므로, 엔티티 로딩으로 인한 오버패칭 및 N+1 원천 차단
+        Page<PetitionListQueryDto> queryResult = petitionRepository.searchPetitionsOptimized(
+                campusIds, query, status, category, pageable
+        );
+        
+        // 새로 추가된 DTO 맵핑 메서드로 변환 반환
+        return queryResult.map(PetitionResponseDto::fromQueryDto);
     }
 
     @Override
     @Transactional
     public PetitionResponseDto getPetitionDetail(Long petitionId) {
         User user = getCurrentUser();
-        Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+        Petition petition = petitionRepository.findById(petitionId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
 
-        if (!petition.getCampus().getId().equals(user.getCampus().getId())) throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
+        if (!petition.getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
+        }
 
+        // 🚀 [최적화 2] 뷰 카운트를 증가시키기 위한 불필요한 Double DB I/O (재조회) 차단
+        // 원자적(Atomic) 업데이트 쿼리를 실행하되, 이미 1차 캐시에 로드된 엔티티 객체를 재조회하지 않고 응답에 사용
         petitionRepository.incrementViewCount(petitionId);
-        petition = petitionRepository.findById(petitionId).orElseThrow();
         
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
         boolean isMine = petition.getUser().getId().equals(user.getId());
@@ -174,7 +171,7 @@ public class PetitionServiceImpl implements PetitionService {
                 .user(user)
                 .message(dto.message())
                 .isPublic(dto.isPublic())
-                .signerStudentIdImageUrl(user.getStudentIdImageUrl()) // 👈 [신규 추가]
+                .signerStudentIdImageUrl(user.getStudentIdImageUrl())
                 .build();
                 
         signatureRepository.save(signature);
