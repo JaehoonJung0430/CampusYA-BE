@@ -17,25 +17,10 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Repository
-public interface PetitionRepository extends JpaRepository<Petition, Long> {
+public interface PetitionRepository extends JpaRepository<Petition, Long>, PetitionRepositoryCustom {
 
-    // 1. 목록 조회
-    Page<Petition> findAllByCampusIdIn(List<Long> campusIds, Pageable pageable);
-    Page<Petition> findAllByCampusIdInAndStatus(List<Long> campusIds, PetitionStatus status, Pageable pageable);
-    Page<Petition> findAllByCampusIdInAndCategory(List<Long> campusIds, PetitionCategory category, Pageable pageable);
-    Page<Petition> findAllByCampusIdInAndStatusAndCategory(List<Long> campusIds, PetitionStatus status, PetitionCategory category, Pageable pageable);
-
-    // 2. 검색
-    @Query("SELECT p FROM Petition p " +
-            "WHERE p.campus.id IN :campusIds " +
-            "AND (LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.content) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
-            "AND (:status IS NULL OR p.status = :status) " +
-            "AND (:category IS NULL OR p.category = :category)")
-    Page<Petition> searchPetitions(@Param("campusIds") List<Long> campusIds, 
-                                   @Param("keyword") String keyword, 
-                                   @Param("status") PetitionStatus status, 
-                                   @Param("category") PetitionCategory category, 
-                                   @Param("pageable") Pageable pageable);
+    // ❌ [삭제 대상] 기존의 비효율적인 동적 쿼리 메서드들 (findAllBy... 등) 및 searchPetitions 메서드는 이제 불필요하므로 삭제하셔도 됩니다.
+    // QueryDSL을 적용한 searchPetitionsOptimized 메서드 하나로 모두 통합됩니다.
 
     // 3. 만료 조회
     @Query("SELECT p FROM Petition p WHERE p.status = 'ONGOING' AND p.endDate < :now")
@@ -53,7 +38,7 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
     // (1) 마이페이지용
     Page<Petition> findAllByUserOrderByCreatedAtDesc(User user, Pageable pageable);
 
-    // (2) AI RAG용: FTS 키워드 검색 - 수정됨 (문법 오류 수정)
+    // (2) AI RAG용: FTS 키워드 검색
     @Query(value = "SELECT * FROM petition p " +
             "WHERE p.campus_id IN (:campusIds) " +
             "AND to_tsvector('simple', COALESCE(p.title, '') || ' ' || COALESCE(p.content, '')) " +
@@ -63,7 +48,7 @@ public interface PetitionRepository extends JpaRepository<Petition, Long> {
             nativeQuery = true)
     List<Petition> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // (3) AI RAG용: 벡터 유사도 검색
+    // (3) AI RAG용: 벡터 유사도 검색 (벡터 컬럼을 분리했다면 이 메서드도 수정 대상입니다)
     @Query(value = "SELECT p.petition_id AS id, (p.embedding <-> cast(:embedding as vector)) AS distance " +
             "FROM petition p " +
             "WHERE p.campus_id IN (:campusIds) " +

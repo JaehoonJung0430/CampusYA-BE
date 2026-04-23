@@ -33,7 +33,7 @@ public record PetitionResponseDto(
         @Schema(description = "작성자 (항상 '익명' 반환)") 
         String authorNickname,
         
-        @Schema(description = "청원 생성일 (작성일)") // 👈 [추가]
+        @Schema(description = "청원 생성일 (작성일)")
         LocalDateTime createdAt,
 
         @Schema(description = "시작일") LocalDateTime startDate,
@@ -42,10 +42,10 @@ public record PetitionResponseDto(
         
         @Schema(description = "답변 내용") String answerContent,
         
-        @Schema(description = "답변 등록일 (답변이 없으면 null)") // 👈 [추가]
+        @Schema(description = "답변 등록일 (답변이 없으면 null)")
         LocalDateTime answeredAt,
 
-        @Schema(description = "답변 수정일 (null이 아니면 프론트엔드에서 '수정됨' 라벨 표시)") // 👈 [추가] Swagger 명시
+        @Schema(description = "답변 수정일 (null이 아니면 프론트엔드에서 '수정됨' 라벨 표시)")
         LocalDateTime answerUpdatedAt,
 
         @Schema(description = "내가 동의했는지 여부") boolean isAgreed,
@@ -63,8 +63,6 @@ public record PetitionResponseDto(
     // [공통 로직] 기본 정보 계산
     private static PetitionResponseDtoBuilder baseBuilder(Petition petition, boolean isAgreed, String mySignatureMessage, boolean isMine) {
         long daysLeft = ChronoUnit.DAYS.between(LocalDateTime.now(), petition.getEndDate());
-        // daysLeft가 음수면 0으로 처리 (선택사항, 일단 그대로 둠)
-        
         double percentage = (double) petition.getSignatureCount() / petition.getSignatureGoal() * 100.0;
 
         String thumbnailUrl = null;
@@ -84,20 +82,20 @@ public record PetitionResponseDto(
                 .signatureGoal(petition.getSignatureGoal())
                 .percentage(Math.min(percentage, 100.0))
                 .authorNickname("익명")
-                .createdAt(petition.getCreatedAt()) // 👈 [추가] BaseEntity에서 가져옴
+                .createdAt(petition.getCreatedAt())
                 .startDate(petition.getStartDate())
                 .endDate(petition.getEndDate())
-                .daysLeft(daysLeft)
+                .daysLeft(Math.max(daysLeft, 0)) // 음수 방지 처리
                 .answerContent(petition.getAnswerContent())
-                .answeredAt(petition.getAnsweredAt())       // 👈 [추가]
-                .answerUpdatedAt(petition.getAnswerUpdatedAt()) // 👈 [추가]
+                .answeredAt(petition.getAnsweredAt())
+                .answerUpdatedAt(petition.getAnswerUpdatedAt())
                 .isAgreed(isAgreed)
                 .mySignatureMessage(mySignatureMessage)
                 .isMine(isMine)
                 .thumbnailUrl(thumbnailUrl);
     }
 
-    // 1. [목록용]
+    // 1. [기존 유지] 단순 변환용
     public static PetitionResponseDto fromForList(Petition petition) {
         String cleanedContent = petition.getContent().replaceAll("\\s+", " ").trim();
         String preview = cleanedContent.length() > 100 ? cleanedContent.substring(0, 100) + "..." : cleanedContent;
@@ -120,6 +118,31 @@ public record PetitionResponseDto(
                 .content(petition.getContent())
                 .imageUrls(imageUrls)
                 .preview(null)
+                .build();
+    }
+
+    // 3. [신규/최적화] QueryDSL DTO 전용 맵핑 (메모리 로드 방지)
+    public static PetitionResponseDto fromQueryDto(PetitionListQueryDto dto) {
+        long daysLeft = ChronoUnit.DAYS.between(LocalDateTime.now(), dto.getEndDate());
+        double percentage = (double) dto.getSignatureCount() / dto.getSignatureGoal() * 100.0;
+
+        return PetitionResponseDto.builder()
+                .petitionId(dto.getPetitionId())
+                .title(dto.getTitle())
+                .preview(dto.getPreview()) // DB에서 이미 잘라온 preview 매핑
+                .category(dto.getCategory())
+                .status(dto.getStatus())
+                .signatureCount(dto.getSignatureCount())
+                .signatureGoal(dto.getSignatureGoal())
+                .percentage(Math.min(percentage, 100.0))
+                .authorNickname("익명")
+                .createdAt(dto.getCreatedAt())
+                .startDate(dto.getStartDate())
+                .endDate(dto.getEndDate())
+                .daysLeft(Math.max(daysLeft, 0))
+                .isAgreed(false) // 목록에서는 동의 여부 로드하지 않음 (N+1 방지)
+                .isMine(false)
+                .thumbnailUrl(dto.getThumbnailUrl()) // JOIN으로 가져온 썸네일 매핑
                 .build();
     }
 }
