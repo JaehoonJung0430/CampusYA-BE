@@ -33,6 +33,10 @@ logging:
   level:
     org.springframework.security: DEBUG
     org.springframework.web.cors: DEBUG
+    com.campusya.service.impl: DEBUG
+    com.campusya.util.LlmRouter: DEBUG # debug는 배포 시 무조건 주석 처리하기
+
+    root: INFO # 배포용
 
 ai:
   google:
