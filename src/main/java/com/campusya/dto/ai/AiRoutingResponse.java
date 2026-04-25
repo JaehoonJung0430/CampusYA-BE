@@ -7,8 +7,8 @@ import java.util.List;
 
 public record AiRoutingResponse(
         List<AiSearchType> intents,
-        // 🔴 [수정] 단일 키워드(keywords)에서 복수형 검색 쿼리(searchQueries)로 변경
-        List<String> searchQueries, 
+        List<String> searchQueries, // 기존: 벡터 검색용 문장 (예: "교환학생 자매대학 파견 조건")
+        List<String> keywords,      // 🔴 [신규 추가] GIN 인덱스용 핵심 명사 (예: ["교환학생", "파견", "자매대학"])
         AiSearchStrategy strategy,
         boolean needsSearch,
         String reasoning
