@@ -323,20 +323,30 @@ public class AiServiceImpl implements AiService {
         String recentHistory = getHierarchicalContext(userMessage);
         RetrievedContext specificContext = resolveSpecificContext(chatRoom, dto.refNoticeId(), dto.refPostId(), dto.refPetitionId());
         
+        // 👇 [핵심 수정] 비동기 스레드로 진입하기 전(트랜잭션 활성 상태), Lazy Loading을 유발하는 데이터를 순수 문자열(String)로 모두 추출합니다.
+        final String userSchoolName = user.getCampus().getSchool().getName();
+        final String userCampusName = user.getCampus().getName();
+        final String userDetailContextStr = getUserAcademicContext(user);
+        
+        Character character = chatRoom.getCharacter();
+        final String characterName = character != null ? character.getName() : "캠비";
+        final String characterTone = character != null ? character.getTone() : "반말";
+        // ------------------------------------------------------------------------------------------------------------------------
+
         SseEmitter emitter = new SseEmitter(3 * 60 * 1000L);
 
         aiTaskExecutor.execute(() -> {
             try {
-                // 👇 [수정] 라우터에게 보낼 Context에 현재 날짜와 사용자 학과 정보를 주입합니다.
                 LocalDate today = LocalDate.now();
                 int currentYear = today.getYear();
                 int currentMonth = today.getMonthValue();
                 String currentSemester = (currentMonth >= 3 && currentMonth <= 8) ? "1학기" : "2학기";
                 
+                // 👇 [수정] 추출해둔 String 변수를 안전하게 사용합니다.
                 String systemAndUserContextForRouter = String.format(
                     "[시스템 시간] %d년 %d월 %d일 (%d학년도 %s)\n[사용자 소속] %s %s\n", 
                     currentYear, currentMonth, today.getDayOfMonth(), currentYear, currentSemester,
-                    user.getCampus().getSchool().getName(), user.getCampus().getName()
+                    userSchoolName, userCampusName
                 );
                 
                 String documentContext = buildRouterContext(specificContext);
@@ -358,7 +368,6 @@ public class AiServiceImpl implements AiService {
                             "Force search"
                     );
                 } else {
-                    // 👇 [수정] 이제 라우터는 학과와 날짜 정보를 모두 알고 판단합니다.
                     LlmRouter.RouterResult routerResult = llmRouter.classify(dto.question(), recentHistory, currentContextForRouter);
                     routing = routerResult.response();
                     routerPTokens = routerResult.promptTokens();
@@ -375,12 +384,13 @@ public class AiServiceImpl implements AiService {
                 }
 
                 RetrievedContext normalizedContext = combineContexts(specificContext, ragResult);
-
-                // 🚨 [삭제] 기존에 있던 Phase 1: ID 정규화 (temporaryId 덮어씌우는 부분) 로직은 완전히 삭제했습니다.
-
                 boolean hasSpecificContext = (specificContext != null);
 
-                String basePrompt = buildFinalPrompt(user, chatRoom, recentHistory, normalizedContext, dto.question(), routing.needsSearch(), hasSpecificContext);
+                // 👇 [수정] 객체 대신 미리 추출한 String 값들을 넘겨줍니다.
+                String basePrompt = buildFinalPrompt(
+                        characterName, characterTone, userSchoolName, userCampusName, userDetailContextStr,
+                        recentHistory, normalizedContext, dto.question(), routing.needsSearch(), hasSpecificContext
+                );
                 
                 String finalPrompt = basePrompt + """
                         
@@ -481,13 +491,13 @@ public class AiServiceImpl implements AiService {
                 .map(query -> CompletableFuture.supplyAsync(() -> {
                     List<Double> vector = generateEmbedding(query);
                     if (vector != null) {
+                        // 👇 [수정] DB 단에 쿼터제(8/8/4)가 박혀있으므로 limit 파라미터가 빠졌습니다.
                         return documentChunkRepository.findByHybridSearch(
                                 vector.toString(), 
                                 keywordArray, 
                                 targetSourceTypes, 
                                 noticeScopeIds, 
-                                communityScopeIds, 
-                                15);
+                                communityScopeIds);
                     }
                     return Collections.<ChunkSearchResult>emptyList();
                 }, aiTaskExecutor))
@@ -498,24 +508,40 @@ public class AiServiceImpl implements AiService {
                 .flatMap(List::stream)
                 .collect(Collectors.toList());
 
-        // 👇 [수정 1] 중복 필터링 강화: 동일한 원본 문서(sourceType + sourceId)에서는 
-        // 본문(content)이 다르더라도 가장 점수가 좋은(Distance가 낮은) 베스트 청크 1개만 살립니다.
-        Map<String, ChunkSearchResult> uniqueCandidates = new HashMap<>();
+        // 👇 [수정 1] 여러 검색어로 인해 발생한 중복 제거 (동일 문서 번호 중 가장 좋은 점수 1개만 살림)
+        Map<String, ChunkSearchResult> uniqueMap = new HashMap<>();
         for (ChunkSearchResult res : rawResults) {
-            String key = res.getSourceType() + "-" + res.getSourceId(); // content.hashCode() 제거
-            if (!uniqueCandidates.containsKey(key) || uniqueCandidates.get(key).getDistance() > res.getDistance()) {
-                uniqueCandidates.put(key, res);
+            String key = res.getSourceType() + "-" + res.getSourceId();
+            if (!uniqueMap.containsKey(key) || uniqueMap.get(key).getDistance() > res.getDistance()) {
+                uniqueMap.put(key, res);
             }
         }
 
-        List<ChunkSearchResult> sortedCandidates = uniqueCandidates.values().stream()
-                .sorted(Comparator.comparingDouble(ChunkSearchResult::getDistance))
-                .collect(Collectors.toList());
+        // 👇 [수정 2] 소스 타입별로 분리 및 정렬
+        List<ChunkSearchResult> notices = new ArrayList<>();
+        List<ChunkSearchResult> posts = new ArrayList<>();
+        List<ChunkSearchResult> petitions = new ArrayList<>();
 
-        int limit = Math.min(20, sortedCandidates.size());
-        List<ChunkSearchResult> topCandidates = sortedCandidates.subList(0, limit);
+        for (ChunkSearchResult res : uniqueMap.values()) {
+            if ("NOTICE".equals(res.getSourceType())) notices.add(res);
+            else if ("POST".equals(res.getSourceType())) posts.add(res);
+            else if ("PETITION".equals(res.getSourceType())) petitions.add(res);
+        }
 
-        // 👇 [신규 추가] 하이브리드 검색으로 뽑힌 상위 후보(최대 20개) 디버그 로깅
+        notices.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
+        posts.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
+        petitions.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
+
+        // 👇 [수정 3] 최종 쿼터제 할당 (NOTICE: 최대 8개, POST: 최대 8개, PETITION: 최대 4개)
+        List<ChunkSearchResult> topCandidates = new ArrayList<>();
+        topCandidates.addAll(notices.subList(0, Math.min(8, notices.size())));
+        topCandidates.addAll(posts.subList(0, Math.min(8, posts.size())));
+        topCandidates.addAll(petitions.subList(0, Math.min(4, petitions.size())));
+
+        // AI에게 점수 순으로 깔끔하게 전달하기 위해 전체를 다시 한번 정렬
+        topCandidates.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
+
+        // 👇 하이브리드 검색으로 뽑힌 상위 후보 디버그 로깅
         if (log.isDebugEnabled()) {
             log.debug("📚 [Hybrid Search] DB에서 추출된 상위 후보 {}개 (Re-ranking 전):", topCandidates.size());
             for (int i = 0; i < topCandidates.size(); i++) {
@@ -851,9 +877,8 @@ public class AiServiceImpl implements AiService {
         } catch (Exception e) { log.error("Title Gen Error", e); }
     }
 
-    private String buildFinalPrompt(User user, AiChatRoom room, String history, RetrievedContext combinedResult, String question, boolean isSchoolQuery, boolean hasSpecificContext) {
-        Character c = room.getCharacter();
-        String userDetailContext = getUserAcademicContext(user); 
+    private String buildFinalPrompt(String characterName, String characterTone, String userSchoolName, String userCampusName, String userDetailContextStr, 
+                                    String history, RetrievedContext combinedResult, String question, boolean isSchoolQuery, boolean hasSpecificContext) {
         
         LocalDate today = LocalDate.now();
         int currentYear = today.getYear();
@@ -867,14 +892,13 @@ public class AiServiceImpl implements AiService {
             currentYear, currentMonth, today.getDayOfMonth(), 
             currentYear, currentSemester,
             nextSemesterYear, nextSemester,
-            user.getCampus().getSchool().getName(), user.getCampus().getName(),
-            userDetailContext
+            userSchoolName, userCampusName,
+            userDetailContextStr
         );
         
-        String persona = String.format("너의 이름은 '%s'이고, '%s' 말투를 쓰는 학교의 '다정하고 똑똑한 선배'야. 기계적인 AI 봇처럼 굴지 말고, 진짜 선배처럼 자연스럽고 직접적으로 핵심을 말해줘.", c.getName(), c.getTone());
+        String persona = String.format("너의 이름은 '%s'이고, '%s' 말투를 쓰는 학교의 '다정하고 똑똑한 선배'야. 기계적인 AI 봇처럼 굴지 말고, 진짜 선배처럼 자연스럽고 직접적으로 핵심을 말해줘.", characterName, characterTone);
         String ragSection;
         
-        // 👇 [수정] specificContext 유무에 따라 선배의 답변 지침을 세밀하게 분기합니다.
         if (hasSpecificContext) {
             ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 후배가 [현재 보고 있는 문서]에 대해 물어본다면 그 내용을 최우선으로 설명해.\n2. 내용이 부족하거나 다른 정보를 물어보면 [추가 참고 자료]를 활용해 대답해.\n3. 출처 번호를 반드시 <cite> 태그로 달아줘.", combinedResult.contextString());
         } else if (!combinedResult.sources().isEmpty()) {
