@@ -26,7 +26,7 @@ public class LlmRouter {
 
     private final Client client;
     private final ObjectMapper objectMapper;
-    private static final String ROUTER_MODEL = "gemini-2.0-flash-lite";
+    private static final String ROUTER_MODEL = "gemini-2.5-flash-lite";
 
     public record RouterResult(AiRoutingResponse response, int promptTokens, int completionTokens, int totalTokens) {}
 

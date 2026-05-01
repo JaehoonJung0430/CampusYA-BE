@@ -44,7 +44,7 @@ ai:
     location: "us-central1" # 호출 주소 서울로 하면 자꾸 에러 나서 변경
     credentials-path: "service-account-key.json"
     chat:
-      model-name: "gemini-2.0-flash"
+      model-name: "gemini-2.5-flash"
 
 # --- Storage (Cloudflare R2 - AWS S3 호환) ---
 CLOUD_AWS_S3_ENDPOINT: ${CLOUD_AWS_S3_ENDPOINT}
