@@ -79,7 +79,7 @@ public class AiServiceImpl implements AiService {
     private final Random random = new Random();
     private final SchoolServiceImpl schoolService;
     
-    private static final String TITLE_GENERATION_MODEL = "gemini-2.0-flash-lite";
+    private static final String TITLE_GENERATION_MODEL = "gemini-2.5-flash-lite";
     private static final String EMBEDDING_MODEL = "gemini-embedding-001";
     private static final String CURRENT_PROMPT_VERSION = "v2.2_rag_rerank_with_history";
 
@@ -866,7 +866,7 @@ public class AiServiceImpl implements AiService {
             Thread.sleep(2000);
             AiChatRoom room = aiChatRoomRepository.findById(chatRoomId).orElse(null);
             if (room == null || !"새로운 대화".equals(room.getTitle())) return;
-            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 15자 이내 명사형, 따옴표 제외, 단 하나만 생성.\n질문: " + firstQuestion;
+            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 30자 이내, 따옴표 제외, 단 하나만 생성, 특수문자 없이 제목만 응답할 것.\n질문: " + firstQuestion;
             long startTime = System.currentTimeMillis();
             GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
             long latency = System.currentTimeMillis() - startTime;
