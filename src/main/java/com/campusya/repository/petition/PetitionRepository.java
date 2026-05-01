@@ -19,19 +19,20 @@ import java.util.List;
 @Repository
 public interface PetitionRepository extends JpaRepository<Petition, Long>, PetitionRepositoryCustom {
 
-    // ❌ [삭제 대상] 기존의 비효율적인 동적 쿼리 메서드들 (findAllBy... 등) 및 searchPetitions 메서드는 이제 불필요하므로 삭제하셔도 됩니다.
-    // QueryDSL을 적용한 searchPetitionsOptimized 메서드 하나로 모두 통합됩니다.
-
     // 3. 만료 조회
     @Query("SELECT p FROM Petition p WHERE p.status = 'ONGOING' AND p.endDate < :now")
     List<Petition> findExpiredPetitions(@Param("now") LocalDateTime now);
 
-    // Atomic Updates
-    @Modifying(clearAutomatically = true)
+    // 🚀 [수정 포인트 1] clearAutomatically 속성 제거 (기본값 false)
+    // UPDATE 후 1차 캐시(Persistence Context)를 비우지 않도록 하여
+    // 조회 로직에서 Entity가 준영속(Detached) 상태로 빠져 Lazy Loading이 실패하는 것을 방지합니다.
+    // flushAutomatically = true를 통해 업데이트 쿼리가 DB에 즉시 반영되도록 보장합니다.
+    @Modifying(flushAutomatically = true)
     @Query("UPDATE Petition p SET p.viewCount = p.viewCount + 1 WHERE p.id = :petitionId")
     void incrementViewCount(@Param("petitionId") Long petitionId);
 
-    @Modifying(clearAutomatically = true)
+    // 🚀 [수정 포인트 2] 동등한 이유로 서명수 증가 쿼리도 영속성 컨텍스트를 보호하도록 수정
+    @Modifying(flushAutomatically = true)
     @Query("UPDATE Petition p SET p.signatureCount = p.signatureCount + 1 WHERE p.id = :petitionId")
     void incrementSignatureCount(@Param("petitionId") Long petitionId);
 
@@ -48,7 +49,7 @@ public interface PetitionRepository extends JpaRepository<Petition, Long>, Petit
             nativeQuery = true)
     List<Petition> findByKeywordFTS(@Param("keyword") String keyword, @Param("campusIds") List<Long> campusIds);
 
-    // (3) AI RAG용: 벡터 유사도 검색 (벡터 컬럼을 분리했다면 이 메서드도 수정 대상입니다)
+    // (3) AI RAG용: 벡터 유사도 검색 
     @Query(value = "SELECT p.petition_id AS id, (p.embedding <-> cast(:embedding as vector)) AS distance " +
             "FROM petition p " +
             "WHERE p.campus_id IN (:campusIds) " +

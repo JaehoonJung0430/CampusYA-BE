@@ -90,7 +90,6 @@ public class PetitionServiceImpl implements PetitionService {
         
         petitionRepository.save(petition); 
 
-        // AI 청크 단위로 쪼개어 임베딩 저장 (문서 기반 벡터화 유지)
         try {
             String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
             List<String> chunks = aiService.chunkText(textToEmbed, 400);
@@ -120,13 +119,10 @@ public class PetitionServiceImpl implements PetitionService {
         User user = getCurrentUser();
         List<Long> campusIds = Collections.singletonList(user.getCampus().getId());
         
-        // 🚀 [최적화 1] 더러웠던 if-else 분기 제거 및 QueryDSL 통합 쿼리 호출
-        // DB 단에서 DTO를 즉시 생성하므로, 엔티티 로딩으로 인한 오버패칭 및 N+1 원천 차단
         Page<PetitionListQueryDto> queryResult = petitionRepository.searchPetitionsOptimized(
                 campusIds, query, status, category, pageable
         );
         
-        // 새로 추가된 DTO 맵핑 메서드로 변환 반환
         return queryResult.map(PetitionResponseDto::fromQueryDto);
     }
 
@@ -141,14 +137,17 @@ public class PetitionServiceImpl implements PetitionService {
             throw new AccessDeniedException("타 캠퍼스의 청원은 조회할 수 없습니다.");
         }
 
-        // 🚀 [최적화 2] 뷰 카운트를 증가시키기 위한 불필요한 Double DB I/O (재조회) 차단
-        // 원자적(Atomic) 업데이트 쿼리를 실행하되, 이미 1차 캐시에 로드된 엔티티 객체를 재조회하지 않고 응답에 사용
-        petitionRepository.incrementViewCount(petitionId);
-        
         boolean isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
         boolean isMine = petition.getUser().getId().equals(user.getId());
         
-        return PetitionResponseDto.fromForDetail(petition, isAgreed, null, isMine);
+        // DTO 변환을 먼저 수행하여 지연 로딩(Lazy Loading)을 모두 안전하게 끝마침
+        PetitionResponseDto responseDto = PetitionResponseDto.fromForDetail(petition, isAgreed, null, isMine);
+        
+        // 조회수 증가 쿼리를 트랜잭션 맨 마지막으로 이동
+        // 다중 사용자 접속 시, UPDATE 쿼리로 인한 DB 레코드 잠금(Row-level Lock) 유지 시간을 최소화하여 병목 현상을 방지합니다.
+        petitionRepository.incrementViewCount(petitionId);
+
+        return responseDto;
     }
 
     @Override
