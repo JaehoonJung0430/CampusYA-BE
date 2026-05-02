@@ -51,12 +51,12 @@ public class AiController {
 
     // --- 메시지 ---
 
-    @Operation(summary = "[V1] AI와 대화하기 (방 생성/이어하기/답변 재생성 통합 - 동기화 방식)", 
-               description = "V1 Chat API는 더 이상 지원하지 않습니다. V2 스트리밍(streamChat)을 이용하세요.")
-    @PostMapping("/chat")
-    public ResponseEntity<AiAskResponseDto> chat(@RequestBody AiAskRequestDto dto) {
-        return ResponseEntity.ok(aiService.chat(dto));
-    }
+    // @Operation(summary = "[V1] AI와 대화하기 (방 생성/이어하기/답변 재생성 통합 - 동기화 방식)",  # 삭제
+    //            description = "V1 Chat API는 더 이상 지원하지 않습니다. V2 스트리밍(streamChat)을 이용하세요.")
+    // @PostMapping("/chat")
+    // public ResponseEntity<AiAskResponseDto> chat(@RequestBody AiAskRequestDto dto) {
+    //     return ResponseEntity.ok(aiService.chat(dto));
+    // }
 
     @Operation(summary = "[V2] AI와 대화하기 (SSE 스트리밍 & 동적 출처 렌더링)", 
                description = """
@@ -72,12 +72,19 @@ public class AiController {
                        
                        ### 2. SSE 이벤트 종류 및 처리 방법
                        
-                       **이벤트 A: `event: sources` (선 전송 데이터)**
-                       - AI가 텍스트를 생성하기 **직전, 단 1번** 전송됩니다.
+                       **이벤트 A: `event: progress` (진행 상태 - 프론트엔드 UI용)**
+                       - AI가 답변을 생성하기 전, 라우팅 및 검색 과정 중에 중간 상태를 전송합니다.
+                       - **데이터 포맷 (JSON):**
+                         1) `{"step": "SEARCHING", "keywords": ["교환학생", "신청 기한"]}`
+                         2) `{"step": "FILTERING", "candidateCount": 11}`
+                       - **프론트엔드 역할:** 이 이벤트를 받으면 "Searching for [키워드]..." 또는 "Filtering [N] candidates..." 같은 진행 상태(Progress) UI 텍스트나 애니메이션을 렌더링합니다. 영어 조합은 프론트엔드에서 담당합니다.
+                       
+                       **이벤트 B: `event: sources` (최종 참고문헌 데이터)**
+                       - 필터링이 완료되고 AI가 텍스트를 생성하기 **직전, 단 1번** 전송됩니다.
                        - **데이터:** 이번 질문과 관련하여 AI가 검색한 '참고문헌 리스트(JSON 배열)'입니다.
                        - **프론트엔드 역할:** 화면에 바로 그리지 말고, `const hiddenSources = JSON.parse(data)` 형태로 **메모리에 조용히 보관**해 둡니다.
                        
-                       **이벤트 B: `event: message` (실시간 텍스트 스트리밍)**
+                       **이벤트 C: `event: message` (실시간 텍스트 스트리밍)**
                        - AI의 답변이 생성되는 대로 수십 번에 걸쳐 쪼개져서(Chunk) 전송됩니다.
                        - 텍스트 중간에 `<cite>4</cite>`, `<cite>1</cite>` 같은 태그가 섞여서 옵니다.
                        
