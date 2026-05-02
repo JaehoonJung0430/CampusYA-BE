@@ -383,7 +383,7 @@ public class AiServiceImpl implements AiService {
                 if (routing.needsSearch()) {
                     List<Long> noticeScopeIds = schoolService.getAccessibleCampusIds(user);
                     List<Long> communityScopeIds = Collections.singletonList(user.getCampus().getId());
-                    ragResult = smartRetrieve(dto.question(), recentHistory, noticeScopeIds, communityScopeIds, routing);
+                    ragResult = smartRetrieve(dto.question(), recentHistory, noticeScopeIds, communityScopeIds, routing, emitter);
                 }
 
                 RetrievedContext normalizedContext = combineContexts(specificContext, ragResult);
@@ -534,10 +534,26 @@ public class AiServiceImpl implements AiService {
         return String.format("%s\n\n%s\n\n%s\n\n%s", persona, systemAndUserContext, ragSection, strictRules);
     }
 
-    private RetrievedContext smartRetrieve(String question, String history, List<Long> noticeScopeIds, List<Long> communityScopeIds, AiRoutingResponse routing) {
+    private RetrievedContext smartRetrieve(String question, String history, List<Long> noticeScopeIds, List<Long> communityScopeIds, AiRoutingResponse routing, SseEmitter emitter) {
         List<String> targetSourceTypes = routing.intents().stream().map(Enum::name).collect(Collectors.toList());
         if (targetSourceTypes.isEmpty() || routing.searchQueries().isEmpty()) {
             return new RetrievedContext("", new ArrayList<>());
+        }
+
+        // 👇 [신규 추가] 1단계: 검색 시작 (SEARCHING) 이벤트 발송
+        try {
+            // 라우터가 뽑은 키워드 중 최대 3개까지만 추출하여 프론트엔드에 전달
+            List<String> keywords = routing.keywords() != null ? routing.keywords() : new ArrayList<>();
+            List<String> displayKeywords = keywords.stream().limit(3).toList();
+            
+            // JSON 키 순서 보장을 위해 HashMap 대신 LinkedHashMap 사용
+            Map<String, Object> progressData = new java.util.LinkedHashMap<>();
+            progressData.put("step", "SEARCHING");
+            progressData.put("keywords", displayKeywords);
+            
+            emitter.send(SseEmitter.event().name("progress").data(objectMapper.writeValueAsString(progressData)));
+        } catch (Exception e) {
+            log.warn("Progress event (SEARCHING) send failed", e);
         }
 
         String[] keywordArray = routing.keywords() != null && !routing.keywords().isEmpty() 
@@ -597,6 +613,18 @@ public class AiServiceImpl implements AiService {
 
         // AI에게 점수 순으로 깔끔하게 전달하기 위해 전체를 다시 한번 정렬
         topCandidates.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
+
+        // 👇 [신규 추가] 2단계: 필터링(리랭킹) 시작 (FILTERING) 이벤트 발송
+        try {
+            // JSON 키 순서 보장을 위해 HashMap 대신 LinkedHashMap 사용
+            Map<String, Object> progressData = new java.util.LinkedHashMap<>();
+            progressData.put("step", "FILTERING");
+            progressData.put("candidateCount", topCandidates.size());
+            
+            emitter.send(SseEmitter.event().name("progress").data(objectMapper.writeValueAsString(progressData)));
+        } catch (Exception e) {
+            log.warn("Progress event (FILTERING) send failed", e);
+        }
 
         // 👇 하이브리드 검색으로 뽑힌 상위 후보 디버그 로깅
         if (log.isDebugEnabled()) {
@@ -923,7 +951,7 @@ public class AiServiceImpl implements AiService {
             Thread.sleep(2000);
             AiChatRoom room = aiChatRoomRepository.findById(chatRoomId).orElse(null);
             if (room == null || !"새로운 대화".equals(room.getTitle())) return;
-            String prompt = "다음 질문 내용을 바탕으로 채팅방 제목을 지어줘. 조건: 한국어, 30자 이내, 따옴표 제외, 단 하나만 생성, 특수문자 없이 제목만 응답할 것.\n질문: " + firstQuestion;
+            String prompt = "다음 질문 내용을 바탕으로 채팅방 객관적인 단어들의 조합 형태로 제목을 지어줘. 조건: 한국어, 30자 이내, 따옴표 제외, 단 하나만 생성, 비유적 표현 자제, 특수문자 없이 제목만 응답할 것.\n질문: " + firstQuestion;
             long startTime = System.currentTimeMillis();
             GenerateContentResponse response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, null);
             long latency = System.currentTimeMillis() - startTime;
