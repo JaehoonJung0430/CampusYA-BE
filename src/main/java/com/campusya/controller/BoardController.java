@@ -3,6 +3,7 @@ package com.campusya.controller;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.BoardListResponseDto;
 import com.campusya.dto.board.BoardResponseDto;
+import com.campusya.domain.enums.BoardType;
 import com.campusya.service.BoardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -26,7 +27,7 @@ public class BoardController {
     private final BoardService boardService;
 
     @Operation(summary = "게시판 목록 조회 및 필터링", 
-               description = "커뮤니티 탭에 필요한 게시판 목록을 조회합니다. 필터링과 개수 제한이 가능하며, 게시글이 많은 순으로 정렬됩니다.")
+               description = "커뮤니티 탭에 필요한 게시판 목록을 조회합니다. 필터링과 개수 제한이 가능하며, 게시글이 많은 순으로 정렬됩니다. (단, MAJOR 타입은 최하단 정렬)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "조회 성공"),
             @ApiResponse(responseCode = "400", description = "사용자 정보를 찾을 수 없는 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
@@ -37,10 +38,21 @@ public class BoardController {
             @RequestParam(required = false) String query,
             @Parameter(description = "필터링 (all, pinned, unpinned)", example = "unpinned")
             @RequestParam(required = false, defaultValue = "all") String filter,
+            
+            // 타입 다중 필터링 파라미터 및 Auto-pin 정책 명시
+            @Parameter(description = "게시판 타입 필터링 (다중 선택 가능, 파라미터 생략 시 전체 조회).<br>" +
+                                   "- **ESSENTIAL**: 필수 고정 게시판 (Auto-pin)<br>" +
+                                   "- **MAJOR**: 학과 게시판 (Auto-pin, 리스트 최하단에 배치됨)<br>" +
+                                   "- **GRADE**: 학년 게시판 (Auto-pin)<br>" +
+                                   "- **GENERAL**: 일반 게시판 (Auto-pin 미적용, 유저가 직접 핀 설정 필요)<br>" +
+                                   "- USER_CUSTOM: 유저 생성 게시판 - 현재는 존재하지 않는 기능. 추후 기능 추가 시 사용 예정")
+            @RequestParam(required = false) List<BoardType> types,
+            
             @Parameter(description = "반환할 게시판 개수 제한 (주로 unpinned 섹션용)", example = "5")
             @RequestParam(required = false) Integer limit
     ) {
-        List<BoardListResponseDto> boards = boardService.getBoards(query, filter, limit);
+        // 서비스 호출 시 types 파라미터 추가 전달
+        List<BoardListResponseDto> boards = boardService.getBoards(query, filter, types, limit);
         return ResponseEntity.ok(boards);
     }
 
@@ -56,7 +68,7 @@ public class BoardController {
     @PostMapping("/{boardId}/pin")
     public ResponseEntity<Void> toggleBoardPin(@PathVariable Long boardId) {
         boardService.toggleBoardPin(boardId);
-        // 👈 [수정] ResponseEntity.build() 대신 ResponseEntity.ok().build() 사용
+        // ResponseEntity.build() 대신 ResponseEntity.ok().build() 사용
         return ResponseEntity.ok().build();
     }
 }

@@ -2,6 +2,7 @@ package com.campusya.service.impl;
 
 import com.campusya.domain.board.Board;
 import com.campusya.domain.board.BoardPin;
+import com.campusya.domain.enums.BoardType;
 import com.campusya.domain.user.User;
 import com.campusya.dto.board.BoardListResponseDto;
 import com.campusya.dto.board.BoardResponseDto;
@@ -37,9 +38,14 @@ public class BoardServiceImpl implements BoardService {
     }
 
     @Override
-    public List<BoardListResponseDto> getBoards(String query, String filter, Integer limit) {
+    public List<BoardListResponseDto> getBoards(String query, String filter, List<BoardType> types, Integer limit) {
         User user = getCurrentUser();
         Long campusId = user.getCampus().getId();
+
+        // types가 null이거나 비어있을 경우, JPA IN 절 에러 방지를 위해 전체 Enum 타입을 할당
+        List<BoardType> targetTypes = (types == null || types.isEmpty())
+                ? List.of(BoardType.values())
+                : types;
 
         // 1. 내가 핀한 게시판 ID 목록 미리 조회 (isPinned 마킹용)
         Set<Long> pinnedBoardIds = boardPinRepository.findAllByUserOrderByPinOrderAsc(user)
@@ -51,23 +57,25 @@ public class BoardServiceImpl implements BoardService {
 
         // 2. 검색 모드
         if (query != null && !query.isBlank()) {
-            targetBoards = boardRepository.findByNameContainingOrderByPostCount(campusId, query);
+            // [수정] 새로운 Repository 메서드 호출
+            targetBoards = boardRepository.findByNameContainingAndTypesOrderByCustomSort(campusId, query, targetTypes);
         } 
         // 3. 필터 모드 (all, pinned, unpinned)
         else {
             if ("pinned".equalsIgnoreCase(filter)) {
-                // 고정된 게시판만 조회
+                // 고정된 게시판만 조회 + [신규] 타입 필터링 적용 (Java Stream 필터 사용)
                 targetBoards = boardPinRepository.findAllByUserOrderByPinOrderAsc(user).stream()
                         .map(BoardPin::getBoard)
+                        .filter(b -> targetTypes.contains(b.getType()))
                         .toList();
             } else if ("unpinned".equalsIgnoreCase(filter)) {
-                // 고정 안 된 게시판만 + 게시글 많은 순
-                targetBoards = boardRepository.findAllByCampusIdOrderByPostCountDesc(campusId).stream()
+                // 고정 안 된 게시판만 + [수정] 다중 타입 및 MAJOR 최하단 정렬 로직 적용
+                targetBoards = boardRepository.findAllByCampusIdAndTypesOrderByCustomSort(campusId, targetTypes).stream()
                         .filter(b -> !pinnedBoardIds.contains(b.getId()))
                         .toList();
             } else {
-                // 기본: 전체 게시판 (게시글 많은 순)
-                targetBoards = boardRepository.findAllByCampusIdOrderByPostCountDesc(campusId);
+                // 기본: 전체 게시판 + [수정] 다중 타입 및 MAJOR 최하단 정렬 로직 적용
+                targetBoards = boardRepository.findAllByCampusIdAndTypesOrderByCustomSort(campusId, targetTypes);
             }
         }
 
