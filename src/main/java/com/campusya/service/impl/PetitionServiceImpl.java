@@ -202,8 +202,17 @@ public class PetitionServiceImpl implements PetitionService {
     public void answerPetition(Long petitionId, PetitionAnswerRequestDto dto) {
         User user = getCurrentUser();
         if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) throw new AccessDeniedException("권한 없음");
+        
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
-        if (petition.getStatus() == PetitionStatus.ANSWERED) throw new IllegalArgumentException("이미 답변 등록됨");
+        
+        // 👇 [신규 추가] 상태 기반 방어 로직 (비즈니스 제약 조건)
+        if (petition.getStatus() == PetitionStatus.ONGOING) {
+            throw new IllegalArgumentException("아직 서명이 진행 중인 청원에는 답변을 등록할 수 없습니다. (마감 후 가능)");
+        }
+        if (petition.getStatus() == PetitionStatus.ANSWERED) {
+            throw new IllegalArgumentException("이미 답변이 등록된 청원입니다. (수정 API를 이용해 주세요)");
+        }
+        
         petition.registerAnswer(dto.answerContent(), user);
     }
 

@@ -104,7 +104,8 @@ public class PetitionController {
     }
 
     @Operation(summary = "[관리자/학생회] 청원 공식 답변 등록", 
-               description = "청원에 공식 답변을 등록하고 상태를 '답변 완료'로 변경합니다. (학생회, 관리자만 가능)")
+               description = "청원에 공식 답변을 등록하고 상태를 '답변 완료(ANSWERED)'로 변경합니다.<br>" +
+                             "🚨 **주의:** 서명이 진행 중(`ONGOING`)인 청원에는 답변할 수 없으며, 마감되어 `WAITING` 또는 `EXPIRED` 상태인 청원에만 등록 가능합니다.")
     @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
     @PostMapping("/{petitionId}/answer")
     public ResponseEntity<Void> answerPetition(
@@ -115,7 +116,8 @@ public class PetitionController {
     }
 
     @Operation(summary = "[관리자/학생회] 청원 공식 답변 수정", 
-               description = "이미 등록된 답변을 수정합니다. (작성자와 무관하게 학생회/관리자 권한이면 가능)")
+               description = "이미 등록된 답변을 수정합니다. (작성자와 무관하게 학생회/관리자 권한이면 가능)<br>" +
+                             "🚨 **주의:** 이미 답변이 완료된(`ANSWERED`) 상태의 청원에만 호출할 수 있습니다.")
     @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
     @PatchMapping("/{petitionId}/answer")
     public ResponseEntity<Void> updatePetitionAnswer(
