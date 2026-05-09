@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title>CampusYA 청원 보고서</title>
+    <style>
+        /* PDF 생성기가 이 폰트를 인식할 수 있도록 일치시켜야 함 */
+        body { font-family: 'NanumGothic', 'Malgun Gothic', sans-serif; padding: 20px; line-height: 1.6; color: #333; }
+        h1 { color: #111; border-bottom: 2px solid #0056b3; padding-bottom: 8px; font-size: 24px; }
+        h3 { color: #0056b3; margin-top: 30px; border-left: 4px solid #0056b3; padding-left: 10px; }
+        h4 { margin-bottom: 5px; color: #444; }
+        .box { background-color: #f8f9fa; padding: 15px; border-radius: 6px; border: 1px solid #e9ecef; }
+        .summary-text { white-space: pre-wrap; word-wrap: break-word; font-size: 13px; line-height: 1.8; }
+        
+        .chart-container { text-align: center; margin-top: 20px; page-break-inside: avoid; }
+        img.chart { width: 450px; height: auto; border: 1px solid #ddd; border-radius: 5px; }
+        
+        .data-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+        .data-table th, .data-table td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+        .data-table th { background-color: #f1f1f1; font-weight: bold; }
+        
+        .signature-list { font-size: 11px; width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .signature-list th { background-color: #0056b3; color: white; border: 1px solid #004494; padding: 6px; }
+        .signature-list td { border: 1px solid #ccc; padding: 6px; }
+        
+        .footer { margin-top: 50px; font-size: 11px; color: #888; text-align: center; border-top: 1px solid #ddd; padding-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <h1 th:text="${petition.title}">청원 제목</h1>
+    <div class="box">
+        <table style="width: 100%; font-size: 13px;">
+            <tr>
+                <td width="50%"><strong>카테고리:</strong> <span th:text="${petition.category}">카테고리</span></td>
+                <td width="50%"><strong>진행 기간:</strong> <span th:text="${#temporals.format(petition.startDate, 'yyyy-MM-dd')}">시작</span> ~ <span th:text="${#temporals.format(petition.endDate, 'yyyy-MM-dd')}">마감</span></td>
+            </tr>
+            <tr>
+                <td colspan="2"><strong>최종 동의 수:</strong> <span style="color:#d9534f; font-weight:bold;" th:text="${petition.signatureCount} + '명 (' + ${petition.signatureGoal} + '명 목표)'">0명</span></td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <h3>청원 본문</h3>
+        <div class="box summary-text" th:text="${petition.content}">
+            내용...
+        </div>
+    </div>
+
+    <th:block th:if="${!isFullList}">
+        <div class="section">
+            <h3>동의 의견 핵심 요약 (AI 분석)</h3>
+            <div class="box summary-text" th:text="${aiSummary != null ? aiSummary : '요약된 데이터가 없습니다.'}">
+                AI 요약 내용...
+            </div>
+        </div>
+
+        <!-- 학년/재학상태 원그래프 및 데이터 표 -->
+        <div class="section" style="page-break-before: always;">
+            <h3>참여자 기본 통계</h3>
+            
+            <table style="width: 100%;">
+                <tr>
+                    <td width="50%" valign="top">
+                        <div class="chart-container" th:if="${chart1 != null}">
+                            <h4>[ 학년 분포 ]</h4>
+                            <img class="chart" style="width: 300px;" th:src="'data:image/png;base64,' + ${chart1}" alt="학년 차트"/>
+                            <table class="data-table">
+                                <tr><th>학년</th><th>인원(명)</th></tr>
+                                <tr th:each="row : ${gradeData}">
+                                    <td th:text="${row[0] != null ? row[0] + '학년' : '미상'}">1학년</td>
+                                    <td th:text="${row[1]}">10</td>
+                                </tr>
+                            </table>
+                        </div>
+                    </td>
+                    <td width="50%" valign="top">
+                        <div class="chart-container" th:if="${chart2 != null}">
+                            <h4>[ 재학 상태 분포 ]</h4>
+                            <img class="chart" style="width: 300px;" th:src="'data:image/png;base64,' + ${chart2}" alt="재학 차트"/>
+                            <table class="data-table">
+                                <tr><th>상태</th><th>인원(명)</th></tr>
+                                <tr th:each="row : ${statusData}">
+                                    <td th:text="${row[0] != null ? row[0] : '미상'}">재학</td>
+                                    <td th:text="${row[1]}">10</td>
+                                </tr>
+                            </table>
+                        </div>
+                    </td>
+                </tr>
+            </table>
+        </div>
+
+        <!-- 학과 분포 차트 및 표 -->
+        <div class="section" style="page-break-before: always;">
+            <h3>참여자 학과 분포 통계</h3>
+            <div class="chart-container" th:if="${chart3 != null}">
+                <img class="chart" th:src="'data:image/png;base64,' + ${chart3}" alt="학과 차트"/>
+                <table class="data-table" style="width: 80%; margin: 15px auto;">
+                    <tr><th>주전공 학과명</th><th>서명 인원(명)</th></tr>
+                    <tr th:each="row : ${deptData}">
+                        <td th:text="${row[0] != null ? row[0] : '미등록'}">컴퓨터공학과</td>
+                        <td th:text="${row[1]}">10</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </th:block>
+
+    <th:block th:if="${isFullList}">
+        <div class="section" style="page-break-before: always;">
+            <h3>전체 동의 의견 (원본 제출용)</h3>
+            <p style="font-size: 12px; color: #555;">※ 본 데이터는 익명화 처리되었으며, 청원 취지 증빙을 위해 학교 본부에 제출되는 자료입니다.</p>
+            <table class="signature-list">
+                <thead>
+                    <tr>
+                        <th width="8%">연번</th>
+                        <th width="17%">일시</th>
+                        <th width="75%">서술형 의견 내용</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="sig, stat : ${signatures}">
+                        <td style="text-align:center;" th:text="${stat.count}">1</td>
+                        <td style="text-align:center;" th:text="${#temporals.format(sig.createdAt, 'yyyy-MM-dd HH:mm')}">날짜</td>
+                        <td th:text="${sig.message}">의견</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </th:block>
+
+    <div class="footer">
+        본 문서는 CampusYA 시스템에 의해 인증된 공식 추출 리포트입니다.<br/>
+        생성일시: <span th:text="${#temporals.format(#temporals.createNow(), 'yyyy-MM-dd HH:mm:ss')}"></span>
+    </div>
+
+</body>
+</html>

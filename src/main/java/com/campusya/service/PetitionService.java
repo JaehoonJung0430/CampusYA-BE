@@ -26,4 +26,6 @@ public interface PetitionService {
     void answerPetition(Long petitionId, PetitionAnswerRequestDto dto);
 
     void updatePetitionAnswer(Long petitionId, PetitionAnswerRequestDto dto);
+
+    void exportPetition(Long petitionId);
 }
