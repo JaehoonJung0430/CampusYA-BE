@@ -1070,4 +1070,50 @@ public class AiServiceImpl implements AiService {
     private User getCurrentUser() {
         return userRepository.findByEmail(SecurityContextHolder.getContext().getAuthentication().getName()).orElseThrow(() -> new IllegalArgumentException("User not found"));
     }
+
+    // 학생회 청원 리포트용 동의 의견 요약 로직
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW) 
+    public String summarizePetitionSignatures(String combinedSignatures) {
+        if (combinedSignatures == null || combinedSignatures.isBlank()) {
+            return "제출된 서술형 의견이 없습니다.";
+        }
+
+        // 프롬프트 엔지니어링: 포멀하고 분석적인 보고서 어조 지시
+        String prompt = """
+                당신은 대학교 학생회 소속의 수석 데이터 분석가입니다.
+                아래 제공된 데이터는 특정 학내 청원에 동의한 학생들이 남긴 의견들과 그 중복 개수입니다.
+                
+                이 의견들을 종합 분석하여, 가장 많이 언급된 핵심 여론(논조)와 의견을 정리해 주세요.
+                보고서에 바로 삽입될 텍스트이므로, 불필요한 인사말 없이 작성해 주세요.
+                
+                [중요 규칙] 마크다운 기호(**, #, * 등)는 절대 사용하지 마세요. 오직 일반 텍스트와 하이픈(-) 기호, 줄바꿈만 사용하여 깔끔하게 평문으로 작성해 주세요.
+                
+                [청원 동의 의견 데이터]
+                %s
+                """.formatted(combinedSignatures);
+
+        long startTime = System.currentTimeMillis();
+        try {
+            // 빠른 응답을 위해 flash-lite 모델 사용 (단발성 GenerateContent)
+            // Temperature를 낮춰서 환각(Hallucination) 방지 및 일관된 요약 유도
+            var config = GenerateContentConfig.builder()
+                    .temperature(0.3f)
+                    .maxOutputTokens(1024)
+                    .build();
+
+            var response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt, config);
+            long latency = System.currentTimeMillis() - startTime;
+            
+            // 시스템 토큰 사용량 로깅
+            saveGenerationLog(null, "PETITION_SUMMARY", TITLE_GENERATION_MODEL, "v1_petition_summary", 
+                              java.math.BigDecimal.valueOf(0.3), null, null, (int) latency, response, 0, 0, 0);
+
+            return response.text() != null ? response.text().trim() : "요약에 실패했습니다.";
+            
+        } catch (Exception e) {
+            log.error("AI Petition Summary Error", e);
+            return "AI 요약 처리 중 오류가 발생하여 의견을 요약할 수 없습니다.";
+        }
+    }
 }

@@ -124,4 +124,20 @@ public class PetitionController {
         petitionService.updatePetitionAnswer(petitionId, dto);
         return ResponseEntity.ok().build();
     }
+
+    // 데이터 리포트 추출 API
+    @Operation(summary = "[관리자/학생회] 청원 데이터 리포트 추출 (비동기)", 
+               description = "청원 데이터(엑셀, PDF, 원본 학생증)를 추출하여 요청자의 이메일로 압축 발송합니다. 응답은 즉시 202 Accepted를 반환합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "202", description = "추출 작업이 성공적으로 큐에 등록되었으며, 완료 시 이메일로 발송됩니다."),
+            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "404", description = "청원을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
+    @PostMapping("/{petitionId}/export")
+    public ResponseEntity<Void> exportPetition(@PathVariable Long petitionId) {
+        petitionService.exportPetition(petitionId);
+        // 작업이 비동기로 백그라운드에서 진행되므로 202 Accepted 반환
+        return ResponseEntity.accepted().build(); 
+    }
 }

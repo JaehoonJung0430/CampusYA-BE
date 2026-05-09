@@ -65,6 +65,13 @@ dependencies {
     annotationProcessor("com.querydsl:querydsl-apt:5.0.0:jakarta")
     annotationProcessor("jakarta.annotation:jakarta.annotation-api")
     annotationProcessor("jakarta.persistence:jakarta.persistence-api")
+
+	// 라이브러리 이름 변경 (-openpdf 제거) 및 안정화 버전으로 변경
+    implementation("org.apache.poi:poi:5.2.5")
+    implementation("org.apache.poi:poi-ooxml:5.2.5")
+    implementation("org.knowm.xchart:xchart:3.8.8")
+    implementation("org.xhtmlrenderer:flying-saucer-pdf:9.12.0")
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
 }
 
 tasks.withType<Test> {
