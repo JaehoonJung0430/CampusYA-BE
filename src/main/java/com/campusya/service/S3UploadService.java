@@ -13,6 +13,9 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import java.io.InputStream;
 import java.time.Duration;
 
 import java.io.IOException;
@@ -158,6 +161,23 @@ public class S3UploadService {
             
         } catch (Exception e) {
             log.error("Presigned URL 생성 실패: Key={}, Error={}", key, e.getMessage());
+            return null;
+        }
+    }
+
+    // S3에서 파일을 InputStream으로 스트리밍 다운로드 (OOM 방지용)
+    public InputStream downloadPrivateFileAsInputStream(String key) {
+        if (key == null || key.isBlank()) return null;
+        try {
+            GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                    .bucket(privateBucketName)
+                    .key(key)
+                    .build();
+            // ResponseInputStream은 사용 후 반드시 close() 되어야 합니다.
+            ResponseInputStream<GetObjectResponse> s3Object = s3Client.getObject(getObjectRequest);
+            return s3Object;
+        } catch (Exception e) {
+            log.error("S3 파일 다운로드 스트림 열기 실패: Key={}, Error={}", key, e.getMessage());
             return null;
         }
     }

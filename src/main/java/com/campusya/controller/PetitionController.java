@@ -104,7 +104,8 @@ public class PetitionController {
     }
 
     @Operation(summary = "[관리자/학생회] 청원 공식 답변 등록", 
-               description = "청원에 공식 답변을 등록하고 상태를 '답변 완료'로 변경합니다. (학생회, 관리자만 가능)")
+               description = "청원에 공식 답변을 등록하고 상태를 '답변 완료(ANSWERED)'로 변경합니다.<br>" +
+                             "🚨 **주의:** 서명이 진행 중(`ONGOING`)인 청원에는 답변할 수 없으며, 마감되어 `WAITING` 또는 `EXPIRED` 상태인 청원에만 등록 가능합니다.")
     @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
     @PostMapping("/{petitionId}/answer")
     public ResponseEntity<Void> answerPetition(
@@ -115,7 +116,8 @@ public class PetitionController {
     }
 
     @Operation(summary = "[관리자/학생회] 청원 공식 답변 수정", 
-               description = "이미 등록된 답변을 수정합니다. (작성자와 무관하게 학생회/관리자 권한이면 가능)")
+               description = "이미 등록된 답변을 수정합니다. (작성자와 무관하게 학생회/관리자 권한이면 가능)<br>" +
+                             "🚨 **주의:** 이미 답변이 완료된(`ANSWERED`) 상태의 청원에만 호출할 수 있습니다.")
     @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
     @PatchMapping("/{petitionId}/answer")
     public ResponseEntity<Void> updatePetitionAnswer(
@@ -123,5 +125,21 @@ public class PetitionController {
             @RequestBody @Validated PetitionAnswerRequestDto dto) {
         petitionService.updatePetitionAnswer(petitionId, dto);
         return ResponseEntity.ok().build();
+    }
+
+    // 데이터 리포트 추출 API
+    @Operation(summary = "[관리자/학생회] 청원 데이터 리포트 추출 (비동기)", 
+               description = "청원 데이터(엑셀, PDF, 원본 학생증)를 추출하여 요청자의 이메일로 압축 발송합니다. 응답은 즉시 202 Accepted를 반환합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "202", description = "추출 작업이 성공적으로 큐에 등록되었으며, 완료 시 이메일로 발송됩니다."),
+            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "404", description = "청원을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
+    @PostMapping("/{petitionId}/export")
+    public ResponseEntity<Void> exportPetition(@PathVariable Long petitionId) {
+        petitionService.exportPetition(petitionId);
+        // 작업이 비동기로 백그라운드에서 진행되므로 202 Accepted 반환
+        return ResponseEntity.accepted().build(); 
     }
 }

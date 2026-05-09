@@ -16,6 +16,11 @@ import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AiService;
 import com.campusya.service.PetitionService;
 import com.campusya.service.S3UploadService;
+import com.campusya.repository.user.UserRepository;
+import com.campusya.service.AiService;
+import com.campusya.service.PetitionService;
+import com.campusya.service.PetitionExportService;
+import com.campusya.service.S3UploadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -44,6 +49,7 @@ public class PetitionServiceImpl implements PetitionService {
     private final S3UploadService s3UploadService;
     private final DocumentChunkRepository documentChunkRepository;
     private final AiService aiService;
+    private final PetitionExportService petitionExportService;
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -196,8 +202,17 @@ public class PetitionServiceImpl implements PetitionService {
     public void answerPetition(Long petitionId, PetitionAnswerRequestDto dto) {
         User user = getCurrentUser();
         if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) throw new AccessDeniedException("권한 없음");
+        
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
-        if (petition.getStatus() == PetitionStatus.ANSWERED) throw new IllegalArgumentException("이미 답변 등록됨");
+        
+        // 👇 [신규 추가] 상태 기반 방어 로직 (비즈니스 제약 조건)
+        if (petition.getStatus() == PetitionStatus.ONGOING) {
+            throw new IllegalArgumentException("아직 서명이 진행 중인 청원에는 답변을 등록할 수 없습니다. (마감 후 가능)");
+        }
+        if (petition.getStatus() == PetitionStatus.ANSWERED) {
+            throw new IllegalArgumentException("이미 답변이 등록된 청원입니다. (수정 API를 이용해 주세요)");
+        }
+        
         petition.registerAnswer(dto.answerContent(), user);
     }
 
@@ -209,5 +224,28 @@ public class PetitionServiceImpl implements PetitionService {
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
         if (petition.getStatus() != PetitionStatus.ANSWERED) throw new IllegalArgumentException("답변 없음");
         petition.updateAnswer(dto.answerContent(), user);
+    }
+
+    // 추출 비동기 호출 트리거
+    @Override
+    public void exportPetition(Long petitionId) {
+        User user = getCurrentUser();
+        
+        // 1. 권한 재검증
+        if (user.getRole() != Role.ADMIN && user.getRole() != Role.STUDENT_COUNCIL) {
+            throw new AccessDeniedException("리포트 추출 권한이 없습니다.");
+        }
+        
+        // 2. 청원 존재 여부 및 캠퍼스 권한 확인
+        Petition petition = petitionRepository.findById(petitionId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+        
+        if (!petition.getCampus().getId().equals(user.getCampus().getId())) {
+            throw new AccessDeniedException("타 캠퍼스의 청원 데이터는 추출할 수 없습니다.");
+        }
+
+        // 3. 비동기 워커 호출 (Fire and Forget)
+        // @Async 메서드이므로 이 호출은 백그라운드 스레드풀(aiTaskExecutor)에 넘겨지고, 즉시 리턴됩니다.
+        petitionExportService.exportAndSendEmail(petitionId, user.getEmail());
     }
 }

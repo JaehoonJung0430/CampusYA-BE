@@ -39,4 +39,7 @@ public interface AiService {
     void logInteraction(Long messageId, AiInteractionLogRequestDto dto);
 
     List<AiTopQuestionResponseDto> getTopQuestions();
+
+    // 청원 동의 서술형 의견 요약 메서드
+    String summarizePetitionSignatures(String combinedSignatures);
 }
