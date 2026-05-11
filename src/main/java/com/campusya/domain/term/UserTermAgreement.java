@@ -45,14 +45,20 @@ public class UserTermAgreement {
     @Column(columnDefinition = "TEXT")
     private String userAgent;
 
+    // 매번 동의를 받는 도메인(예: 청원)의 식별자(ID)를 저장하여 증거 능력 확보
+    // 회원가입용 약관처럼 전역적인 동의인 경우 null
+    @Column
+    private Long targetId;
+
     @Builder
-    public UserTermAgreement(User user, Term term, String ipAddress, String userAgent) {
+    public UserTermAgreement(User user, Term term, String ipAddress, String userAgent, Long targetId) {
         this.user = user;
         this.term = term;
         this.ipAddress = ipAddress;
         this.userAgent = userAgent;
+        this.targetId = targetId;
         this.agreedAt = LocalDateTime.now();
-        this.isAgreed = true; // 처음 생성 시에는 무조건 동의(true) 상태
+        this.isAgreed = true;
     }
 
     // 동의 상태를 토글(변경)하는 비즈니스 메서드

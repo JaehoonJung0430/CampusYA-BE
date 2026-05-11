@@ -21,6 +21,10 @@ import com.campusya.service.AiService;
 import com.campusya.service.PetitionService;
 import com.campusya.service.PetitionExportService;
 import com.campusya.service.S3UploadService;
+import com.campusya.service.TermService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -30,6 +34,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import com.campusya.domain.enums.TermCategory;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -50,6 +55,7 @@ public class PetitionServiceImpl implements PetitionService {
     private final DocumentChunkRepository documentChunkRepository;
     private final AiService aiService;
     private final PetitionExportService petitionExportService;
+    private final TermService termService;
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -64,6 +70,8 @@ public class PetitionServiceImpl implements PetitionService {
         if (user.getStudentIdImageUrl() == null) {
             throw new AccessDeniedException("청원 작성을 위해 모바일 학생증 등록이 필요합니다.");
         }
+
+        termService.validateTermAgreements(dto.agreedTermIds(), TermCategory.PETITION_CREATE);
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime endDate = now.plusDays(30);
@@ -95,6 +103,7 @@ public class PetitionServiceImpl implements PetitionService {
         }
         
         petitionRepository.save(petition); 
+        termService.saveTermAgreements(user, dto.agreedTermIds(), getClientIp(), getClientUserAgent(), petition.getId());
 
         try {
             String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
@@ -164,6 +173,8 @@ public class PetitionServiceImpl implements PetitionService {
         if (user.getStudentIdImageUrl() == null) {
             throw new AccessDeniedException("청원 동의를 위해 모바일 학생증 등록이 필요합니다.");
         }
+
+        termService.validateTermAgreements(dto.agreedTermIds(), TermCategory.PETITION_SIGN);
         
         Petition petition = petitionRepository.findById(petitionId).orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
 
@@ -181,6 +192,8 @@ public class PetitionServiceImpl implements PetitionService {
                 
         signatureRepository.save(signature);
         petitionRepository.incrementSignatureCount(petitionId);
+
+        termService.saveTermAgreements(user, dto.agreedTermIds(), getClientIp(), getClientUserAgent(), petition.getId());
     }
 
     @Override
@@ -247,5 +260,27 @@ public class PetitionServiceImpl implements PetitionService {
         // 3. 비동기 워커 호출 (Fire and Forget)
         // @Async 메서드이므로 이 호출은 백그라운드 스레드풀(aiTaskExecutor)에 넘겨지고, 즉시 리턴됩니다.
         petitionExportService.exportAndSendEmail(petitionId, user.getEmail());
+    }
+
+    private String getClientIp() {
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes != null) {
+            HttpServletRequest request = attributes.getRequest();
+            String ip = request.getHeader("X-Forwarded-For");
+            if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+                ip = request.getRemoteAddr();
+            }
+            return ip;
+        }
+        return null;
+    }
+
+    // 컨트롤러 수정 없이 HTTP Request Context에서 User-Agent를 추출하는 헬퍼 메서드
+    private String getClientUserAgent() {
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes != null) {
+            return attributes.getRequest().getHeader("User-Agent");
+        }
+        return null;
     }
 }

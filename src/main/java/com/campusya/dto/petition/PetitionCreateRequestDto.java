@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import java.util.List;
+
 public record PetitionCreateRequestDto(
         @NotBlank(message = "제목은 필수입니다.")
         @Schema(description = "청원 제목", example = "도서관 의자 교체 건의")
@@ -16,6 +18,9 @@ public record PetitionCreateRequestDto(
 
         @NotNull(message = "카테고리는 필수입니다.")
         @Schema(description = "청원 카테고리 (FACILITY, ACADEMIC, WELFARE, FINANCE, HUMAN_RIGHTS, ETC)", example = "FACILITY")
-        PetitionCategory category
+        PetitionCategory category,
+
+        @Schema(description = "동의한 약관 ID 목록", example = "[1, 2]")
+        List<Long> agreedTermIds
 ) {
 }

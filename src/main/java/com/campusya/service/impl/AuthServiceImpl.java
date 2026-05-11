@@ -30,6 +30,7 @@ import com.campusya.repository.user.UserRepository;
 import com.campusya.repository.academics.SemesterRepository;
 import com.campusya.service.AuthService;
 import com.campusya.service.SocialAuthService;
+import com.campusya.service.TermService;
 import com.campusya.util.JwtUtil;
 import com.campusya.util.RedisUtil;
 import com.resend.Resend; 
@@ -60,11 +61,10 @@ public class AuthServiceImpl implements AuthService {
     private final UserDepartmentRepository userDepartmentRepository;
     private final CampusRepository campusRepository;
     private final SchoolEmailDomainRepository schoolEmailDomainRepository;
-    private final TermRepository termRepository;
-    private final UserTermAgreementRepository userTermAgreementRepository;
 
     private final PasswordEncoder passwordEncoder;
-    private final SocialAuthService socialAuthService; // 💡 신규 추가
+    private final SocialAuthService socialAuthService;
+    private final TermService termService;
     private final RedisUtil redisUtil;
     private final JwtUtil jwtUtil;
     private final CharacterRepository characterRepository;
@@ -298,7 +298,7 @@ public class AuthServiceImpl implements AuthService {
         String nickname = parts[0];
         String encodedPassword = parts[1];
 
-        validateTermAgreements(dto.agreedTermIds());
+        termService.validateTermAgreements(dto.agreedTermIds(), TermCategory.SIGN_UP);
         validateAdditionalInfo(dto);
 
         Optional<User> existingUserOpt = userRepository.findByEmail(email);
@@ -352,7 +352,7 @@ public class AuthServiceImpl implements AuthService {
             isReactivated = false;
         }
 
-        saveTermAgreements(savedUser, dto.agreedTermIds(), ipAddress, userAgent);
+        termService.saveTermAgreements(savedUser, dto.agreedTermIds(), ipAddress, userAgent, null);
 
         userDepartmentRepository.deleteAllByUser(savedUser);
         
@@ -618,41 +618,4 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    private void validateTermAgreements(List<Long> agreedTermIds) {
-        if (agreedTermIds == null || agreedTermIds.isEmpty()) {
-            throw new IllegalArgumentException("약관 동의 내역이 없습니다.");
-        }
-
-        List<Term> allActiveTerms = termRepository.findAllByIsActiveTrueOrderByDisplayOrderAsc();
-        Set<Long> validTermIds = allActiveTerms.stream().map(Term::getId).collect(Collectors.toSet());
-
-        for (Long requestedId : agreedTermIds) {
-            if (!validTermIds.contains(requestedId)) {
-                throw new IllegalArgumentException("유효하지 않거나 비활성화된 약관 ID가 포함되어 있습니다: " + requestedId);
-            }
-        }
-
-        Set<Long> agreedIdsSet = new HashSet<>(agreedTermIds);
-        for (Term term : allActiveTerms) {
-            if (term.getIsRequired() && !agreedIdsSet.contains(term.getId())) {
-                throw new IllegalArgumentException("필수 약관에 동의해야 합니다: " + term.getTitle());
-            }
-        }
-    }
-
-    private void saveTermAgreements(User user, List<Long> agreedTermIds, String ipAddress, String userAgent) {
-        List<Term> terms = termRepository.findAllById(agreedTermIds);
-        
-        List<UserTermAgreement> agreements = terms.stream()
-                .map(term -> UserTermAgreement.builder()
-                        .user(user)
-                        .term(term)
-                        .ipAddress(ipAddress)
-                        .userAgent(userAgent)
-                        .build())
-                .toList();
-                
-        userTermAgreementRepository.saveAll(agreements);
-        log.info("User(ID:{}) 약관 동의 이력 {}건 저장 완료", user.getId(), agreements.size());
-    }
 }
