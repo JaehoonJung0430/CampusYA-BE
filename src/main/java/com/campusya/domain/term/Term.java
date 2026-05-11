@@ -7,6 +7,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import com.campusya.domain.enums.TermCategory;
+
 @Entity
 @Getter
 @Table(name = "terms")
@@ -40,14 +42,19 @@ public class Term extends BaseEntity {
     @Column(nullable = false)
     private Integer displayOrder;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private TermCategory category;
+
     @Builder
-    public Term(String title, String content, String linkUrl, Boolean isRequired, String version, Boolean isActive, Integer displayOrder) {
+    public Term(String title, String content, String linkUrl, Boolean isRequired, String version, Boolean isActive, Integer displayOrder, TermCategory category) {
         this.title = title;
         this.content = content;
         this.linkUrl = linkUrl;
         this.isRequired = isRequired;
         this.version = version;
         this.isActive = (isActive != null) ? isActive : true;
-        this.displayOrder = (displayOrder != null) ? displayOrder : 0; // 👈 [추가]
+        this.displayOrder = (displayOrder != null) ? displayOrder : 0;
+        this.category = category;
     }
 }

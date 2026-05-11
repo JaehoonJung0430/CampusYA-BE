@@ -5,6 +5,7 @@ import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.enums.CharacterImageType;
 import com.campusya.domain.enums.EnrollmentStatus;
+import com.campusya.domain.enums.TermCategory;
 import com.campusya.domain.enums.UserType;
 import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
@@ -432,7 +433,7 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
 
         // 1. 활성화된 전체 약관 조회 (노출 순서대로)
-        List<Term> activeTerms = termRepository.findAllByIsActiveTrueOrderByDisplayOrderAsc();
+        List<Term> activeTerms = termRepository.findAllByIsActiveTrueAndCategoryOrderByDisplayOrderAsc(TermCategory.SIGN_UP);
 
         // 2. 유저의 현재 동의 이력 모두 조회
         List<UserTermAgreement> userAgreements = userTermAgreementRepository.findAllByUser(user);
