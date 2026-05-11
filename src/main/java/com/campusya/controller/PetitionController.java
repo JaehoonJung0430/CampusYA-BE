@@ -36,11 +36,11 @@ public class PetitionController {
     private final PetitionService petitionService;
 
     // 👇 [수정] 반환값 Void -> PetitionCreateResponseDto, Swagger 응답 명세 추가
-    @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 자동으로 30일 뒤로 설정됩니다.")
+    @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 자동으로 30일 뒤로 설정됩니다.\n🚨 주의: dto 내부의 agreedTermIds에는 반드시 'PETITION_CREATE(청원 작성)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "청원 생성 성공 (생성된 ID 반환)", 
                          content = @Content(schema = @Schema(implementation = PetitionCreateResponseDto.class))),
-            @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "400", description = "잘못된 요청 (필수 약관 누락 등)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
             @ApiResponse(responseCode = "413", description = "파일 용량 초과 (10MB 제한)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -75,10 +75,11 @@ public class PetitionController {
 
     @Operation(summary = "청원 동의 (서명)", 
                description = "청원에 동의 메시지를 남기고 서명합니다. (1인 1회)\n" +
-                             "- **공개 여부(`isPublic`)**: `true`면 목록에 메시지 노출, `false`면 비공개 처리(카운트만 반영)됩니다.")
+                             "- **공개 여부(`isPublic`)**: `true`면 목록에 메시지 노출, `false`면 비공개 처리(카운트만 반영)됩니다.\n" +
+                             "🚨 **주의**: Request Body의 agreedTermIds에는 반드시 'PETITION_SIGN(청원 동의)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "동의 성공"),
-            @ApiResponse(responseCode = "400", description = "이미 동의했거나 만료된 청원인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+            @ApiResponse(responseCode = "400", description = "이미 동의했거나 만료된 청원, 또는 필수 약관 누락인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @PostMapping("/{petitionId}/signatures")
     public ResponseEntity<Void> signPetition(

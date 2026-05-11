@@ -86,10 +86,10 @@ public class AuthController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "회원가입 4단계: 추가 정보 입력 (최종)", description = "추가 정보를 입력하고 회원가입을 완료합니다. Authorization 헤더에 'registrationToken'을 포함합니다.")
+    @Operation(summary = "회원가입 4단계: 추가 정보 입력 (최종)", description = "추가 정보를 입력하고 회원가입을 완료합니다. Authorization 헤더에 'registrationToken'을 포함합니다.\n🚨 주의: Request Body의 agreedTermIds에는 반드시 'SIGN_UP(회원가입)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "회원가입 최종 성공. 'accessToken' 반환"),
-            @ApiResponse(responseCode = "400", description = "토큰 만료 또는 정보 부족", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+            @ApiResponse(responseCode = "400", description = "토큰 만료 또는 정보 부족 (필수 약관 누락 등)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
     @PostMapping("/register/info")
     public ResponseEntity<AuthResponseDto> completeRegistration(
