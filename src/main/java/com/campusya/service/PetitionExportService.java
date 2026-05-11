@@ -128,8 +128,26 @@ public class PetitionExportService {
                 addBytesToZip(zipFile, fullOpinionPdf, "02_청원_전체의견_보고서(학교제출용).pdf");
 
                 // Excel: 동의자 목록 및 매핑 정보 (학생회 내부 검증용 절대 보안)
-                byte[] excelBytes = generateExcel(signatures);
+                byte[] excelBytes = generateExcel(petition, signatures);
                 addBytesToZip(zipFile, excelBytes, "03_청원_동의자_학생정보(학생회_내부검증용_절대유출금지).xlsx");
+
+                if (petition.getAuthorStudentIdImageUrl() != null) {
+                    try (InputStream is = s3UploadService.downloadPrivateFileAsInputStream(petition.getAuthorStudentIdImageUrl())) {
+                        if (is != null) {
+                            String emailId = petition.getUser().getEmail().split("@")[0];
+                            // 작성자 이미지는 헷갈리지 않게 '청원작성자_학생증_' 접두어 사용
+                            String mappedImageName = String.format("images/청원작성자_학생증_%s.jpg", emailId);
+                            
+                            ZipParameters params = new ZipParameters();
+                            params.setFileNameInZip(mappedImageName);
+                            params.setEncryptFiles(true);
+                            params.setEncryptionMethod(EncryptionMethod.AES);
+                            zipFile.addStream(is, params);
+                        }
+                    } catch (Exception e) {
+                        log.warn("청원 작성자 이미지 스트리밍 실패 (ID: {}): {}", petition.getId(), e.getMessage());
+                    }
+                }
 
                 // 이미지: S3 스트리밍 압축 (직관적인 네이밍 매핑)
                 int idx = 1;
@@ -231,7 +249,7 @@ public class PetitionExportService {
         }
     }
 
-    private byte[] generateExcel(List<Signature> signatures) throws IOException {
+    private byte[] generateExcel(Petition petition, List<Signature> signatures) throws IOException {
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(100); ByteArrayOutputStream os = new ByteArrayOutputStream()) {
             
             // 시트 1: 강력한 법적 고지
@@ -249,7 +267,7 @@ public class PetitionExportService {
             Sheet dataSheet = workbook.createSheet("동의자_데이터_목록");
             Row header = dataSheet.createRow(0);
             header.createCell(0).setCellValue("연번");
-            header.createCell(1).setCellValue("이메일(ID)");
+            header.createCell(1).setCellValue("학교 인증용 이메일");
             header.createCell(2).setCellValue("입학년도");
             header.createCell(3).setCellValue("학년");
             header.createCell(4).setCellValue("주전공 학과");
@@ -278,6 +296,35 @@ public class PetitionExportService {
                 row.createCell(6).setCellValue(mappedImageName);
                 rowIdx++;
             }
+            // 시트 3: 청원 작성자 정보 추가
+            Sheet creatorSheet = workbook.createSheet("청원_작성자_정보");
+            Row creatorHeader = creatorSheet.createRow(0);
+            creatorHeader.createCell(0).setCellValue("구분");
+            creatorHeader.createCell(1).setCellValue("이메일(ID)");
+            creatorHeader.createCell(2).setCellValue("입학년도");
+            creatorHeader.createCell(3).setCellValue("학년");
+            creatorHeader.createCell(4).setCellValue("주전공 학과");
+            creatorHeader.createCell(5).setCellValue("매핑된 학생증 파일명");
+
+            Row creatorRow = creatorSheet.createRow(1);
+            com.campusya.domain.user.User creator = petition.getUser();
+            String creatorEmailId = creator.getEmail().split("@")[0];
+            String creatorImageName = petition.getAuthorStudentIdImageUrl() != null 
+                    ? String.format("images/청원작성자_학생증_%s.jpg", creatorEmailId) 
+                    : "미제출";
+
+            String creatorPrimaryDept = creator.getDepartments().stream()
+                    .filter(ud -> ud.getId().getMajorType().name().equals("PRIMARY"))
+                    .map(ud -> ud.getDepartment().getName())
+                    .findFirst().orElse("미등록");
+
+            creatorRow.createCell(0).setCellValue("작성자(대표)");
+            creatorRow.createCell(1).setCellValue(creator.getEmail());
+            creatorRow.createCell(2).setCellValue(creator.getEntranceYear() != null ? String.valueOf(creator.getEntranceYear()) : "-");
+            creatorRow.createCell(3).setCellValue(creator.getGrade() != null ? String.valueOf(creator.getGrade()) : "-");
+            creatorRow.createCell(4).setCellValue(creatorPrimaryDept);
+            creatorRow.createCell(5).setCellValue(creatorImageName);
+
             workbook.write(os);
             return os.toByteArray();
         }
@@ -312,6 +359,12 @@ public class PetitionExportService {
                     <li><b>전체 의견 보고서 (PDF):</b> 익명성이 보장된 자료로, <b>학교 본부 공식 제출용</b>으로만 사용하세요.</li>
                     <li><b>동의자 목록 (Excel) & 학생증 사본 (images):</b> 학생회 내부의 재학생 진위 검증용입니다. <b>절대 외부에 유출하거나 학교 측에 제출하지 마시고, 검증 즉시 영구 파기</b> 바랍니다.</li>
                 </ul>
+
+                <hr style='border: 0; border-top: 1px solid #eee; margin: 20px 0;'>
+                <p style='font-size: 13px; color: #555; margin-bottom: 0;'>
+                    <b>※ 문제 발생 시 <a href='mailto:admin@campusya.kr' style='color:#0056b3; text-decoration:underline;'>admin@campusya.kr</a> 혹은 010-6371-1256으로 연락 부탁드립니다.</b>
+                </p>
+
             </div>
             """, petitionTitle, url, password);
 
