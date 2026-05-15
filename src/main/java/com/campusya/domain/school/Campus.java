@@ -37,6 +37,10 @@ public class Campus extends BaseEntity {
 
     private Boolean isCrawlingAllowed;
 
+    // 캠퍼스(학교) 약어 (예: "홍대", "고대")
+    @Column(nullable = false, length = 20)
+    private String shortName;
+
     // 캠퍼스별 청원 진행 기간 (일 단위)
     @Column(nullable = false)
     private Integer petitionDurationDays;
@@ -46,12 +50,13 @@ public class Campus extends BaseEntity {
     private Integer petitionThreshold;
 
     @Builder
-    public Campus(School school, String name, CampusType type, String noticeBoardUrl, Boolean isCrawlingAllowed, Integer petitionDurationDays, Integer petitionThreshold) {
+    public Campus(School school, String name, CampusType type, String noticeBoardUrl, Boolean isCrawlingAllowed, String shortName, Integer petitionDurationDays, Integer petitionThreshold) {
         this.school = school;
         this.name = name;
         this.type = type != null ? type : CampusType.GENERAL; // 기본값 GENERAL
         this.noticeBoardUrl = noticeBoardUrl;
         this.isCrawlingAllowed = isCrawlingAllowed;
+        this.shortName = shortName != null ? shortName : name.substring(0, 2); // 예비용 기본값 (이름의 앞 2글자)
         
         // 값이 주어지지 않았을 경우의 기본 정책 (안전장치)
         this.petitionDurationDays = petitionDurationDays != null ? petitionDurationDays : 30;

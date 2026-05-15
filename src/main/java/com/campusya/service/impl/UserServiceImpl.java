@@ -153,6 +153,7 @@ public class UserServiceImpl implements UserService {
                 .profileImageUrl(user.getProfileImageUrl())
                 .schoolName(user.getCampus().getSchool().getName())
                 .campusName(user.getCampus().getName())
+                .campusShortName(user.getCampus().getShortName())
                 .homeCharacterImageUrl(homeImageUrl)
                 .aiCharacterImageUrl(aiImageUrl)
                 .aiCharacterName(characterName)

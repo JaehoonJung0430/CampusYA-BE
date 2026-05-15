@@ -155,7 +155,7 @@ public class HomeServiceImpl implements HomeService {
         }
         return UserResponseDto.builder()
                 .nickname(user.getNickname()).email(user.getEmail()).profileImageUrl(user.getProfileImageUrl())
-                .schoolName(user.getCampus().getSchool().getName()).campusName(user.getCampus().getName())
+                .schoolName(user.getCampus().getSchool().getName()).campusName(user.getCampus().getName()).campusShortName(user.getCampus().getShortName())
                 .homeCharacterImageUrl(homeImageUrl).aiCharacterImageUrl(aiImageUrl).aiCharacterName(charName)
                 .userType(user.getUserType()).role(user.getRole()).grade(user.getGrade())
                 .entranceYear(user.getEntranceYear()).enrollmentStatus(user.getEnrollmentStatus())
