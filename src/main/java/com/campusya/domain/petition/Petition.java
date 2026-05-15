@@ -52,8 +52,13 @@ public class Petition extends BaseEntity {
     @ColumnDefault("0")
     private Integer signatureCount = 0;
 
+    /**
+     * 청원 생성 당시의 캠퍼스 정책 목표 서명 수 (스냅샷).
+     * 생성 이후 캠퍼스의 정책이 변경되더라도, 과거 청원의 달성 기준과 달성률 퍼센티지가
+     * 왜곡되지 않도록 엔티티 내부에 고정 보관합니다. (하드코딩 제거)
+     */
     @Column(nullable = false)
-    private Integer signatureGoal = 100;
+    private Integer signatureGoal;
 
     @Column(nullable = false)
     private LocalDateTime startDate;
@@ -99,7 +104,7 @@ public class Petition extends BaseEntity {
 
     @Builder
     public Petition(Campus campus, User user, String title, String content, PetitionCategory category, 
-                    LocalDateTime startDate, LocalDateTime endDate, String authorStudentIdImageUrl) {
+                    LocalDateTime startDate, LocalDateTime endDate, Integer signatureGoal, String authorStudentIdImageUrl) {
         this.campus = campus;
         this.user = user;
         this.title = title;
@@ -110,20 +115,19 @@ public class Petition extends BaseEntity {
         this.endDate = endDate;
         this.signatureCount = 0;
         this.viewCount = 0;
-        this.signatureGoal = 100;
+        this.signatureGoal = signatureGoal; // 동적으로 주입받음
         this.isReported = false;
         this.reportCount = 0;
         this.isHidden = false;
         this.authorStudentIdImageUrl = authorStudentIdImageUrl;
     }
     
-    // [신규] 상태 변경 메서드 (Service/Scheduler에서 호출)
+    // 상태 변경 메서드 (Service/Scheduler에서 호출)
     public void updateStatus(PetitionStatus status) {
         this.status = status;
     }
 
-    // [기존] 단순 답변 등록 (DB 직접 주입 시 사용되던 메서드 - 하위 호환성 위해 유지하거나 registerAnswer로 대체 가능)
-    // -> 여기서는 기능을 확장하여 registerAnswer로 대체합니다.
+    // 단순 답변 등록 -> 기능을 확장하여 registerAnswer로 대체
     public void registerAnswer(String answerContent, User answerer) {
         this.answerContent = answerContent;
         this.answerer = answerer;
@@ -131,7 +135,7 @@ public class Petition extends BaseEntity {
         this.answeredAt = LocalDateTime.now();
     }
 
-    // [신규] 답변 수정
+    // 답변 수정
     public void updateAnswer(String answerContent, User modifier) {
         this.answerContent = answerContent;
         // 수정자(modifier) 정보는 로그로 남기거나 필요시 별도 필드(lastModifier)에 저장
@@ -142,7 +146,6 @@ public class Petition extends BaseEntity {
         this.status = PetitionStatus.EXPIRED;
     }
 
-    // 👈 [복구] 누락되었던 신고 처리 로직
     public void markAsReported(int reportThreshold) {
         this.isReported = true;
         this.reportCount++;
@@ -150,5 +153,4 @@ public class Petition extends BaseEntity {
             this.isHidden = true; 
         }
     }
-
 }

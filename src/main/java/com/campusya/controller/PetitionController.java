@@ -36,7 +36,7 @@ public class PetitionController {
     private final PetitionService petitionService;
 
     // 👇 [수정] 반환값 Void -> PetitionCreateResponseDto, Swagger 응답 명세 추가
-    @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 자동으로 30일 뒤로 설정됩니다.\n🚨 주의: dto 내부의 agreedTermIds에는 반드시 'PETITION_CREATE(청원 작성)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
+    @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 캠퍼스 정책에 따라 자동으로 설정됩니다.\n🚨 주의: dto 내부의 agreedTermIds에는 반드시 'PETITION_CREATE(청원 작성)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "청원 생성 성공 (생성된 ID 반환)", 
                          content = @Content(schema = @Schema(implementation = PetitionCreateResponseDto.class))),
