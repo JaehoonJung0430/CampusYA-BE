@@ -25,6 +25,9 @@ public record UserResponseDto(
         @Schema(description = "캠퍼스 이름", example = "서울캠퍼스")
         String campusName,
         
+        @Schema(description = "캠퍼스 약어 (게시판 UI 타이틀 예: 홍대 꿀팁)", example = "홍대")
+        String campusShortName,
+        
         @Schema(description = "홈 화면 캐릭터 이미지 URL")
         String homeCharacterImageUrl,
         
