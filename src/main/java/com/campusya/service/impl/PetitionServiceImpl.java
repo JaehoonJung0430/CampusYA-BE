@@ -14,12 +14,8 @@ import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
 import com.campusya.repository.user.UserRepository;
 import com.campusya.service.AiService;
-import com.campusya.service.PetitionService;
-import com.campusya.service.S3UploadService;
-import com.campusya.repository.user.UserRepository;
-import com.campusya.service.AiService;
-import com.campusya.service.PetitionService;
 import com.campusya.service.PetitionExportService;
+import com.campusya.service.PetitionService;
 import com.campusya.service.S3UploadService;
 import com.campusya.service.TermService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -74,7 +70,7 @@ public class PetitionServiceImpl implements PetitionService {
         termService.validateTermAgreements(dto.agreedTermIds(), TermCategory.PETITION_CREATE);
 
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime endDate = now.plusDays(30);
+        LocalDateTime endDate = now.plusDays(user.getCampus().getPetitionDurationDays());
 
         Petition petition = Petition.builder()
                 .campus(user.getCampus())
@@ -84,6 +80,7 @@ public class PetitionServiceImpl implements PetitionService {
                 .category(dto.category())
                 .startDate(now)
                 .endDate(endDate)
+                .signatureGoal(user.getCampus().getPetitionThreshold())
                 .authorStudentIdImageUrl(user.getStudentIdImageUrl())
                 .build();
 
