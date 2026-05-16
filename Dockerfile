@@ -9,6 +9,10 @@ RUN ./gradlew bootJar -x test
 # 2. 실행 단계 (가벼운 이미지 사용)
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
+
+# PDF 및 엑셀 생성을 위한 폰트 라이브러리 설치
+RUN apk add --no-cache fontconfig ttf-dejavu
+
 # 빌드 단계에서 생성된 jar 파일 복사
 COPY --from=builder /app/build/libs/*.jar app.jar
 
