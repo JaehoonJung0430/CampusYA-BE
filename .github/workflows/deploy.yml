@@ -7,7 +7,7 @@ on:
 env:
   # GitHub Container Registry (도커 이미지 저장소)
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/campusya-api
+  IMAGE_NAME: campusya/campusya-api
 
 jobs:
   build-and-deploy:
@@ -47,7 +47,7 @@ jobs:
             echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin
             
             # docker-compose.yml에 github 계정명 전달을 위해 환경변수 설정
-            export GITHUB_ACTOR=${{ github.repository_owner }}
+            export GITHUB_ACTOR=campusya
             
             # 최신 이미지 다운로드 및 기존 컨테이너 중지/재시작
             sudo docker compose pull
