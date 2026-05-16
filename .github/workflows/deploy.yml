@@ -1,0 +1,57 @@
+name: CampusYA API CI/CD
+
+on:
+  push:
+    branches: [ "main" ]
+
+env:
+  # GitHub Container Registry (도커 이미지 저장소)
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/campusya-api
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+
+      - name: Deploy to Amazon Lightsail
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.LIGHTSAIL_HOST }}
+          username: ${{ secrets.LIGHTSAIL_USERNAME }}
+          key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          script: |
+            cd ~/campusya-be
+            
+            # GitHub 패키지 저장소 로그인 (서버가 이미지를 다운받기 위함)
+            echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            
+            # docker-compose.yml에 github 계정명 전달을 위해 환경변수 설정
+            export GITHUB_ACTOR=${{ github.repository_owner }}
+            
+            # 최신 이미지 다운로드 및 기존 컨테이너 중지/재시작
+            sudo docker compose pull
+            sudo docker compose up -d --build
+            
+            # 안 쓰는 옛날 이미지 삭제 (디스크 용량 확보)
+            sudo docker image prune -f
