@@ -109,7 +109,11 @@ public class AiController {
                        이렇게 하면 AI가 어떤 문서를 건너뛰더라도, 유저 화면에는 항상 **①, ②, ③...** 순서대로 완벽하게 정렬된 출처가 보입니다!
                        """)
     @PostMapping(value = "/v2/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamChat(@Validated @RequestBody AiStreamRequestDto dto) {
+    public SseEmitter streamChat(@Validated @RequestBody AiStreamRequestDto dto, 
+                                 jakarta.servlet.http.HttpServletResponse response) {
+        
+        // 2. Nginx 버퍼링 비활성화 헤더 추가 (가장 중요!)
+        response.setHeader("X-Accel-Buffering", "no");
         return aiService.streamChat(dto);
     }
 
