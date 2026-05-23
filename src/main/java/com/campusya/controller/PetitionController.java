@@ -5,6 +5,7 @@ import com.campusya.domain.enums.PetitionSortType;
 import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.petition.*;
+import com.campusya.dto.petition.PetitionStatusUpdateRequestDto;
 import com.campusya.service.PetitionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -127,6 +128,24 @@ public class PetitionController {
         petitionService.updatePetitionAnswer(petitionId, dto);
         return ResponseEntity.ok().build();
     }
+
+    @Operation(summary = "[관리자] 청원 상태 변경", 
+               description = "관리자 전용으로 청원 상태를 변경합니다. Swagger에서 상태를 선택하여 즉시 변경할 수 있습니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "청원 상태 변경 성공"),
+            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "404", description = "청원을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+        @PreAuthorize("hasRole('ADMIN')")
+        @PatchMapping("/{petitionId}/status")
+        public ResponseEntity<Void> updatePetitionStatus(
+            @PathVariable Long petitionId,
+            @Parameter(description = "변경할 상태 (드롭다운에서 선택)", required = true,
+                schema = @Schema(type = "string", allowableValues = {"ONGOING", "EXPIRED", "WAITING", "ANSWERED"}))
+            @RequestParam PetitionStatus status) {
+        petitionService.updatePetitionStatus(petitionId, new PetitionStatusUpdateRequestDto(status));
+        return ResponseEntity.ok().build();
+        }
 
     // 데이터 리포트 추출 API
     @Operation(summary = "[관리자/학생회] 청원 데이터 리포트 추출 (비동기)", 
