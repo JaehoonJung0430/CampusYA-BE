@@ -9,6 +9,7 @@ import com.campusya.domain.petition.PetitionImage;
 import com.campusya.domain.petition.Signature;
 import com.campusya.domain.user.User;
 import com.campusya.dto.petition.*;
+import com.campusya.dto.petition.PetitionStatusUpdateRequestDto;
 import com.campusya.repository.ai.DocumentChunkRepository;
 import com.campusya.repository.petition.PetitionRepository;
 import com.campusya.repository.petition.SignatureRepository;
@@ -234,6 +235,18 @@ public class PetitionServiceImpl implements PetitionService {
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
         if (petition.getStatus() != PetitionStatus.ANSWERED) throw new IllegalArgumentException("답변 없음");
         petition.updateAnswer(dto.answerContent(), user);
+    }
+
+    @Override
+    @Transactional
+    public void updatePetitionStatus(Long petitionId, PetitionStatusUpdateRequestDto dto) {
+        User user = getCurrentUser();
+        if (user.getRole() != Role.ADMIN) throw new AccessDeniedException("권한 없음");
+
+        Petition petition = petitionRepository.findById(petitionId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+
+        petition.updateStatus(dto.status());
     }
 
     // 추출 비동기 호출 트리거

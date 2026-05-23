@@ -3,6 +3,7 @@ package com.campusya.service;
 import com.campusya.domain.enums.PetitionCategory;
 import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.dto.petition.*;
+import com.campusya.dto.petition.PetitionStatusUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,6 +27,8 @@ public interface PetitionService {
     void answerPetition(Long petitionId, PetitionAnswerRequestDto dto);
 
     void updatePetitionAnswer(Long petitionId, PetitionAnswerRequestDto dto);
+
+    void updatePetitionStatus(Long petitionId, PetitionStatusUpdateRequestDto dto);
 
     void exportPetition(Long petitionId);
 }
