@@ -41,5 +41,8 @@ public interface AiService {
     List<AiTopQuestionResponseDto> getTopQuestions();
 
     // 청원 동의 서술형 의견 요약 메서드
-    String summarizePetitionSignatures(String combinedSignatures);
+    // combinedSignatures: 결합된 서술형 의견 리스트 문자열
+    // petitionTitle: 청원 제목(맥락 제공용). 출력에 제목 문구를 포함하지 않도록 AI에 명시합니다.
+    // petitionContent: 청원 본문(맥락 제공용). 출력에 본문 문구를 포함하지 않도록 AI에 명시합니다.
+    String summarizePetitionSignatures(String combinedSignatures, String petitionTitle, String petitionContent);
 }
