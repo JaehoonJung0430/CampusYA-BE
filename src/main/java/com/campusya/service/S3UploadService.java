@@ -141,6 +141,13 @@ public class S3UploadService {
      * 프라이빗 파일 접근을 위한 3분짜리 임시 URL(Presigned URL) 생성
      */
     public String generatePresignedUrl(String key) {
+        return generatePresignedUrl(key, Duration.ofMinutes(3));
+    }
+
+    /**
+     * 프라이빗 파일 접근을 위한 임시 URL(Presigned URL) 생성 - 만료시간을 지정할 수 있음
+     */
+    public String generatePresignedUrl(String key, Duration duration) {
         if (key == null || key.isEmpty()) {
             return null;
         }
@@ -152,7 +159,7 @@ public class S3UploadService {
                     .build();
 
             GetObjectPresignRequest getObjectPresignRequest = GetObjectPresignRequest.builder()
-                    .signatureDuration(Duration.ofMinutes(3)) // 유효시간 3분
+                    .signatureDuration(duration)
                     .getObjectRequest(getObjectRequest)
                     .build();
 

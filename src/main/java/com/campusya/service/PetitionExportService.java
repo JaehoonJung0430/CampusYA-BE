@@ -36,6 +36,7 @@ import java.awt.GraphicsEnvironment;
 import java.io.*;
 import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
@@ -97,10 +98,10 @@ public class PetitionExportService {
             List<Object[]> deptData = signatureRepository.countPrimaryDepartmentByPetition(petition);
 
             // 2. AI 요약 데이터 생성
-            String combinedSignatures = messageCounts.stream()
+                String combinedSignatures = messageCounts.stream()
                     .map(obj -> "- " + obj[0] + " (" + obj[1] + "명)")
                     .collect(Collectors.joining("\n"));
-            String aiSummary = aiService.summarizePetitionSignatures(combinedSignatures);
+                String aiSummary = aiService.summarizePetitionSignatures(combinedSignatures, petition.getTitle(), petition.getContent());
 
             // 3. 통계 차트 (Base64) 생성
             String gradeChart = generatePieChartBase64("학년 분포", gradeData);
@@ -175,9 +176,9 @@ public class PetitionExportService {
             String s3Key = "export/" + zipFileName;
             s3Client.putObject(PutObjectRequest.builder().bucket(privateBucketName).key(s3Key).build(), 
                                RequestBody.fromFile(tempZipFile));
-            
+
             // 24시간 제한 다운로드 링크 발급
-            String downloadUrl = s3UploadService.generatePresignedUrl(s3Key); 
+            String downloadUrl = s3UploadService.generatePresignedUrl(s3Key, Duration.ofHours(24)); 
             sendSuccessEmail(requesterEmail, petition.getTitle(), downloadUrl, zipPassword, formattedDate);
             
             log.info("[Export] 추출 파이프라인 성공. (ZIP: {})", zipFileName);
