@@ -30,6 +30,11 @@ import org.xhtmlrenderer.pdf.ITextRenderer;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import com.campusya.domain.petition.PetitionExport;
+import com.campusya.domain.user.User;
+import com.campusya.repository.petition.PetitionExportRepository;
+import com.campusya.repository.user.UserRepository;
+import com.campusya.util.ExportPasswordEncryptionUtil;
 
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
@@ -42,6 +47,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
+import java.time.LocalDateTime;
 
 @Slf4j
 @Service
@@ -54,6 +60,9 @@ public class PetitionExportService {
     private final S3UploadService s3UploadService;
     private final SpringTemplateEngine templateEngine;
     private final S3Client s3Client;
+    private final PetitionExportRepository petitionExportRepository;
+    private final UserRepository userRepository;
+    private final ExportPasswordEncryptionUtil encryptionUtil;
 
     @Value("${CLOUD_AWS_S3_PRIVATE_BUCKET}")
     private String privateBucketName;
@@ -82,13 +91,16 @@ public class PetitionExportService {
     }
 
     @Async("aiTaskExecutor")
-    @Transactional(readOnly = true)
+    @Transactional // 파일 생성, S3 업로드, DB 저장이 하나의 논리적 흐름으로 묶이도록 변경
     public void exportAndSendEmail(Long petitionId, String requesterEmail) {
         log.info("[Export] 청원 데이터 추출 시작. ID: {}, 요청자: {}", petitionId, requesterEmail);
         File tempZipFile = null;
 
         try {
             Petition petition = petitionRepository.findById(petitionId).orElseThrow();
+            // 요청자의 User 엔티티 조회 (DB 저장을 위함)
+            User requester = userRepository.findByEmail(requesterEmail)
+                    .orElseThrow(() -> new IllegalArgumentException("요청자 정보를 찾을 수 없습니다."));
             List<Signature> signatures = signatureRepository.findAllByPetitionForExport(petition);
             
             // 1. 통계 데이터 추출
@@ -177,8 +189,28 @@ public class PetitionExportService {
             s3Client.putObject(PutObjectRequest.builder().bucket(privateBucketName).key(s3Key).build(), 
                                RequestBody.fromFile(tempZipFile));
 
-            // 24시간 제한 다운로드 링크 발급
-            String downloadUrl = s3UploadService.generatePresignedUrl(s3Key, Duration.ofHours(24)); 
+            // 24시간 제한
+            Duration expiresIn = Duration.ofHours(24);
+            String downloadUrl = s3UploadService.generatePresignedUrl(s3Key, expiresIn); 
+            
+            // ==========================================
+            // [추가] 5. Export 메타데이터 DB 저장
+            // ==========================================
+            String encryptedPassword = encryptionUtil.encrypt(zipPassword);
+            
+            PetitionExport exportEntity = PetitionExport.builder()
+                    .petition(petition)
+                    .requestedByUser(requester)
+                    .s3Key(s3Key)
+                    .encryptedZipPassword(encryptedPassword)
+                    .requesterEmail(requesterEmail)
+                    .expiresAt(LocalDateTime.now().plus(expiresIn))
+                    .build();
+                    
+            petitionExportRepository.save(exportEntity);
+            log.info("[Export] 메타데이터 DB 저장 완료 (Export ID: {})", exportEntity.getId());
+            // ==========================================
+
             sendSuccessEmail(requesterEmail, petition.getTitle(), downloadUrl, zipPassword, formattedDate);
             
             log.info("[Export] 추출 파이프라인 성공. (ZIP: {})", zipFileName);
@@ -375,5 +407,29 @@ public class PetitionExportService {
                 .subject("[CampusYA] 청원 리포트 데이터 추출이 완료되었습니다. (" + date + ")")
                 .html(html)
                 .build());
+    }
+
+    /**
+     * [추가] 관리자가 과거 추출 내역의 비밀번호와 새 다운로드 링크를 조회하는 기능
+     * 권한(Admin/StudentCouncil) 체크는 Controller/ServiceImpl 단에서 수행된다고 가정합니다.
+     */
+    @Transactional(readOnly = true)
+    public com.campusya.dto.petition.ExportReissueResponseDto reissueExportData(Long exportId) {
+        // 1. 특정 추출 내역(Export) 조회
+        com.campusya.domain.petition.PetitionExport export = petitionExportRepository.findById(exportId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 추출 내역(Export ID)이 존재하지 않습니다."));
+
+        // 2. DB에 저장된 암호문(AES)을 평문 비밀번호로 복호화
+        String plainPassword = encryptionUtil.decrypt(export.getEncryptedZipPassword());
+
+        // 3. 기존 링크는 만료되었을 수 있으므로 s3Key를 기반으로 24시간짜리 링크 재발급
+        String newDownloadUrl = s3UploadService.generatePresignedUrl(export.getS3Key(), Duration.ofHours(24));
+
+        return new com.campusya.dto.petition.ExportReissueResponseDto(
+                newDownloadUrl, 
+                plainPassword, 
+                export.getCreatedAt(),
+                export.getRequesterEmail()
+        );
     }
 }

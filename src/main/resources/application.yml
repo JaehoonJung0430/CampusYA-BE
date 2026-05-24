@@ -58,3 +58,6 @@ R2_PUBLIC_DOMAIN: ${R2_PUBLIC_DOMAIN}
 resend:
   api:
     key: ${RESEND_API_KEY}
+
+encrypt:
+  secret-key: ${ENCRYPT_SECRET_KEY}

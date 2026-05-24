@@ -293,4 +293,17 @@ public class PetitionServiceImpl implements PetitionService {
         }
         return null;
     }
+
+    @Override
+    public com.campusya.dto.petition.ExportReissueResponseDto reissueExportData(Long exportId) {
+        User user = getCurrentUser();
+        
+        // 권한 검증: 관리자만 열람 가능
+        if (user.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("추출 내역 열람 권한이 없습니다.");
+        }
+        
+        // 실제 복호화 및 URL 재발급은 ExportService에 위임
+        return petitionExportService.reissueExportData(exportId);
+    }
 }
