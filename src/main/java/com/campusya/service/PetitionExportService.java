@@ -120,8 +120,9 @@ public class PetitionExportService {
             String statusChart = generatePieChartBase64("재학 상태 분포", statusData);
             String deptChart = generatePieChartBase64("학과 분포", deptData);
 
-            // 4. 파일 및 ZIP 네이밍 규칙 적용
-            String formattedDate = LocalDate.now().format(DateTimeFormatter.ofPattern("yyMMdd"));
+            // 4. 파일 및 ZIP 네이밍 규칙 적용 (덮어쓰기 방지를 위해 초 단위까지 포함)
+            // LocalDate를 LocalDateTime으로 변경하고 패턴에 HHmmss 추가
+            String formattedDate = java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMdd_HHmmss"));
             String safeTitle = petition.getTitle().replaceAll("[^a-zA-Z0-9가-힣]", "_").replaceAll("_+", "_");
             if (safeTitle.length() > 10) safeTitle = safeTitle.substring(0, 10);
             
