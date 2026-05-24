@@ -1074,24 +1074,38 @@ public class AiServiceImpl implements AiService {
     // 학생회 청원 리포트용 동의 의견 요약 로직
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW) 
-    public String summarizePetitionSignatures(String combinedSignatures) {
+    public String summarizePetitionSignatures(String combinedSignatures, String petitionTitle, String petitionContent) {
         if (combinedSignatures == null || combinedSignatures.isBlank()) {
             return "제출된 서술형 의견이 없습니다.";
         }
 
-        // 프롬프트 엔지니어링: 포멀하고 분석적인 보고서 어조 지시
+        // 프롬프트 엔지니어링: 제목과 본문을 맥락 참고용으로 제공하되, 출력에는 그대로 쓰지 않도록 명시
         String prompt = """
-                당신은 대학교 학생회 소속의 수석 데이터 분석가입니다.
-                아래 제공된 데이터는 특정 학내 청원에 동의한 학생들이 남긴 의견들과 그 중복 개수입니다.
-                
-                이 의견들을 종합 분석하여, 가장 많이 언급된 핵심 여론(논조)와 의견을 정리해 주세요.
-                보고서에 바로 삽입될 텍스트이므로, 불필요한 인사말 없이 작성해 주세요.
-                
-                [중요 규칙] 마크다운 기호(**, #, * 등)는 절대 사용하지 마세요. 오직 일반 텍스트와 하이픈(-) 기호, 줄바꿈만 사용하여 깔끔하게 평문으로 작성해 주세요.
-                
-                [청원 동의 의견 데이터]
-                %s
-                """.formatted(combinedSignatures);
+            당신은 대학교 학생회 소속의 수석 데이터 분석가입니다.
+            아래 제공된 데이터는 특정 학내 청원에 동의한 학생들이 남긴 의견들과 그 중복 개수입니다.
+
+            청원 제목과 본문은 모두 맥락(상황, 대상, 요구사항 등)을 이해하기 위한 참고용으로만 제공됩니다.
+            제목이나 본문에서 사용된 문장이나 표현을 그대로 재사용하거나 인용해서는 안 됩니다.
+
+            지시사항:
+            - 오직 '동의 의견들'에 기반하여 객관적이고 중립적인 요약을 작성하세요.
+            - 청원 제목과 본문은 참조용으로만 사용하고, 출력에 제목/본문 문장을 포함하지 마세요.
+            - 공격적이거나 감정적인 어투, 비하·모욕적 표현을 사용하지 마세요. 공격적 표현은 중립적이고 완곡한 어휘로 대체해서 정리하세요.
+            - 불필요한 서론·결론·인사말을 쓰지 말고, 핵심 쟁점과 반복적으로 등장한 관점을 간결하게 정리하세요. 항목은 하이픈(-) 또는 짧은 문장으로 구분해 정돈된 형태로 제시하세요.
+            - 마크다운, 강조문자, 코드 블록 등은 절대 사용하지 마세요. 오직 일반 평문과 하이픈을 사용하세요.
+            - 가능하면 다수의 의견에서 반복된 키워드나 논점(예: 안전, 행정처리, 절차적 문제 등)을 중심으로 요약하되, 주관적 해석은 최소화하세요.
+
+            [청원 제목]
+            %s
+
+            [청원 본문]
+            %s
+
+            [청원 동의 의견 데이터]
+            %s
+            """.formatted(petitionTitle == null ? "" : petitionTitle,
+                          petitionContent == null ? "" : petitionContent,
+                          combinedSignatures);
 
         long startTime = System.currentTimeMillis();
         try {

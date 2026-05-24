@@ -162,4 +162,17 @@ public class PetitionController {
         // 작업이 비동기로 백그라운드에서 진행되므로 202 Accepted 반환
         return ResponseEntity.accepted().build(); 
     }
+
+    @Operation(summary = "[관리자] 과거 청원 추출(Export) 내역 비밀번호 및 링크 재발급", 
+               description = "기존에 추출했던 특정 리포트(Export ID)의 암호화된 비밀번호를 평문으로 복호화하고, 24시간 유효한 새로운 다운로드 링크를 발급합니다.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "재발급 성공", content = @Content(schema = @Schema(implementation = ExportReissueResponseDto.class))),
+            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
+            @ApiResponse(responseCode = "404", description = "해당 추출 내역을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
+    })
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/exports/{exportId}/reissue")
+    public ResponseEntity<ExportReissueResponseDto> reissueExportData(@PathVariable Long exportId) {
+        return ResponseEntity.ok(petitionService.reissueExportData(exportId));
+    }
 }
