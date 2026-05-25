@@ -19,6 +19,7 @@ import com.campusya.domain.enums.UserType;
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.petition.Petition;
 import com.campusya.domain.user.User;
+import com.campusya.domain.user.UserDepartment;
 import com.campusya.domain.academics.UserSpec;
 import com.campusya.domain.academics.Course;
 import com.campusya.domain.academics.Semester;
@@ -350,11 +351,11 @@ public class AiServiceImpl implements AiService {
                 int currentMonth = today.getMonthValue();
                 String currentSemester = (currentMonth >= 3 && currentMonth <= 8) ? "1학기" : "2학기";
                 
-                // 👇 [수정] 추출해둔 String 변수를 안전하게 사용합니다.
+                // 👇 [수정] 추출해둔 String 변수를 안전하게 사용합니다. 사용자 학업 정보(userDetailContextStr)를 라우터에 전달합니다.
                 String systemAndUserContextForRouter = String.format(
-                    "[시스템 시간] %d년 %d월 %d일 (%d학년도 %s)\n[사용자 소속] %s %s\n", 
+                    "[시스템 시간] %d년 %d월 %d일 (%d학년도 %s)\n[사용자 소속] %s %s\n[User Profile]\n%s\n", 
                     currentYear, currentMonth, today.getDayOfMonth(), currentYear, currentSemester,
-                    userSchoolName, userCampusName
+                    userSchoolName, userCampusName, userDetailContextStr
                 );
                 
                 String documentContext = buildRouterContext(specificContext);
@@ -520,12 +521,15 @@ public class AiServiceImpl implements AiService {
                 ---
                 ## Strict Rules (Highest Priority)
                 
-                ### 1. Citation & Accuracy (출처 표시 규칙 - 엄수)
-                - 제공된 [참고 자료]를 바탕으로 답변할 때, 참조한 문서의 대괄호 안의 **숫자 번호**를 반드시 문장 끝에 <cite> 태그로 달아주세요.
+                ### 1. Citation & Accuracy (출처 표시 및 사실 기반 - 절대 엄수)
+                - 학교 규정(졸업 요건, 이수 학점, 장학금 등)은 일차적으로 제공된 [추가 참고 자료 (DB 검색 결과)] 및 [현재 보고 있는 문서]를 기반으로 답변하세요.
+                - 🚨 **웹 검색 허용 (Fallback):** 만약 사용자의 질문을 해결하기에 [참고 자료]의 내용이 부족하거나 질문과 관련 없는 정보만 있다면, 억지로 지어내지 말고 **즉시 구글 웹 검색(Google Search)을 사용하여** 최신 외부 정보를 바탕으로 답변하세요.
+                - [후배(사용자) 상세 정보]에 적힌 학점 수치(예: 목표 130학점 등)는 사용자가 임의로 입력한 가계획일 뿐이므로, 실제 학교의 공식 기준을 설명할 때는 절대 참조하지 마세요.
+                - 제공된 [참고 자료]나 웹 검색 결과를 바탕으로 답변할 때, 출처가 있다면 문장 끝에 대괄호 안의 숫자 번호를 반드시 <cite> 태그로 달아주세요. (예: "기준은 3.0 이상이야<cite>1</cite>.")
                 - ✅ 올바른 예시: "우리 학교 장학금 기준은 3.0 이상이야<cite>1</cite>. 외부 장학금도 있어<cite>1, 2</cite>."
                 - ❌ 잘못된 예시: "우리 학교 장학금 기준은 3.0 이상이야<cite>POST</cite>." (문자 사용 절대 금지)
                 - ❌ 잘못된 예시: "우리 학교 장학금 기준은 3.0 이상이야[1]." (일반 괄호 금지, 반드시 cite 태그 사용)
-                - 제공된 정보에 없는 번호를 절대 지어내지 마(No Hallucination).
+                - 제공된 정보나 검색 결과에 없는 사실을 절대 지어내지 마(No Hallucination).
                 
                 ### 2. Profile Request (개인화 안내)
                 - 후배가 본인의 '성적', '장학금', '졸업', '수강과목' 등 개인 학업 상황에 대해 물어봤는데 [후배(사용자) 상세 정보]가 부족하다면, 답변의 마지막에 친절하게 학업 프로필 입력을 유도해.
@@ -666,18 +670,57 @@ public class AiServiceImpl implements AiService {
             // 1. Ranking API에 보낼 문서 레코드 리스트 생성
             List<RankingApiDto.Record> rankingRecords = new ArrayList<>();
             
+            // 후보들의 원본 메타를 한 번에 조회하여 re-ranker로 보낼 텍스트에 포함시킵니다.
+            List<Long> noticeIds = candidates.stream().filter(c -> "NOTICE".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
+            List<Long> postIds = candidates.stream().filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
+            List<Long> petitionIds = candidates.stream().filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
+
+            Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllById(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
+            Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllById(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
+            Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
+
             for (int i = 0; i < candidates.size(); i++) {
                 ChunkSearchResult candidate = candidates.get(i);
-                // ID를 "NOTICE-123" 형태로 만들어 추후 매핑 시 고유하게 식별
                 String uniqueId = candidate.getSourceType() + "-" + candidate.getSourceId();
-                rankingRecords.add(new RankingApiDto.Record(uniqueId, candidate.getContent()));
+
+                // 메타 프리픽스 생성 (공지: 대상 학과/카테고리, 게시글: 게시판명, 청원: 동의수/상태)
+                String metaPrefix = "";
+                try {
+                    if ("NOTICE".equals(candidate.getSourceType()) && noticeMap.containsKey(candidate.getSourceId())) {
+                        Notice n = noticeMap.get(candidate.getSourceId());
+                        String dept = "공통";
+                        try {
+                            if (n.getDepartments() != null && !n.getDepartments().isEmpty()) {
+                                dept = n.getDepartments().stream().map(d -> {
+                                    try { return d.getName(); } catch (Exception e) { return "(알 수 없음)"; }
+                                }).distinct().collect(java.util.stream.Collectors.joining(", "));
+                            }
+                        } catch (Exception ignored) {}
+                        String cat = n.getCategory() != null ? n.getCategory() : "(카테고리 없음)";
+                        metaPrefix = String.format("[NOTICE] 대상: %s | 카테고리: %s | 조회: %d\n", dept, cat, n.getViewCount());
+                    } else if ("POST".equals(candidate.getSourceType()) && postMap.containsKey(candidate.getSourceId())) {
+                        Post p = postMap.get(candidate.getSourceId());
+                        String boardName = "(알 수 없음)";
+                        try { if (p.getBoard() != null && p.getBoard().getName() != null) boardName = p.getBoard().getName(); } catch (Exception ignored) {}
+                        metaPrefix = String.format("[POST] 게시판: %s | 좋아요: %d\n", boardName, p.getLikeCount());
+                    } else if ("PETITION".equals(candidate.getSourceType()) && petitionMap.containsKey(candidate.getSourceId())) {
+                        Petition pt = petitionMap.get(candidate.getSourceId());
+                        metaPrefix = String.format("[PETITION] 상태: %s | 동의: %d\n", pt.getStatus(), pt.getSignatureCount());
+                    }
+                } catch (Exception e) {
+                    // 안전하게 진행: 메타가 실패해도 본문은 전송
+                }
+
+                // Vertex에 전달할 텍스트는 메타 + 원문(혹은 요약)
+                String contentForRanking = (metaPrefix == null || metaPrefix.isBlank()) ? candidate.getContent() : (metaPrefix + "\n" + candidate.getContent());
+                rankingRecords.add(new RankingApiDto.Record(uniqueId, contentForRanking));
             }
 
             // 2. Ranking API 요청 객체 조립
             RankingApiDto.RankRequest rankRequest = new RankingApiDto.RankRequest(
                     standaloneQuery, 
                     rankingRecords, 
-                    5, // 최상위 5개의 문서만 추려냄 (필요에 따라 조절)
+                    8, // 최상위 8개의 문서만 추려냄 (필요에 따라 조절)
                     true // 응답에 content 본문 생략 (트래픽 최적화)
             );
 
@@ -1010,7 +1053,7 @@ public class AiServiceImpl implements AiService {
         if (hasSpecificContext) {
             ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 후배가 [현재 보고 있는 문서]에 대해 물어본다면 그 내용을 최우선으로 설명해.\n2. 내용이 부족하거나 다른 정보를 물어보면 [추가 참고 자료]를 활용해 대답해.\n3. 출처 번호를 반드시 <cite> 태그로 달아줘.", combinedResult.contextString());
         } else if (!combinedResult.sources().isEmpty()) {
-            ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 위 [추가 참고 자료 (DB 검색 결과)]를 바탕으로 정확히 대답해.\n2. 출처 번호를 반드시 <cite> 태그로 달아줘.", combinedResult.contextString());
+            ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 위 [추가 참고 자료 (DB 검색 결과)]를 바탕으로 정확히 대답해. 해당 자료에서 필요한 정보만 선택적으로 참고해. \n2. 출처 번호를 반드시 <cite> 태그로 달아줘.", combinedResult.contextString());
         } else if (isSchoolQuery) {
             ragSection = "[시스템 알림: 참고할 검색 결과 없음]\n**[선배의 답변 지침 (매우 중요)]:**\n1. **추측 금지:** 검색 결과가 없으므로 학사 일정 등 정확한 정보는 \"아직 공지가 안 올라온 것 같아\"라고 솔직히 말해.\n2. **편향 금지:** 질문과 상관없는 이야기를 지어내지 마.\n3. **되묻기:** 후배의 질문이 너무 짧거나 모호하면 다정하게 되물어봐.";
         } else {
@@ -1057,6 +1100,19 @@ public class AiServiceImpl implements AiService {
             for (UserSpec spec : specs) {
                 String dateStr = (spec.getDate() != null) ? String.format(" (%s)", spec.getDate()) : "";
                 sb.append(String.format("  - %s%s\n", spec.getName(), dateStr));
+            }
+        }
+        // 사용자의 학과(주전공/복수전공/부전공) 정보 추가
+        List<UserDepartment> departments = user.getDepartments();
+        if (departments != null && !departments.isEmpty()) {
+            sb.append("- [학과 정보]\n");
+            for (UserDepartment ud : departments) {
+                String deptName = (ud.getDepartment() != null) ? ud.getDepartment().getName() : "(알 수 없음)";
+                String majorType = "UNKNOWN";
+                if (ud.getId() != null && ud.getId().getMajorType() != null) {
+                    majorType = ud.getId().getMajorType().name();
+                }
+                sb.append(String.format("  - %s (%s)\n", deptName, majorType));
             }
         }
         return sb.toString();

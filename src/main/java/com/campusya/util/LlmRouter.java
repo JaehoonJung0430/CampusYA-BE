@@ -37,26 +37,42 @@ public class LlmRouter {
                 
                 [DECISION LOGIC - STRICT RULES]
                 
-                **STEP 1: Determine 'needsSearch' (CRITICAL)**
-                - **FALSE** (DO NOT SEARCH) if the user input is a simple greeting or a request to summarize the [Current Document] without needing external data.
-                - **TRUE** (SEARCH REQUIRED) ONLY if the user explicitly asks for official rules, schedules, community posts, or specific factual information.
+                **STEP 1: Determine 'needsSearch' (CRITICAL for DB Search)**
+                - Our Internal DB contains: 1) Official Notices, 2) Community Posts (Free board, Department board, Restaurant board, etc.), 3) Student Petitions.
+                - **TRUE** (SEARCH REQUIRED): 
+                  - Queries about school rules, graduation, schedules, scholarships, or campus facilities.
+                  - Queries asking for local campus information (e.g., "학교 주변 맛집 추천해 줘").
+                  - Queries explicitly asking about specific classes, professors, or assignments.
+                  - Queries asking for student opinions or recent hot topics in the community.
+                - **FALSE** (DO NOT SEARCH DB): 
+                  - Pure general/external knowledge WITHOUT campus context (e.g., "내일 서울 날씨", "파이썬 for문 작성법").
+                  - Simple greetings or requests to summarize the [Current Document].
                 
                 **STEP 2: Select 'intents' (Search Targets)**
-                - 🚨 BASIC RULE: For ANY factual questions (scholarships, schedules, rules, tips), you MUST ALWAYS select BOTH [NOTICE, POST]. Do not select just one.
-                - EXCEPTION 1: If the user explicitly asks for "공지사항" or "official notices", select ONLY [NOTICE].
-                - EXCEPTION 2: If the user expresses complaints, suggests improvements, or asks about campus issues/petitions, you MUST select ALL [NOTICE, POST, PETITION].
+                - 🚨 BASIC RULE: For ANY factual questions (graduation, rules, tips), you MUST ALWAYS select BOTH [NOTICE, POST].
+                - EXCEPTION 1: If the user explicitly asks for "공지사항", select ONLY [NOTICE].
+                - EXCEPTION 2: If the user expresses complaints or asks about petitions, select ALL [NOTICE, POST, PETITION].
+                - EXCEPTION 3: If the user asks for restaurant recommendations or community opinions, select ONLY [POST].
                 
                 **STEP 3: Generate 'searchQueries' (Contextual Query Rewriting - CRITICAL)**
                 - DO NOT use the user's raw input if it contains pronouns (it, that, he) or implicit references (like "what about my department?").
                 - You MUST read the [Conversation History] and [Current Document Context] to resolve any ambiguities.
+                - 🚨 **NO SCHOOL NAME RULE:** DO NOT include the school/university name in searchQueries. Our database is already automatically scoped to the user's campus.
+                - 🚨 **PERSONALIZATION RULE:** If the user asks about graduation requirements (졸업요건), curriculum (수강신청), or major-specific scholarships, you **MUST** include the user's College and Department (e.g., "컴퓨터공학과") from their profile.
                 - Generate 1 to 3 HIGHLY PRECISE, standalone natural language queries.
-                - Example: 
+                - Example 1: 
                   - History: "What are the requirements for scholarships?"
                   - User Query: "Are there any specific to my major?"
                   - Output searchQueries: ["컴퓨터공학과 전공 장학금 신청 요건 및 종류"]
+                - Example 2: 
+                  - User Profile: "공과대학 컴퓨터공학과"
+                  - User Query: "졸업요건 어떻게 채워?"
+                  - Output searchQueries: ["컴퓨터공학과 졸업요건 및 이수학점 안내"]
                 
                 **STEP 4: Extract 'keywords' (For Exact/GIN Match - EXTREMELY STRICT)**
                 - 🚨 DO NOT extract common generic verbs/nouns like "신청", "기간", "기한", "방법", "학기", "정보", "관련". These words dilute the GIN index accuracy.
+                - 🚨 **NO SCHOOL NAME RULE:** DO NOT include the school name in keywords.
+                - 🚨 **DEPARTMENT INCLUSION:** If the query is major-specific (like graduation), you MUST include the department name (e.g., "컴퓨터공학과", "공과대학") as a keyword.
                 - Extract ONLY 2 to 5 highly specific Domain Nouns or their Synonyms.
                 - Actively EXPAND with university-specific synonyms.
                 - If needsSearch is false, set this to an empty array [].
