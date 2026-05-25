@@ -62,6 +62,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.google.genai.ResponseStream;
 import com.google.genai.types.Content;
 import com.google.genai.types.Part;
+import com.campusya.util.VertexRankingClient;
+import com.campusya.dto.ai.RankingApiDto;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -115,6 +117,7 @@ public class AiServiceImpl implements AiService {
     private final Client client;
     private final LlmRouter llmRouter;
     private final Executor aiTaskExecutor;
+    private final VertexRankingClient rankingClient;
 
     @Value("${ai.google.chat.model-name}")
     private String mainModelName;
@@ -365,10 +368,9 @@ public class AiServiceImpl implements AiService {
                     routing = new AiRoutingResponse(
                             List.of(AiSearchType.NOTICE, AiSearchType.POST, AiSearchType.PETITION), 
                             List.of(dto.question()), 
-                            List.of(), // keywords
+                            List.<String>of(), // keywords
                             AiSearchStrategy.ACCURACY, 
-                            true, 
-                            "Force search"
+                            true
                     );
                 } else {
                     LlmRouter.RouterResult routerResult = llmRouter.classify(dto.question(), recentHistory, currentContextForRouter);
@@ -560,11 +562,14 @@ public class AiServiceImpl implements AiService {
                                 ? routing.keywords().toArray(new String[0]) 
                                 : new String[]{};
 
+        // 👇 [수정 1] 하이브리드 검색 시, 라우터가 재작성한 독립 쿼리 중 첫 번째 것을 사용 (가장 핵심적인 검색어)
+        String standaloneQuery = routing.searchQueries().isEmpty() ? question : routing.searchQueries().get(0);
+
         List<CompletableFuture<List<ChunkSearchResult>>> futures = routing.searchQueries().stream()
                 .map(query -> CompletableFuture.supplyAsync(() -> {
+                    // 이제 query는 "장학금"이 아니라 "컴퓨터공학과 장학금 종류" 같은 완벽한 문장임
                     List<Double> vector = generateEmbedding(query);
                     if (vector != null) {
-                        // 👇 [수정] DB 단에 쿼터제(8/8/4)가 박혀있으므로 limit 파라미터가 빠졌습니다.
                         return documentChunkRepository.findByHybridSearch(
                                 vector.toString(), 
                                 keywordArray, 
@@ -581,7 +586,7 @@ public class AiServiceImpl implements AiService {
                 .flatMap(List::stream)
                 .collect(Collectors.toList());
 
-        // 👇 [수정 1] 여러 검색어로 인해 발생한 중복 제거 (동일 문서 번호 중 가장 좋은 점수 1개만 살림)
+        // 여러 검색어로 인해 발생한 중복 제거 (동일 문서 번호 중 가장 좋은 점수 1개만 살림)
         Map<String, ChunkSearchResult> uniqueMap = new HashMap<>();
         for (ChunkSearchResult res : rawResults) {
             String key = res.getSourceType() + "-" + res.getSourceId();
@@ -590,7 +595,7 @@ public class AiServiceImpl implements AiService {
             }
         }
 
-        // 👇 [수정 2] 소스 타입별로 분리 및 정렬
+        // 소스 타입별로 분리 및 정렬
         List<ChunkSearchResult> notices = new ArrayList<>();
         List<ChunkSearchResult> posts = new ArrayList<>();
         List<ChunkSearchResult> petitions = new ArrayList<>();
@@ -605,7 +610,7 @@ public class AiServiceImpl implements AiService {
         posts.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
         petitions.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
 
-        // 👇 [수정 3] 최종 쿼터제 할당 (NOTICE: 최대 8개, POST: 최대 8개, PETITION: 최대 4개)
+        // 최종 쿼터제 할당 (NOTICE: 최대 8개, POST: 최대 8개, PETITION: 최대 4개)
         List<ChunkSearchResult> topCandidates = new ArrayList<>();
         topCandidates.addAll(notices.subList(0, Math.min(8, notices.size())));
         topCandidates.addAll(posts.subList(0, Math.min(8, posts.size())));
@@ -626,7 +631,7 @@ public class AiServiceImpl implements AiService {
             log.warn("Progress event (FILTERING) send failed", e);
         }
 
-        // 👇 하이브리드 검색으로 뽑힌 상위 후보 디버그 로깅
+        // 하이브리드 검색으로 뽑힌 상위 후보 디버그 로깅
         if (log.isDebugEnabled()) {
             log.debug("📚 [Hybrid Search] DB에서 추출된 상위 후보 {}개 (Re-ranking 전):", topCandidates.size());
             for (int i = 0; i < topCandidates.size(); i++) {
@@ -637,66 +642,76 @@ public class AiServiceImpl implements AiService {
             }
         }
         
-        List<ChunkSearchResult> rerankedCandidates = reRankChunks(question, history, topCandidates);
+        // 👇 [수정 2] reRankChunks 호출 시, 원본 question 대신 완벽하게 재작성된 standaloneQuery를 전달
+        // history는 이미 standaloneQuery에 녹아있으므로 넘길 필요가 없어짐
+        List<ChunkSearchResult> rerankedCandidates = reRankChunks(standaloneQuery, topCandidates);
 
         return bindMetadataToChunks(rerankedCandidates);
     }
 
-    private List<ChunkSearchResult> reRankChunks(String question, String history, List<ChunkSearchResult> candidates) {
+    private List<ChunkSearchResult> reRankChunks(String standaloneQuery, List<ChunkSearchResult> candidates) {
         if (candidates.isEmpty()) return Collections.emptyList();
         
-        StringBuilder prompt = new StringBuilder(
-            "You are a Re-ranking Agent. Your task is to filter out irrelevant information and keep the chunks that directly answer or share keywords with the User Question.\n"
-        );
-        
-        if (history != null && !history.isBlank() && !history.equals("No history.")) {
-            prompt.append("[Conversation History]\n").append(history).append("\n\n");
-        }
-        
-        prompt.append("[User Question]\n").append(question).append("\n\n[Candidate Chunks]\n");
-        for (int i = 0; i < candidates.size(); i++) {
-            prompt.append(String.format("[ID: %d] %s\n", i, candidates.get(i).getContent().replace("\n", " ")));
-        }
-
-        prompt.append("\n[Task & Rules]\n")
-              .append("1. Evaluate each candidate chunk against the User Question.\n")
-              .append("2. KEEP chunks that provide an answer OR share essential keywords with the question.\n")
-              .append("3. Return a comma-separated list of the relevant IDs in descending order of relevance. (Max 6 IDs. Example: 2,0,5)\n")
-              .append("4. If ALL chunks are COMPLETELY unrelated to the question, return EXACTLY the string 'NONE'.\n");
-
         long startTime = System.currentTimeMillis();
+
         try {
-            var response = client.models.generateContent(TITLE_GENERATION_MODEL, prompt.toString(), GenerateContentConfig.builder().temperature(0.0f).build());
+            // 1. Ranking API에 보낼 문서 레코드 리스트 생성
+            List<RankingApiDto.Record> rankingRecords = new ArrayList<>();
+            
+            for (int i = 0; i < candidates.size(); i++) {
+                ChunkSearchResult candidate = candidates.get(i);
+                // ID를 "NOTICE-123" 형태로 만들어 추후 매핑 시 고유하게 식별
+                String uniqueId = candidate.getSourceType() + "-" + candidate.getSourceId();
+                rankingRecords.add(new RankingApiDto.Record(uniqueId, candidate.getContent()));
+            }
+
+            // 2. Ranking API 요청 객체 조립
+            RankingApiDto.RankRequest rankRequest = new RankingApiDto.RankRequest(
+                    standaloneQuery, 
+                    rankingRecords, 
+                    5, // 최상위 5개의 문서만 추려냄 (필요에 따라 조절)
+                    true // 응답에 content 본문 생략 (트래픽 최적화)
+            );
+
+            // 3. Vertex AI Ranking 호출 (REST API)
+            RankingApiDto.RankResponse rankResponse = rankingClient.rankDocuments(rankRequest);
             long latency = System.currentTimeMillis() - startTime;
-            
-            saveGenerationLog(null, "RE_RANKING", TITLE_GENERATION_MODEL, "v2_relaxed_rerank", 
-                              BigDecimal.ZERO, null, null, (int) latency, response, 0, 0, 0);
 
-            String text = response.text().trim();
-            log.info("🔍 [Strict Re-ranker Result]: {}", text);
+            // 4. 생성 로그 저장 (선택 사항: Ranking 호출도 로깅)
+            saveGenerationLog(null, "RE_RANKING_API", "vertex-ranking", "v1", 
+                              null, null, null, (int) latency, null, 0, 0, 0);
 
-            // 👇 [수정 2] 무지성 Fallback 완전 제거: 리랭커가 NONE을 뱉으면 군말 없이 싹 다 버립니다.
-            if (text.toUpperCase().contains("NONE") || text.isBlank()) {
-                log.info("🚫 Re-ranker returned NONE. Discarding all chunks to prevent hallucination.");
-                return Collections.emptyList(); // 빈 리스트 반환
+            // 5. 응답 결과 파싱 및 원래의 ChunkSearchResult 매핑
+            if (rankResponse == null || rankResponse.records() == null || rankResponse.records().isEmpty()) {
+                 log.warn("🚫 Ranking API returned empty records.");
+                 return Collections.emptyList();
             }
 
-            List<ChunkSearchResult> reranked = new ArrayList<>();
-            String[] ids = text.split(",");
-            for (String idStr : ids) {
-                try {
-                    int id = Integer.parseInt(idStr.trim());
-                    if (id >= 0 && id < candidates.size()) {
-                        reranked.add(candidates.get(id));
-                    }
-                } catch (Exception ignored) {}
+            List<ChunkSearchResult> finalReranked = new ArrayList<>();
+            
+            // 응답받은 순위(점수 높은 순)대로 원본 candidate를 찾아 매핑
+            for (RankingApiDto.RankedRecord rankedRecord : rankResponse.records()) {
+                // 점수가 너무 낮은 문서는 버림 (임계치 설정 - 예: 0.3 미만은 버림)
+                // 만약 이 임계치 필터링이 필요 없다면 if문 제거 가능
+                if (rankedRecord.score() < 0.2) {
+                    continue; 
+                }
+
+                candidates.stream()
+                        .filter(c -> (c.getSourceType() + "-" + c.getSourceId()).equals(rankedRecord.id()))
+                        .findFirst()
+                        .ifPresent(finalReranked::add);
             }
             
-            // 👇 [수정 3] 파싱 실패 시에도 무지성으로 상위 3개를 살리지 않고 깐깐하게 처리합니다.
-            return reranked;
-            
+            if (log.isDebugEnabled()) {
+                log.debug("🔍 [Vertex Re-ranker] 선택된 문서 수: {} / 후보 문서 수: {}", finalReranked.size(), candidates.size());
+            }
+
+            return finalReranked;
+
         } catch (Exception e) {
             log.error("Re-ranking failed. Using fallback candidates.", e);
+            // API 호출 실패 시, 1차 검색(Vector Search)에서 거리가 가장 가까웠던 상위 3개 반환 (안전 장치)
             return candidates.subList(0, Math.min(3, candidates.size()));
         }
     }
