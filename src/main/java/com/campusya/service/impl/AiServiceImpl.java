@@ -64,6 +64,8 @@ import com.google.genai.types.Content;
 import com.google.genai.types.Part;
 import com.campusya.util.VertexRankingClient;
 import com.campusya.dto.ai.RankingApiDto;
+import com.google.genai.types.GoogleSearch;
+import com.google.genai.types.Tool;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -411,11 +413,17 @@ public class AiServiceImpl implements AiService {
 
                 emitter.send(SseEmitter.event().name("sources").data(jsonSources));
 
-                // 👇 [수정] builder에 systemInstruction을 명시적으로 주입
+                // 구글 검색(Grounding) 툴 설정
+                Tool groundingTool = Tool.builder()
+                        .googleSearch(GoogleSearch.builder().build())
+                        .build();
+
+                // config builder에 tools(groundingTool) 주입
                 GenerateContentConfig config = GenerateContentConfig.builder()
                         .systemInstruction(systemContent)
                         .maxOutputTokens(4096)
                         .temperature(0.7f)
+                        .tools(Arrays.asList(groundingTool))
                         .build();
 
                 long chatStartTime = System.currentTimeMillis();
