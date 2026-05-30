@@ -57,7 +57,6 @@ public class LlmRouter {
                 **STEP 3: Generate 'searchQueries' (Contextual Query Rewriting - CRITICAL)**
                 - DO NOT use the user's raw input if it contains pronouns (it, that, he) or implicit references (like "what about my department?").
                 - You MUST read the [Conversation History] and [Current Document Context] to resolve any ambiguities.
-                - 🚨 **NO SCHOOL NAME RULE:** DO NOT include the school/university name in searchQueries. Our database is already automatically scoped to the user's campus.
                 - 🚨 **PERSONALIZATION RULE:** If the user asks about graduation requirements (졸업요건), curriculum (수강신청), or major-specific scholarships, you **MUST** include the user's College and Department (e.g., "컴퓨터공학과") from their profile.
                 - Generate 1 to 3 HIGHLY PRECISE, standalone natural language queries.
                 - Example 1: 

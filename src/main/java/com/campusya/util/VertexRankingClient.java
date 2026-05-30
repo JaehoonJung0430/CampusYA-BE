@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
@@ -27,22 +28,26 @@ public class VertexRankingClient {
     private final GoogleCredentials credentials;
 
     public VertexRankingClient(
-            RestTemplate restTemplate,
+            RestTemplate defaultRestTemplate, // 기존 주입받던 빈 (메서드 시그니처 유지를 위해 남겨둠)
             @Value("${ai.google.project-id}") String projectId,
             @Value("${ai.google.location:global}") String location,
             @Value("${ai.google.credentials-path}") String credentialsPath,
             @Value("${GOOGLE_CREDENTIALS_JSON:#{null}}") String googleCredentialsJson
     ) throws IOException {
-        this.restTemplate = restTemplate;
 
-        // 마크다운 링크 문법 제거하고 순수 URL 문자열만 사용
+        // 애플리케이션 전역 RestTemplate 빈에 영향을 주지 않도록, 리랭킹 전용 RequestFactory 및 객체 생성
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(3000); // 3초: 서버 연결 최대 대기 시간
+        requestFactory.setReadTimeout(5000);    // 5초: 응답 데이터 수신 최대 대기 시간 (초과 시 Exception 발생 -> Fallback 작동)
+        
+        this.restTemplate = new RestTemplate(requestFactory);
+
         this.endpointUrl = String.format(
                 "https://discoveryengine.googleapis.com/v1alpha/projects/%s/locations/%s/rankingConfigs/default_config:rank",
                 projectId, 
                 location
         );
 
-        // AppConfig와 동일한 로직으로 Credentials 로드 (토큰 자동 발급용)
         InputStream credentialsStream;
         if (googleCredentialsJson != null && !googleCredentialsJson.isBlank()) {
             credentialsStream = new ByteArrayInputStream(googleCredentialsJson.getBytes(StandardCharsets.UTF_8));

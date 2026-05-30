@@ -18,6 +18,7 @@ import com.campusya.domain.enums.EnrollmentStatus;
 import com.campusya.domain.enums.UserType;
 import com.campusya.domain.notice.Notice;
 import com.campusya.domain.petition.Petition;
+import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
 import com.campusya.domain.academics.UserSpec;
@@ -521,15 +522,15 @@ public class AiServiceImpl implements AiService {
                 ---
                 ## Strict Rules (Highest Priority)
                 
-                ### 1. Citation & Accuracy (출처 표시 및 사실 기반 - 절대 엄수)
-                - 학교 규정(졸업 요건, 이수 학점, 장학금 등)은 일차적으로 제공된 [추가 참고 자료 (DB 검색 결과)] 및 [현재 보고 있는 문서]를 기반으로 답변하세요.
-                - 🚨 **웹 검색 허용 (Fallback):** 만약 사용자의 질문을 해결하기에 [참고 자료]의 내용이 부족하거나 질문과 관련 없는 정보만 있다면, 억지로 지어내지 말고 **즉시 구글 웹 검색(Google Search)을 사용하여** 최신 외부 정보를 바탕으로 답변하세요.
-                - [후배(사용자) 상세 정보]에 적힌 학점 수치(예: 목표 130학점 등)는 사용자가 임의로 입력한 가계획일 뿐이므로, 실제 학교의 공식 기준을 설명할 때는 절대 참조하지 마세요.
-                - 제공된 [참고 자료]나 웹 검색 결과를 바탕으로 답변할 때, 출처가 있다면 문장 끝에 대괄호 안의 숫자 번호를 반드시 <cite> 태그로 달아주세요. (예: "기준은 3.0 이상이야<cite>1</cite>.")
+                ### 1. Citation, Filtering & Web Search (출처 표시, 필터링 및 웹 검색 - 절대 엄수)
+                - 🚨 **타 학과 문서 필터링 (본문 포함):** [추가 참고 자료]의 제목, '정보'란의 대상, 또는 **본문 내용**을 꼼꼼히 확인하세요. 사용자의 소속 학과(예: 컴퓨터공학과)와 명백히 무관한 타 학과(예: 법학과 등)의 공지나 게시글은 절대 답변에 사용하지 마세요.
+                - 🚨 **제공된 자료 적극 활용 및 웹 검색 (Fallback):** 제공된 [추가 참고 자료] 중에 "비인증과정 대상 학년도별 이수요건"과 같이 전체 학과나 공과대학 등 사용자가 속한 단과대/분류에 해당하는 학점, 졸업 요건 정보가 있다면 이를 적극적으로 활용하여 구체적인 숫자를 답변하세요. 만약 제공된 자료들이 모두 타 학과 내용이거나 질문을 해결하기에 내용이 명백히 부족하다면, "자료가 없다"고 말하기 전에 **즉시 구글 웹 검색(Google Search)을 사용하여** 최신 공식 정보를 찾아서 답변하세요.
+                - 🚨 **학점 정보 오해 금지:** 학교 규정(졸업 요건, 이수 학점 등)을 설명할 때, [후배(사용자) 상세 정보]에 기재된 '요구 학점(사용자가 직접 입력)' 수치는 절대 공식 기준인 것처럼 맹신하여 설명하지 마세요. 공식 규정은 오직 검색된 자료나 웹 검색 결과를 따르세요.
+                - 만약 사용자가 입력한 요구 학점이 참고 자료에서 찾은 실제 공식 기준과 다르다면, 답변 마지막에 "참, 네 학업 프로필에 등록된 목표 학점이 공식 기준이랑 좀 다른 것 같은데, 좌측 상단 메뉴의 '학업 프로필'에서 한 번 확인하고 수정해 두면 좋을 것 같아~"와 같이 다정하게 유도하세요.
+                - 제공된 자료나 웹 검색 결과를 바탕으로 답변할 때, 출처가 있다면 문장 끝에 반드시 대괄호 안의 숫자 번호로 <cite>숫자</cite> 태그를 달아주세요.
                 - ✅ 올바른 예시: "우리 학교 장학금 기준은 3.0 이상이야<cite>1</cite>. 외부 장학금도 있어<cite>1, 2</cite>."
                 - ❌ 잘못된 예시: "우리 학교 장학금 기준은 3.0 이상이야<cite>POST</cite>." (문자 사용 절대 금지)
-                - ❌ 잘못된 예시: "우리 학교 장학금 기준은 3.0 이상이야[1]." (일반 괄호 금지, 반드시 cite 태그 사용)
-                - 제공된 정보나 검색 결과에 없는 사실을 절대 지어내지 마(No Hallucination).
+                - ❌ 잘못된 예시: "기준은 3.0 이상이야[1]." (일반 괄호 사용 금지)
                 
                 ### 2. Profile Request (개인화 안내)
                 - 후배가 본인의 '성적', '장학금', '졸업', '수강과목' 등 개인 학업 상황에 대해 물어봤는데 [후배(사용자) 상세 정보]가 부족하다면, 답변의 마지막에 친절하게 학업 프로필 입력을 유도해.
@@ -554,13 +555,11 @@ public class AiServiceImpl implements AiService {
             return new RetrievedContext("", new ArrayList<>());
         }
 
-        // 👇 [신규 추가] 1단계: 검색 시작 (SEARCHING) 이벤트 발송
         try {
             // 라우터가 뽑은 키워드 중 최대 3개까지만 추출하여 프론트엔드에 전달
             List<String> keywords = routing.keywords() != null ? routing.keywords() : new ArrayList<>();
             List<String> displayKeywords = keywords.stream().limit(3).toList();
             
-            // JSON 키 순서 보장을 위해 HashMap 대신 LinkedHashMap 사용
             Map<String, Object> progressData = new java.util.LinkedHashMap<>();
             progressData.put("step", "SEARCHING");
             progressData.put("keywords", displayKeywords);
@@ -574,12 +573,12 @@ public class AiServiceImpl implements AiService {
                                 ? routing.keywords().toArray(new String[0]) 
                                 : new String[]{};
 
-        // 👇 [수정 1] 하이브리드 검색 시, 라우터가 재작성한 독립 쿼리 중 첫 번째 것을 사용 (가장 핵심적인 검색어)
-        String standaloneQuery = routing.searchQueries().isEmpty() ? question : routing.searchQueries().get(0);
+        // 리랭커에 보낼 통합 쿼리 생성 ("A 또는 B" 형태로 병합하여 의도 보존)
+        String combinedReRankQuery = routing.searchQueries().isEmpty() ? 
+                                     question : String.join(" 또는 ", routing.searchQueries());
 
         List<CompletableFuture<List<ChunkSearchResult>>> futures = routing.searchQueries().stream()
                 .map(query -> CompletableFuture.supplyAsync(() -> {
-                    // 이제 query는 "장학금"이 아니라 "컴퓨터공학과 장학금 종류" 같은 완벽한 문장임
                     List<Double> vector = generateEmbedding(query);
                     if (vector != null) {
                         return documentChunkRepository.findByHybridSearch(
@@ -607,7 +606,6 @@ public class AiServiceImpl implements AiService {
             }
         }
 
-        // 소스 타입별로 분리 및 정렬
         List<ChunkSearchResult> notices = new ArrayList<>();
         List<ChunkSearchResult> posts = new ArrayList<>();
         List<ChunkSearchResult> petitions = new ArrayList<>();
@@ -628,12 +626,9 @@ public class AiServiceImpl implements AiService {
         topCandidates.addAll(posts.subList(0, Math.min(8, posts.size())));
         topCandidates.addAll(petitions.subList(0, Math.min(4, petitions.size())));
 
-        // AI에게 점수 순으로 깔끔하게 전달하기 위해 전체를 다시 한번 정렬
         topCandidates.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
 
-        // 👇 [신규 추가] 2단계: 필터링(리랭킹) 시작 (FILTERING) 이벤트 발송
         try {
-            // JSON 키 순서 보장을 위해 HashMap 대신 LinkedHashMap 사용
             Map<String, Object> progressData = new java.util.LinkedHashMap<>();
             progressData.put("step", "FILTERING");
             progressData.put("candidateCount", topCandidates.size());
@@ -643,20 +638,12 @@ public class AiServiceImpl implements AiService {
             log.warn("Progress event (FILTERING) send failed", e);
         }
 
-        // 하이브리드 검색으로 뽑힌 상위 후보 디버그 로깅
         if (log.isDebugEnabled()) {
             log.debug("📚 [Hybrid Search] DB에서 추출된 상위 후보 {}개 (Re-ranking 전):", topCandidates.size());
-            for (int i = 0; i < topCandidates.size(); i++) {
-                ChunkSearchResult c = topCandidates.get(i);
-                log.debug("   [{}] [{} - ID: {}] Distance: {}, KeywordScore: {}", 
-                          i + 1, c.getSourceType(), c.getSourceId(), 
-                          c.getDistance(), c.getKeywordScore());
-            }
         }
         
-        // 👇 [수정 2] reRankChunks 호출 시, 원본 question 대신 완벽하게 재작성된 standaloneQuery를 전달
-        // history는 이미 standaloneQuery에 녹아있으므로 넘길 필요가 없어짐
-        List<ChunkSearchResult> rerankedCandidates = reRankChunks(standaloneQuery, topCandidates);
+        // 리랭커(Vertex)에는 병합된 단일 복합 쿼리(combinedReRankQuery)를 전달
+        List<ChunkSearchResult> rerankedCandidates = reRankChunks(combinedReRankQuery, topCandidates);
 
         return bindMetadataToChunks(rerankedCandidates);
     }
@@ -775,7 +762,8 @@ public class AiServiceImpl implements AiService {
         List<Long> postIds = chunks.stream().filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
         List<Long> petitionIds = chunks.stream().filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
 
-        Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllById(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
+        // 👇 [수정] FETCH JOIN을 사용하여 departments를 함께 로드 (LazyInitializationException 방지)
+        Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllByIdWithDepartments(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
         Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllById(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
         Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
 
@@ -786,7 +774,12 @@ public class AiServiceImpl implements AiService {
                 Notice n = noticeMap.get(chunk.getSourceId());
                 title = n.getTitle();
                 url = n.getOriginalUrl() != null ? n.getOriginalUrl() : "";
-                metaInfo = n.getCreatedAt().toLocalDate().toString() + " | " + n.getCategory();
+                
+                // 👇 [수정] 대상 학과 정보를 안전하게 추출합니다.
+                // departments가 비어있거나 null이면 "공통"으로 처리합니다.
+                String dept = extractDepartmentNames(n);
+
+                metaInfo = n.getCreatedAt().toLocalDate().toString() + " | 대상: " + dept + " | " + (n.getCategory() != null ? n.getCategory() : "");
             } else if ("POST".equals(chunk.getSourceType()) && postMap.containsKey(chunk.getSourceId())) {
                 Post p = postMap.get(chunk.getSourceId());
                 title = p.getTitle();
@@ -814,6 +807,47 @@ public class AiServiceImpl implements AiService {
         }
 
         return new RetrievedContext(contextBuilder.toString().trim(), finalSources);
+    }
+
+    /**
+     * Notice 엔티티에서 대상 학과 정보를 안전하게 추출합니다.
+     * 
+     * - departments가 null 또는 비어있으면 "공통" 반환
+     * - 정상적으로 로드된 경우 쉼표로 구분된 학과명 문자열 반환 (예: "법학부, 컴퓨터공학과")
+     * - 예외 발생 시 "공통" 반환 및 로깅
+     * 
+     * @param notice Notice 엔티티 (departments가 FETCH JOIN으로 미리 로드되어야 함)
+     * @return 학과명 문자열 또는 "공통"
+     */
+    private String extractDepartmentNames(Notice notice) {
+        try {
+            // null 체크
+            if (notice == null || notice.getDepartments() == null) {
+                return "공통";
+            }
+
+            // 빈 리스트 체크
+            List<Department> departments = notice.getDepartments();
+            if (departments.isEmpty()) {
+                return "공통";
+            }
+
+            // 학과명 추출 및 연결
+            String result = departments.stream()
+                    .map(Department::getName)
+                    .filter(name -> name != null && !name.trim().isEmpty())
+                    .distinct()
+                    .collect(Collectors.joining(", "));
+
+            // 추출된 결과가 없으면 "공통" 반환
+            return result.isEmpty() ? "공통" : result;
+
+        } catch (Exception e) {
+            // 예외 발생 시 로깅 후 "공통" 반환
+            log.warn("Failed to extract department names from Notice (id={}): {}", 
+                    notice != null ? notice.getId() : "null", e.getMessage());
+            return "공통";
+        }
     }
 
     @Override
@@ -958,8 +992,12 @@ public class AiServiceImpl implements AiService {
     private String buildRouterContext(RetrievedContext specificContext) {
         if (specificContext != null && !specificContext.sources().isEmpty()) {
             AiSourceDto source = specificContext.sources().get(0);
-            String contentPreview = source.content().length() > 200 ? source.content().substring(0, 200) + "..." : source.content();
-            return String.format("[Type: %s] Title: %s\nContent: %s", source.sourceType(), source.title(), contentPreview);
+            // 원본 본문(content)을 제거하고 도메인 구분, 제목, 카테고리 정보만 넘깁니다.
+            return String.format("[Type: %s] Title: %s\nMetaInfo: %s", 
+                    source.sourceType(), 
+                    source.title(),
+                    source.metaInfo() != null ? source.metaInfo() : "없음"
+            );
         }
         return "";
     }
@@ -1070,17 +1108,23 @@ public class AiServiceImpl implements AiService {
         sb.append(String.format("- 이름: %s\n", user.getNickname()));
         sb.append(String.format("- 소속: %s %s\n", user.getCampus().getSchool().getName(), user.getCampus().getName()));
         sb.append(String.format("- 신분: %s\n", getUserStatusDescription(user))); 
+        if (user.getEntranceYear() != null) {
+            sb.append(String.format("- 입학년도: %d년\n", user.getEntranceYear()));
+        }
+        
+        // 👇 [수정] '졸업 요건'이라는 단어를 제거하고 '본인 설정 목표(공식 아님)'으로 강제합니다.
         if (user.getTotalCredits() > 0) {
             sb.append("- [학업 성취도]\n");
             sb.append(String.format("  - 총 평점: %.2f / 4.5\n", user.getTotalGpa()));
             sb.append(String.format("  - 전공 평점: %.2f / 4.5\n", user.getMajorGpa()));
-            sb.append(String.format("  - 총 이수학점: %d학점 / 졸업 요건: %d학점\n", user.getTotalCredits(), user.getRequiredTotalCredits()));
-            sb.append(String.format("  - 전공 이수학점: %d학점 / 졸업 요건: %d학점\n", user.getMajorCredits(), user.getRequiredMajorCredits()));
+            sb.append(String.format("  - 총 이수학점: %d학점 / 요구 학점(사용자가 직접 입력): %d학점 (학교 공식 기준 아님, 맹신하면 안됨.)\n", user.getTotalCredits(), user.getRequiredTotalCredits()));
+            sb.append(String.format("  - 전공 이수학점: %d학점 / 요구 학점(사용자가 직접 입력): %d학점 (학교 공식 기준 아님, 맹신하면 안됨.)\n", user.getMajorCredits(), user.getRequiredMajorCredits()));
         } else {
             sb.append("- [학업 성취도]\n");
-            sb.append(String.format("  - 졸업 요건(목표): 총 %d학점, 전공 %d학점\n", user.getRequiredTotalCredits(), user.getRequiredMajorCredits()));
+            sb.append(String.format("  - 본인 설정 목표: 총 %d학점, 전공 %d학점 (학교 공식 졸업요건과 다를 수 있음)\n", user.getRequiredTotalCredits(), user.getRequiredMajorCredits()));
             sb.append("  - (아직 등록된 수강 내역이 없습니다.)\n");
         }
+        
         List<Semester> semesters = semesterRepository.findAllByUserWithCourses(user);
         boolean hasAnyCourse = semesters.stream().anyMatch(s -> !s.getCourses().isEmpty());
         if (hasAnyCourse) {
@@ -1102,7 +1146,6 @@ public class AiServiceImpl implements AiService {
                 sb.append(String.format("  - %s%s\n", spec.getName(), dateStr));
             }
         }
-        // 사용자의 학과(주전공/복수전공/부전공) 정보 추가
         List<UserDepartment> departments = user.getDepartments();
         if (departments != null && !departments.isEmpty()) {
             sb.append("- [학과 정보]\n");
