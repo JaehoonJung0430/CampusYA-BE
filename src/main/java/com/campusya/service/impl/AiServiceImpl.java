@@ -649,6 +649,19 @@ public class AiServiceImpl implements AiService {
         
         long startTime = System.currentTimeMillis();
 
+        if (log.isDebugEnabled()) {
+            log.debug("🔍 [Vertex Re-ranker] 순위 후보 문서 {}건 | query='{}'", candidates.size(), standaloneQuery);
+            for (int i = 0; i < candidates.size(); i++) {
+                ChunkSearchResult candidate = candidates.get(i);
+                log.debug("  {}. {} | distance={} | keywordScore={} | snippet={}",
+                          i + 1,
+                          candidate.getSourceType() + "-" + candidate.getSourceId(),
+                          candidate.getDistance(),
+                          candidate.getKeywordScore(),
+                          abbreviate(candidate.getContent(), 120));
+            }
+        }
+
         try {
             // 1. Ranking API에 보낼 문서 레코드 리스트 생성
             List<RankingApiDto.Record> rankingRecords = new ArrayList<>();
@@ -738,7 +751,16 @@ public class AiServiceImpl implements AiService {
             }
             
             if (log.isDebugEnabled()) {
-                log.debug("🔍 [Vertex Re-ranker] 선택된 문서 수: {} / 후보 문서 수: {}", finalReranked.size(), candidates.size());
+                log.debug("� [Vertex Re-ranker] Ranking 응답 결과:");
+                for (int i = 0; i < rankResponse.records().size(); i++) {
+                    RankingApiDto.RankedRecord rankedRecord = rankResponse.records().get(i);
+                    log.debug("  {}. {} | score={} | matched={}",
+                              i + 1,
+                              rankedRecord.id(),
+                              rankedRecord.score(),
+                              candidates.stream().anyMatch(c -> (c.getSourceType() + "-" + c.getSourceId()).equals(rankedRecord.id())));
+                }
+                log.debug("�🔍 [Vertex Re-ranker] 선택된 문서 수: {} / 후보 문서 수: {}", finalReranked.size(), candidates.size());
             }
 
             return finalReranked;
@@ -748,6 +770,13 @@ public class AiServiceImpl implements AiService {
             // API 호출 실패 시, 1차 검색(Vector Search)에서 거리가 가장 가까웠던 상위 3개 반환 (안전 장치)
             return candidates.subList(0, Math.min(3, candidates.size()));
         }
+    }
+
+    private String abbreviate(String text, int maxLength) {
+        if (text == null) return "";
+        String normalized = text.replaceAll("\\s+", " ").trim();
+        if (normalized.length() <= maxLength) return normalized;
+        return normalized.substring(0, maxLength).trim() + "...";
     }
 
     private RetrievedContext bindMetadataToChunks(List<ChunkSearchResult> chunks) {
