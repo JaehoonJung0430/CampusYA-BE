@@ -43,15 +43,22 @@ public record AiSourceDto(
         // 전체 모드면 자르지 않고, 아니면 truncate 적용
         String finalContent = isFullContent ? post.getContent() : truncate(post.getContent());
 
+        String boardName = "(알 수 없음)";
+        try {
+            if (post.getBoard() != null && post.getBoard().getName() != null) boardName = post.getBoard().getName();
+        } catch (Exception ignored) {}
+
+        String meta = String.format("%s | 게시판: %s | 좋아요 %d개", 
+            post.getCreatedAt().format(DATE_FMT), boardName, post.getLikeCount());
+
         return AiSourceDto.builder()
-                .sourceType(AiSourceType.POST)
-                .targetId(post.getId())
-                .title(post.getTitle())
-                .content(finalContent)
-                .originalUrl(null) // 게시글은 앱 내부 링크이므로 null (필요시 딥링크 적용 가능)
-                .metaInfo(String.format("%s 작성 | 좋아요 %d개", 
-                        post.getCreatedAt().format(DATE_FMT), post.getLikeCount()))
-                .build();
+            .sourceType(AiSourceType.POST)
+            .targetId(post.getId())
+            .title(post.getTitle())
+            .content(finalContent)
+            .originalUrl(null) // 게시글은 앱 내부 링크이므로 null (필요시 딥링크 적용 가능)
+            .metaInfo(meta)
+            .build();
     }
 
     // 기본값 (요약 모드)
@@ -72,8 +79,18 @@ public record AiSourceDto(
         }
 
         String categoryInfo = (notice.getCategory() != null) ? "[" + notice.getCategory() + "] " : "";
-        String meta = String.format("%s%s 작성 | 조회 %d", 
-                categoryInfo, notice.getCreatedAt().toLocalDate(), notice.getViewCount());
+
+        String deptInfo = "공통";
+        try {
+            if (notice.getDepartments() != null && !notice.getDepartments().isEmpty()) {
+                deptInfo = notice.getDepartments().stream().map(d -> {
+                    try { return d.getName(); } catch (Exception e) { return "(알 수 없음)"; }
+                }).distinct().collect(java.util.stream.Collectors.joining(", "));
+            }
+        } catch (Exception ignored) {}
+
+        String meta = String.format("%s%s 작성 | 조회 %d | 대상: %s", 
+                categoryInfo, notice.getCreatedAt().toLocalDate(), notice.getViewCount(), deptInfo);
 
         return AiSourceDto.builder()
                 .sourceType(AiSourceType.NOTICE)

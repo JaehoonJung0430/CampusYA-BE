@@ -37,25 +37,31 @@ public class LlmRouter {
                 
                 [DECISION LOGIC - STRICT RULES]
                 
-                **STEP 1: Determine 'needsSearch' (CRITICAL)**
-                - **FALSE** (DO NOT SEARCH) if the user input is a simple greeting or a request to summarize the [Current Document] without needing external data.
-                - **TRUE** (SEARCH REQUIRED) ONLY if the user explicitly asks for official rules, schedules, community posts, or specific factual information.
+                **STEP 1: Determine 'needsSearch' (CRITICAL for DB Search)**
+                - Our Internal DB contains: 1) Official Notices, 2) Community Posts, 3) Student Petitions.
+                - **TRUE** (SEARCH REQUIRED): 
+                  - Queries about school rules, graduation, schedules, scholarships, campus facilities.
+                  - Local campus information (e.g., "학교 주변 맛집 추천해 줘").
+                  - Specific classes, professors, assignments, student opinions, or hot topics.
+                - **FALSE** (DO NOT SEARCH DB): 
+                  - Pure general/external knowledge WITHOUT campus context (e.g., "내일 날씨", "파이썬 for문 작성법").
+                  - Simple greetings or requests to summarize the [Current Document Context].
                 
                 **STEP 2: Select 'intents' (Search Targets)**
-                - 🚨 BASIC RULE: For ANY factual questions (scholarships, schedules, rules, tips), you MUST ALWAYS select BOTH [NOTICE, POST]. Do not select just one.
-                - EXCEPTION 1: If the user explicitly asks for "공지사항" or "official notices", select ONLY [NOTICE].
-                - EXCEPTION 2: If the user expresses complaints, suggests improvements, or asks about campus issues/petitions, you MUST select ALL [NOTICE, POST, PETITION].
+                - Default for factual questions (graduation, rules, tips): Select BOTH [NOTICE, POST].
+                - Specific Target: If user asks for "공지사항", select ONLY [NOTICE]. If user asks for "청원/불만", select ALL [NOTICE, POST, PETITION]. If user asks for "맛집/여론", select ONLY [POST].
                 
-                **STEP 3: Generate 'searchQueries' (For Vector/Semantic Search)**
-                - Generate 1 to 3 HIGHLY PRECISE, natural language queries for Vector DB.
+                **STEP 3: Generate 'searchQueries' (Contextual Query Rewriting - CRITICAL)**
+                - Resolve ambiguities using [Conversation History] and [Current Document Context].
+                - **PERSONALIZATION RULE:** For graduation, courses, or major-specific queries, you MUST prepend the user's Department (e.g., "컴퓨터공학과") from their profile.
+                - Generate EXACTLY 1 HIGHLY PRECISE, standalone natural language query and put it in the array.
+                - Example: User Profile "공과대학 컴퓨터공학과" + User Query "졸업요건 알려줘" -> Output: ["컴퓨터공학과 졸업요건 및 이수학점 기준"]
                 
                 **STEP 4: Extract 'keywords' (For Exact/GIN Match - EXTREMELY STRICT)**
-                - 🚨 DO NOT extract common generic verbs/nouns like "신청", "기간", "기한", "방법", "학기", "정보", "관련". These words dilute the GIN index accuracy.
-                - Extract ONLY 2 to 5 highly specific Domain Nouns or their Synonyms.
-                - Actively EXPAND with university-specific synonyms.
-                - (Example: If user asks about "교환학생", you MUST include ["교환학생", "자매대학", "파견", "outbound", "교류학생", "Inbound"]).
-                - If the user asks about "장학금", include ["장학금", "장학생"].
-                - If needsSearch is false, set this to an empty array [].
+                - Extract ONLY 2 to 5 highly specific Domain Nouns.
+                - Exclude generic words like "신청", "기간", "방법" and the school name to ensure index accuracy.
+                - MUST include the department name (e.g., "컴퓨터공학과") if the query is major-specific.
+                - If needsSearch is false, return an empty array [].
                 
                 [Output Format]
                 Must be a valid JSON matching the provided schema.
@@ -67,11 +73,10 @@ public class LlmRouter {
         propertiesMap.put("keywords", Schema.builder().type(Type.Known.ARRAY).items(Schema.builder().type(Type.Known.STRING).build()).build());
         propertiesMap.put("strategy", Schema.builder().type(Type.Known.STRING).enum_(Arrays.asList("ACCURACY", "RECENCY", "POPULAR")).build());
         propertiesMap.put("needsSearch", Schema.builder().type(Type.Known.BOOLEAN).build());
-        propertiesMap.put("reasoning", Schema.builder().type(Type.Known.STRING).build());
 
         Schema schema = Schema.builder().type(Type.Known.OBJECT).properties(propertiesMap)
-                .required(Arrays.asList("intents", "searchQueries", "keywords", "strategy", "needsSearch", "reasoning")).build();
-        
+                .required(Arrays.asList("intents", "searchQueries", "keywords", "strategy", "needsSearch")).build();
+                
         GenerateContentConfig config = GenerateContentConfig.builder().responseMimeType("application/json").responseSchema(schema).temperature(0.0f).build();
 
         try {
@@ -88,8 +93,8 @@ public class LlmRouter {
 
             // 👇 [신규 추가] AI가 어떤 검색 쿼리와 키워드를 뽑았는지 상세 로깅
             if (log.isDebugEnabled()) {
-                log.debug("🎯 [LlmRouter] 라우팅 결과:\n - 검색필요(needsSearch): {}\n - 대상(intents): {}\n - Vector검색어: {}\n - GIN키워드: {}\n - 판단이유: {}", 
-                        routingResponse.needsSearch(), routingResponse.intents(), routingResponse.searchQueries(), routingResponse.keywords(), routingResponse.reasoning());
+                log.debug("🎯 [LlmRouter] 라우팅 결과:\n - 검색필요(needsSearch): {}\n - 대상(intents): {}\n - Vector검색어: {}\n - GIN키워드: {}", 
+                        routingResponse.needsSearch(), routingResponse.intents(), routingResponse.searchQueries(), routingResponse.keywords());
             }
 
             int pTokens = 0, cTokens = 0, tTokens = 0;
@@ -105,7 +110,7 @@ public class LlmRouter {
         } catch (Exception e) {
             log.error("Router AI Error: {}", e.getMessage());
             return new RouterResult(
-                new AiRoutingResponse(List.of(AiSearchType.CHAT), List.of(), List.of(), AiSearchStrategy.ACCURACY, false, "Fallback due to error"),
+                new AiRoutingResponse(List.of(AiSearchType.CHAT), List.<String>of(), List.<String>of(), AiSearchStrategy.ACCURACY, false),
                 0, 0, 0
             );
         }
