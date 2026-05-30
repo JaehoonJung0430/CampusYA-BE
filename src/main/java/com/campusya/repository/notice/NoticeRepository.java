@@ -112,4 +112,11 @@ public interface NoticeRepository extends JpaRepository<Notice, Long> {
             @Param("keyword") String keyword,
             Pageable pageable
     );
+
+    // [AI RAG] 3. AI 서비스에서 사용할 FETCH JOIN 조회 (departments 즉시 로딩)
+    // 여러 Notice를 조회할 때 departments를 함께 로드하여 LazyInitializationException 방지
+    @Query("SELECT DISTINCT n FROM Notice n " +
+           "LEFT JOIN FETCH n.departments " +
+           "WHERE n.id IN :ids")
+    List<Notice> findAllByIdWithDepartments(@Param("ids") List<Long> ids);
 }
