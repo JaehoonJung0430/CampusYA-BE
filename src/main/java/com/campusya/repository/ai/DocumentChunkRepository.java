@@ -46,6 +46,13 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
     // 👇 [핵심 수정] 8:8:4 할당제, DISTINCT ON을 통한 원본글 당 베스트 청크 1개 제한, 그리고 좋아요/스크랩 부스팅 반영
     @Query(value = """
             WITH 
+            NoticeCandidates AS (
+                SELECT source_type, source_id, content, embedding, campus_id
+                FROM document_chunk
+                WHERE source_type = 'NOTICE' AND campus_id IN (:noticeCampusIds) AND source_type IN (:targetSourceTypes)
+                ORDER BY embedding <-> cast(:embedding as vector) ASC
+                LIMIT 100
+            ),
             NoticeScores AS (
                 SELECT DISTINCT ON (dc.source_id)
                        dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content,
@@ -53,15 +60,18 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
                        - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, n.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
                        - (COALESCE(n.scrap_count, 0) * 0.01) AS distance,
                        COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, n.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0) AS keywordScore
-                FROM document_chunk dc JOIN notice n ON dc.source_id = n.notice_id
-                WHERE dc.source_type = 'NOTICE' AND dc.campus_id IN (:noticeCampusIds) AND dc.source_type IN (:targetSourceTypes)
-                ORDER BY dc.source_id, 
-                         (dc.embedding <-> cast(:embedding as vector)) * 0.7 
-                         - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, n.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
-                         - (COALESCE(n.scrap_count, 0) * 0.01) ASC
+                FROM NoticeCandidates dc JOIN notice n ON dc.source_id = n.notice_id
+                ORDER BY dc.source_id, distance ASC
             ),
             NoticeRanked AS ( SELECT * FROM NoticeScores ORDER BY distance ASC LIMIT 8 ),
 
+            PostCandidates AS (
+                SELECT source_type, source_id, content, embedding, campus_id
+                FROM document_chunk
+                WHERE source_type = 'POST' AND campus_id IN (:communityCampusIds) AND source_type IN (:targetSourceTypes)
+                ORDER BY embedding <-> cast(:embedding as vector) ASC
+                LIMIT 100
+            ),
             PostScores AS (
                 SELECT DISTINCT ON (dc.source_id)
                        dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content,
@@ -69,15 +79,18 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
                        - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, p.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
                        - (COALESCE(p.like_count, 0) * 0.001 + COALESCE(p.scrap_count, 0) * 0.005) AS distance,
                        COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, p.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0) AS keywordScore
-                FROM document_chunk dc JOIN post p ON dc.source_id = p.post_id
-                WHERE dc.source_type = 'POST' AND dc.campus_id IN (:communityCampusIds) AND dc.source_type IN (:targetSourceTypes)
-                ORDER BY dc.source_id, 
-                         (dc.embedding <-> cast(:embedding as vector)) * 0.7 
-                         - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, p.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
-                         - (COALESCE(p.like_count, 0) * 0.001 + COALESCE(p.scrap_count, 0) * 0.005) ASC
+                FROM PostCandidates dc JOIN post p ON dc.source_id = p.post_id
+                ORDER BY dc.source_id, distance ASC
             ),
             PostRanked AS ( SELECT * FROM PostScores ORDER BY distance ASC LIMIT 8 ),
 
+            PetitionCandidates AS (
+                SELECT source_type, source_id, content, embedding, campus_id
+                FROM document_chunk
+                WHERE source_type = 'PETITION' AND campus_id IN (:communityCampusIds) AND source_type IN (:targetSourceTypes)
+                ORDER BY embedding <-> cast(:embedding as vector) ASC
+                LIMIT 100
+            ),
             PetitionScores AS (
                 SELECT DISTINCT ON (dc.source_id)
                        dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content,
@@ -85,12 +98,8 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
                        - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, pt.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
                        - (COALESCE(pt.signature_count, 0) * 0.004) AS distance,
                        COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, pt.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0) AS keywordScore
-                FROM document_chunk dc JOIN petition pt ON dc.source_id = pt.petition_id
-                WHERE dc.source_type = 'PETITION' AND dc.campus_id IN (:communityCampusIds) AND dc.source_type IN (:targetSourceTypes)
-                ORDER BY dc.source_id, 
-                         (dc.embedding <-> cast(:embedding as vector)) * 0.7 
-                         - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, pt.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
-                         - (COALESCE(pt.signature_count, 0) * 0.004) ASC
+                FROM PetitionCandidates dc JOIN petition pt ON dc.source_id = pt.petition_id
+                ORDER BY dc.source_id, distance ASC
             ),
             PetitionRanked AS ( SELECT * FROM PetitionScores ORDER BY distance ASC LIMIT 4 )
 

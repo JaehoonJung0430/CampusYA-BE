@@ -207,4 +207,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
            "WHERE b.campus.id IN :campusIds AND p.isDeleted = false AND p.isHidden = false " +
            "AND (p.title LIKE %:keyword% OR p.content LIKE %:keyword%)")
     Page<PostListResponseDto> searchDtoByCampusIdsAndKeyword(@Param("campusIds") List<Long> campusIds, @Param("keyword") String keyword, Pageable pageable);
+
+    // 리랭커에서 N+1 문제를 방지하기 위한 Fetch Join 쿼리
+    @Query("SELECT DISTINCT p FROM Post p LEFT JOIN FETCH p.board WHERE p.id IN :ids")
+    List<Post> findAllByIdWithBoard(@Param("ids") List<Long> ids);
 }
