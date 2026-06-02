@@ -48,8 +48,8 @@ public class LlmRouter {
                   - Simple greetings or requests to summarize the [Current Document Context].
                 
                 **STEP 2: Select 'intents' (Search Targets)**
-                - Default for factual questions (graduation, rules, tips): Select BOTH [NOTICE, POST].
-                - Specific Target: If user asks for "공지사항", select ONLY [NOTICE]. If user asks for "청원/불만", select ALL [NOTICE, POST, PETITION]. If user asks for "맛집/여론", select ONLY [POST].
+                - Default for every questions (graduation, rules, tips): Select BOTH [NOTICE, POST].  ** Don't select only [POST]. ** 
+                - Specific Target: If user asks for "청원/불만", select ALL [NOTICE, POST, PETITION].
                 
                 **STEP 3: Generate 'searchQueries' (Contextual Query Rewriting - CRITICAL)**
                 - Resolve ambiguities using [Conversation History] and [Current Document Context].

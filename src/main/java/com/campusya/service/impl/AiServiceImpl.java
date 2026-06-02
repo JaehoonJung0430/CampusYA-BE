@@ -333,7 +333,6 @@ public class AiServiceImpl implements AiService {
         String recentHistory = getHierarchicalContext(userMessage);
         RetrievedContext specificContext = resolveSpecificContext(chatRoom, dto.refNoticeId(), dto.refPostId(), dto.refPetitionId());
         
-        // 👇 [핵심 수정] 비동기 스레드로 진입하기 전(트랜잭션 활성 상태), Lazy Loading을 유발하는 데이터를 순수 문자열(String)로 모두 추출합니다.
         final String userSchoolName = user.getCampus().getSchool().getName();
         final String userCampusName = user.getCampus().getName();
         final String userDetailContextStr = getUserAcademicContext(user);
@@ -341,18 +340,19 @@ public class AiServiceImpl implements AiService {
         Character character = chatRoom.getCharacter();
         final String characterName = character != null ? character.getName() : "캠비";
         final String characterTone = character != null ? character.getTone() : "반말";
-        // ------------------------------------------------------------------------------------------------------------------------
 
         SseEmitter emitter = new SseEmitter(3 * 60 * 1000L);
 
         aiTaskExecutor.execute(() -> {
             try {
+                // ⏱️ [전체 파이프라인 시작 시간 기록]
+                long pipelineStartTime = System.currentTimeMillis();
+
                 LocalDate today = LocalDate.now();
                 int currentYear = today.getYear();
                 int currentMonth = today.getMonthValue();
                 String currentSemester = (currentMonth >= 3 && currentMonth <= 8) ? "1학기" : "2학기";
                 
-                // 👇 [수정] 추출해둔 String 변수를 안전하게 사용합니다. 사용자 학업 정보(userDetailContextStr)를 라우터에 전달합니다.
                 String systemAndUserContextForRouter = String.format(
                     "[시스템 시간] %d년 %d월 %d일 (%d학년도 %s)\n[사용자 소속] %s %s\n[User Profile]\n%s\n", 
                     currentYear, currentMonth, today.getDayOfMonth(), currentYear, currentSemester,
@@ -365,6 +365,8 @@ public class AiServiceImpl implements AiService {
                 boolean forceSearch = dto.forceSearch() != null && dto.forceSearch();
                 
                 AiRoutingResponse routing;
+                
+                // ⏱️ 1. 라우터 단계 시작
                 long routerStartTime = System.currentTimeMillis();
                 int routerPTokens = 0, routerCTokens = 0, routerTTokens = 0;
                 
@@ -372,7 +374,7 @@ public class AiServiceImpl implements AiService {
                     routing = new AiRoutingResponse(
                             List.of(AiSearchType.NOTICE, AiSearchType.POST, AiSearchType.PETITION), 
                             List.of(dto.question()), 
-                            List.<String>of(), // keywords
+                            List.<String>of(), 
                             AiSearchStrategy.ACCURACY, 
                             true
                     );
@@ -385,28 +387,28 @@ public class AiServiceImpl implements AiService {
                 }
                 long routerLatency = System.currentTimeMillis() - routerStartTime;
 
+                // ⏱️ 2. 검색 및 리랭킹 단계 시작
+                long retrievalStartTime = System.currentTimeMillis();
                 RetrievedContext ragResult = new RetrievedContext("", new ArrayList<>());
                 if (routing.needsSearch()) {
                     List<Long> noticeScopeIds = schoolService.getAccessibleCampusIds(user);
                     List<Long> communityScopeIds = Collections.singletonList(user.getCampus().getId());
                     ragResult = smartRetrieve(dto.question(), recentHistory, noticeScopeIds, communityScopeIds, routing, emitter);
                 }
+                long retrievalLatencyMs = System.currentTimeMillis() - retrievalStartTime;
 
                 RetrievedContext normalizedContext = combineContexts(specificContext, ragResult);
                 boolean hasSpecificContext = (specificContext != null);
 
-                // 👇 [수정] 시스템 인스트럭션 텍스트 생성 (페르소나, 규칙, RAG 데이터 포함)
                 String systemInstructionText = buildSystemInstructionText(
                         characterName, characterTone, userSchoolName, userCampusName, userDetailContextStr,
                         normalizedContext, routing.needsSearch(), hasSpecificContext
                 );
                 
-                // GenAI Content 객체로 매핑
                 Content systemContent = Content.builder()
                         .parts(Arrays.asList(Part.builder().text(systemInstructionText).build()))
                         .build();
 
-                // 👇 [수정] AI가 답해야 할 순수 유저 컨텍스트 (과거 내역 + 현재 질문)만 분리
                 String historySection = (recentHistory != null && !recentHistory.isEmpty()) ? "[이전 대화 기록]\n" + recentHistory + "\n" : "";
                 String userContentText = historySection + "[후배의 질문]: " + dto.question();
 
@@ -415,27 +417,38 @@ public class AiServiceImpl implements AiService {
 
                 emitter.send(SseEmitter.event().name("sources").data(jsonSources));
 
-                // 구글 검색(Grounding) 툴 설정
-                Tool groundingTool = Tool.builder()
-                        .googleSearch(GoogleSearch.builder().build())
-                        .build();
-
-                // config builder에 tools(groundingTool) 주입
-                GenerateContentConfig config = GenerateContentConfig.builder()
+                GenerateContentConfig.Builder configBuilder = GenerateContentConfig.builder()
                         .systemInstruction(systemContent)
                         .maxOutputTokens(4096)
-                        .temperature(0.7f)
-                        .tools(Arrays.asList(groundingTool))
-                        .build();
+                        .temperature(0.7f);
 
+                if (lightweightSources.isEmpty()) {
+                    Tool groundingTool = Tool.builder()
+                            .googleSearch(GoogleSearch.builder().build())
+                            .build();
+                    configBuilder.tools(Arrays.asList(groundingTool));
+                    
+                    if (log.isDebugEnabled()) {
+                        log.debug("🌐 [LLM Generation] DB 검색 결과가 없어 구글 검색(Grounding) 툴을 활성화합니다.");
+                    }
+                }
+
+                GenerateContentConfig config = configBuilder.build();
+
+                // ⏱️ 3. LLM 스트리밍 생성 단계 시작
                 long chatStartTime = System.currentTimeMillis();
                 
-                // 👇 [수정] 최종 모델 호출 시 userContentText를 전달
                 ResponseStream<GenerateContentResponse> stream = client.models.generateContentStream(mainModelName, userContentText, config);
                 
                 StringBuilder fullAnswer = new StringBuilder();
+                long ttftLatencyMs = -1; // ⏱️ TTFT 측정을 위한 변수 초기화
 
                 for (GenerateContentResponse chunk : stream) {
+                    // ⏱️ 첫 번째 유효한 텍스트 청크가 들어올 때의 시간을 기록 (TTFT)
+                    if (ttftLatencyMs == -1 && chunk.text() != null && !chunk.text().isEmpty()) {
+                        ttftLatencyMs = System.currentTimeMillis() - pipelineStartTime; // 파이프라인 시작점부터 측정
+                    }
+
                     String text = chunk.text();
                     if (text != null && !text.isEmpty()) {
                         fullAnswer.append(text);
@@ -451,6 +464,20 @@ public class AiServiceImpl implements AiService {
                 emitter.send(SseEmitter.event().name("metadata").data(objectMapper.writeValueAsString(metadataDto)));
                 
                 emitter.complete();
+                
+                // ⏱️ [전체 파이프라인 종료 시간 기록]
+                long totalPipelineLatencyMs = System.currentTimeMillis() - pipelineStartTime;
+
+                // 🚀 터미널 출력용 RAG 파이프라인 성능 리포트 통합 출력 (TTFT 추가)
+                log.info("\n========== [CampusYA RAG Pipeline Latency Report] ==========\n" +
+                         " 1. Router (Intent & Query)      : {} ms\n" +
+                         " 2. Retrieval (DB + Re-ranking)  : {} ms\n" +
+                         " 3. LLM Generation (Streaming)   : {} ms\n" +
+                         "----------------------------------------------------------\n" +
+                         " ⚡ Time To First Token (TTFT)   : {} ms (사용자 대기 시간)\n" +
+                         " 🎯 Total Pipeline Time          : {} ms (스트리밍 완료 시간)\n" +
+                         "==========================================================",
+                         routerLatency, retrievalLatencyMs, chatLatencyMs, ttftLatencyMs, totalPipelineLatencyMs);
                 
                 if (!forceSearch) {
                     saveGenerationLog(aiMessage, "ROUTER", "gemini-2.5-flash-lite", "v2_agentic_router", 
@@ -510,11 +537,12 @@ public class AiServiceImpl implements AiService {
         } else if (!combinedResult.sources().isEmpty()) {
             ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 위 참고 문서 목록을 바탕으로 매우 구체적이고 자세하게 대답해. 해당 자료에서 질문과 관련된 정보만 선택적으로 참고해.", combinedResult.contextString());
         } else if (isSchoolQuery) {
-            ragSection = "[시스템 알림: 참고할 검색 결과 없음]\n**[선배의 답변 지침 (매우 중요)]:**\n1. **사실 확인:** 참고 문서가 없으므로 정확한 학사 정보는 \"아직 공지가 안 올라온 것 같아\"라고 솔직히 말해.\n2. **되묻기:** 후배의 질문이 너무 짧거나 모호하면 다정하게 되물어봐줘.";
+            ragSection = "[시스템 알림: 참고할 검색 결과 없음]\n**[선배의 답변 지침 (매우 중요)]:**\n1. **사실 확인:** 참고 문서가 없으므로 정확한 학사 정보는 \"아직 학교에서 공지가 안 올라온 것 같아\"라고 솔직히 말해.\n2. **되묻기:** 후배의 질문이 너무 짧거나 모호하면 다정하게 되물어봐줘.";
         } else {
             ragSection = "[참고 자료 없음] 일상적인 대화 상황이야. 정보 검색 없이 선배로서 자연스럽고 편안하게 리액션해주고 대화해 줘.";
         }
 
+        // 👇 [핵심 수정] MANDATORY GOOGLE SEARCH 조항을 CONDITIONAL GOOGLE SEARCH로 완화
         String strictRules = """
                 ---
                 ## 🚨 STRICT RULES (CRITICAL) 🚨
@@ -522,7 +550,7 @@ public class AiServiceImpl implements AiService {
                 1. **Single Output:** Do not repeat greetings or generate multiple answers. Output only ONE complete response from start to finish.
                 2. **Ignore Irrelevant Departments:** If the 'Target Department' in [Document N] is different from the user's department, IGNORE that document completely.
                 3. **Selective Referencing (No TMI):** DO NOT summarize or list everything in [Document N]. Select only the core information that directly answers the user's question. Discard unnecessary details.
-                4. **MANDATORY GOOGLE SEARCH:** NEVER tell the user to "check the university website" or "ask the department office". If [Document N] lacks essential numerical data (like total graduation credits or major credits), you MUST actively trigger the Google Search Tool to find the official numbers and provide them directly to the user.
+                4. **CONDITIONAL GOOGLE SEARCH (IMPORTANT):** If the provided documents ([Document N]) contain the answer, you MUST rely ONLY on the documents. DO NOT use the Google Search Tool unless the documents completely lack essential factual data (like total graduation credits). Trust the database first to save time!
                 5. **Official Standards First:** Ignore the 'Required Credits' in the [User Profile] as it is user-input. Always rely on official university standards.
                 
                 ## 📝 CITATION RULES (<cite> Tag) - ⭐ABSOLUTELY MANDATORY⭐
@@ -569,20 +597,33 @@ public class AiServiceImpl implements AiService {
                                 ? routing.keywords().toArray(new String[0]) 
                                 : new String[]{};
 
-        // 리랭커에 보낼 통합 쿼리
         String combinedReRankQuery = routing.searchQueries().isEmpty() ? 
                                  question : routing.searchQueries().get(0);
 
+        long dbSearchStartTime = System.currentTimeMillis();
+        
+        // ⏱️ 멀티스레드 환경에서 안전하게 시간을 누적하기 위해 AtomicLong 사용
+        java.util.concurrent.atomic.AtomicLong totalEmbedTime = new java.util.concurrent.atomic.AtomicLong(0);
+        java.util.concurrent.atomic.AtomicLong totalDbQueryTime = new java.util.concurrent.atomic.AtomicLong(0);
+
         List<CompletableFuture<List<ChunkSearchResult>>> futures = routing.searchQueries().stream()
                 .map(query -> CompletableFuture.supplyAsync(() -> {
+                    // ⏱️ [Sub-step 1] 임베딩 API 호출 시간 측정
+                    long embedStart = System.currentTimeMillis();
                     List<Double> vector = generateEmbedding(query);
+                    totalEmbedTime.addAndGet(System.currentTimeMillis() - embedStart);
+
                     if (vector != null) {
-                        return documentChunkRepository.findByHybridSearch(
+                        // ⏱️ [Sub-step 2] DB 하이브리드 검색(pgvector) 시간 측정
+                        long dbStart = System.currentTimeMillis();
+                        List<ChunkSearchResult> result = documentChunkRepository.findByHybridSearch(
                                 vector.toString(), 
                                 keywordArray, 
                                 targetSourceTypes, 
                                 noticeScopeIds, 
                                 communityScopeIds);
+                        totalDbQueryTime.addAndGet(System.currentTimeMillis() - dbStart);
+                        return result;
                     }
                     return Collections.<ChunkSearchResult>emptyList();
                 }, aiTaskExecutor))
@@ -593,7 +634,10 @@ public class AiServiceImpl implements AiService {
                 .flatMap(List::stream)
                 .collect(Collectors.toList());
 
-        // 여러 검색어로 인해 발생한 중복 제거 (동일 문서 번호 중 가장 좋은 점수 1개만 살림)
+        long dbSearchLatencyMs = System.currentTimeMillis() - dbSearchStartTime;
+
+        // ⏱️ [Sub-step 3] 중복 제거 및 정렬 로직 시간 측정
+        long processStart = System.currentTimeMillis();
         Map<String, ChunkSearchResult> uniqueMap = new HashMap<>();
         for (ChunkSearchResult res : rawResults) {
             String key = res.getSourceType() + "-" + res.getSourceId();
@@ -623,6 +667,7 @@ public class AiServiceImpl implements AiService {
         topCandidates.addAll(petitions.subList(0, Math.min(4, petitions.size())));
 
         topCandidates.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
+        long processLatencyMs = System.currentTimeMillis() - processStart;
 
         try {
             Map<String, Object> progressData = new java.util.LinkedHashMap<>();
@@ -638,8 +683,19 @@ public class AiServiceImpl implements AiService {
             log.debug("📚 [Hybrid Search] DB에서 추출된 상위 후보 {}개 (Re-ranking 전):", topCandidates.size());
         }
         
-        // 리랭커(Vertex)에는 병합된 단일 복합 쿼리(combinedReRankQuery)를 전달
+        long reRankingStartTime = System.currentTimeMillis();
         List<ChunkSearchResult> rerankedCandidates = reRankChunks(combinedReRankQuery, topCandidates);
+        long reRankingLatencyMs = System.currentTimeMillis() - reRankingStartTime;
+
+        // 🚀 터미널 출력용 Retrieval 세밀화 리포트
+        log.info("\n---------- [Retrieval Step Breakdown] ----------\n" +
+                 " [1] DB Search Total Phase           : {} ms\n" +
+                 "     ├─ Gemini Embedding API Call    : {} ms (Sum across threads)\n" +
+                 "     ├─ PGVector DB Query Execution  : {} ms (Sum across threads)\n" +
+                 "     └─ Dedup & Quota Processing     : {} ms\n" +
+                 " [2] Re-ranking Total Phase          : {} ms (See Re-rank breakdown below)\n" +
+                 "------------------------------------------------",
+                 dbSearchLatencyMs, totalEmbedTime.get(), totalDbQueryTime.get(), processLatencyMs, reRankingLatencyMs);
 
         return bindMetadataToChunks(rerankedCandidates);
     }
@@ -651,35 +707,27 @@ public class AiServiceImpl implements AiService {
 
         if (log.isDebugEnabled()) {
             log.debug("🔍 [Vertex Re-ranker] 순위 후보 문서 {}건 | query='{}'", candidates.size(), standaloneQuery);
-            for (int i = 0; i < candidates.size(); i++) {
-                ChunkSearchResult candidate = candidates.get(i);
-                log.debug("  {}. {} | distance={} | keywordScore={} | snippet={}",
-                          i + 1,
-                          candidate.getSourceType() + "-" + candidate.getSourceId(),
-                          candidate.getDistance(),
-                          candidate.getKeywordScore(),
-                          abbreviate(candidate.getContent(), 120));
-            }
         }
 
         try {
-            // 1. Ranking API에 보낼 문서 레코드 리스트 생성
             List<RankingApiDto.Record> rankingRecords = new ArrayList<>();
             
-            // 후보들의 원본 메타를 한 번에 조회하여 re-ranker로 보낼 텍스트에 포함시킵니다.
+            long metaFetchStart = System.currentTimeMillis();
             List<Long> noticeIds = candidates.stream().filter(c -> "NOTICE".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
             List<Long> postIds = candidates.stream().filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
             List<Long> petitionIds = candidates.stream().filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
 
-            Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllById(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
-            Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllById(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
+            // 👇 [핵심 수정] N+1 방지를 위해 미리 만들어둔 FETCH JOIN 메서드 활용
+            Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllByIdWithDepartments(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
+            Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllByIdWithBoard(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
             Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
+            long metaFetchLatencyMs = System.currentTimeMillis() - metaFetchStart;
 
+            long textMappingStart = System.currentTimeMillis();
             for (int i = 0; i < candidates.size(); i++) {
                 ChunkSearchResult candidate = candidates.get(i);
                 String uniqueId = candidate.getSourceType() + "-" + candidate.getSourceId();
 
-                // 메타 프리픽스 생성 (공지: 대상 학과/카테고리, 게시글: 게시판명, 청원: 동의수/상태)
                 String metaPrefix = "";
                 try {
                     if ("NOTICE".equals(candidate.getSourceType()) && noticeMap.containsKey(candidate.getSourceId())) {
@@ -703,71 +751,48 @@ public class AiServiceImpl implements AiService {
                         Petition pt = petitionMap.get(candidate.getSourceId());
                         metaPrefix = String.format("[PETITION] 상태: %s | 동의: %d\n", pt.getStatus(), pt.getSignatureCount());
                     }
-                } catch (Exception e) {
-                    // 안전하게 진행: 메타가 실패해도 본문은 전송
-                }
+                } catch (Exception e) {}
 
-                // Vertex에 전달할 텍스트는 메타 + 원문(혹은 요약)
                 String contentForRanking = (metaPrefix == null || metaPrefix.isBlank()) ? candidate.getContent() : (metaPrefix + "\n" + candidate.getContent());
                 rankingRecords.add(new RankingApiDto.Record(uniqueId, contentForRanking));
             }
+            long textMappingLatencyMs = System.currentTimeMillis() - textMappingStart;
 
-            // 2. Ranking API 요청 객체 조립
-            RankingApiDto.RankRequest rankRequest = new RankingApiDto.RankRequest(
-                    standaloneQuery, 
-                    rankingRecords, 
-                    8, // 최상위 8개의 문서만 추려냄 (필요에 따라 조절)
-                    true // 응답에 content 본문 생략 (트래픽 최적화)
-            );
+            RankingApiDto.RankRequest rankRequest = new RankingApiDto.RankRequest(standaloneQuery, rankingRecords, 8, true);
 
-            // 3. Vertex AI Ranking 호출 (REST API)
+            long apiStart = System.currentTimeMillis();
             RankingApiDto.RankResponse rankResponse = rankingClient.rankDocuments(rankRequest);
-            long latency = System.currentTimeMillis() - startTime;
+            long apiLatencyMs = System.currentTimeMillis() - apiStart;
 
-            // 4. 생성 로그 저장 (선택 사항: Ranking 호출도 로깅)
-            saveGenerationLog(null, "RE_RANKING_API", "vertex-ranking", "v1", 
-                              null, null, null, (int) latency, null, 0, 0, 0);
+            long totalMethodLatency = System.currentTimeMillis() - startTime;
 
-            // 5. 응답 결과 파싱 및 원래의 ChunkSearchResult 매핑
+            log.info("\n------ [Re-ranking Sub-Step Breakdown] ------\n" +
+                     "     ├─ DB Meta Fetch (Notice/Post)  : {} ms\n" +
+                     "     ├─ Text Prep & String Concat    : {} ms\n" +
+                     "     └─ Vertex API Network Call      : {} ms\n" +
+                     "   [Total Re-ranking Time]           : {} ms\n" +
+                     "---------------------------------------------",
+                     metaFetchLatencyMs, textMappingLatencyMs, apiLatencyMs, totalMethodLatency);
+
+            saveGenerationLog(null, "RE_RANKING_API", "vertex-ranking", "v1", null, null, null, (int) totalMethodLatency, null, 0, 0, 0);
+
             if (rankResponse == null || rankResponse.records() == null || rankResponse.records().isEmpty()) {
                  log.warn("🚫 Ranking API returned empty records.");
                  return Collections.emptyList();
             }
 
             List<ChunkSearchResult> finalReranked = new ArrayList<>();
-            
-            // 응답받은 순위(점수 높은 순)대로 원본 candidate를 찾아 매핑
             for (RankingApiDto.RankedRecord rankedRecord : rankResponse.records()) {
-                // 점수가 너무 낮은 문서는 버림 (임계치 설정 - 예: 0.3 미만은 버림)
-                // 만약 이 임계치 필터링이 필요 없다면 if문 제거 가능
-                if (rankedRecord.score() < 0.2) {
-                    continue; 
-                }
-
+                if (rankedRecord.score() < 0.2) continue; 
                 candidates.stream()
                         .filter(c -> (c.getSourceType() + "-" + c.getSourceId()).equals(rankedRecord.id()))
                         .findFirst()
                         .ifPresent(finalReranked::add);
             }
-            
-            if (log.isDebugEnabled()) {
-                log.debug("� [Vertex Re-ranker] Ranking 응답 결과:");
-                for (int i = 0; i < rankResponse.records().size(); i++) {
-                    RankingApiDto.RankedRecord rankedRecord = rankResponse.records().get(i);
-                    log.debug("  {}. {} | score={} | matched={}",
-                              i + 1,
-                              rankedRecord.id(),
-                              rankedRecord.score(),
-                              candidates.stream().anyMatch(c -> (c.getSourceType() + "-" + c.getSourceId()).equals(rankedRecord.id())));
-                }
-                log.debug("�🔍 [Vertex Re-ranker] 선택된 문서 수: {} / 후보 문서 수: {}", finalReranked.size(), candidates.size());
-            }
-
             return finalReranked;
 
         } catch (Exception e) {
             log.error("Re-ranking failed. Using fallback candidates.", e);
-            // API 호출 실패 시, 1차 검색(Vector Search)에서 거리가 가장 가까웠던 상위 3개 반환 (안전 장치)
             return candidates.subList(0, Math.min(3, candidates.size()));
         }
     }
