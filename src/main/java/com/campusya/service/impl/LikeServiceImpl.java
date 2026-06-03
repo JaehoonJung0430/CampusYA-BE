@@ -134,7 +134,9 @@ public class LikeServiceImpl implements LikeService {
             final Long postId = post.getId();
             final Long campusId = post.getBoard().getCampus().getId();
             
-            log.info("🚀 [LikeService] Triggering async Chunk embeddings for Hot Post ID: {}", postId);
+            if (log.isDebugEnabled()) {
+                log.debug("🚀 [LikeService] Triggering async Chunk embeddings for Hot Post ID: {}", postId);
+            }
             
             // 2. 완벽하게 격리된 백그라운드 스레드 & 트랜잭션 실행
             CompletableFuture.runAsync(() -> {
@@ -159,7 +161,9 @@ public class LikeServiceImpl implements LikeService {
                                 );
                             }
                         }
-                        log.info("✅ [LikeService] Async Chunk Embeddings saved successfully!");
+                        if (log.isDebugEnabled()) {
+                            log.debug("✅ [LikeService] Async Chunk Embeddings saved successfully!");
+                        }
                     } catch (Exception e) {
                         log.error("❌ [LikeService] Async Chunk Embedding failed", e);
                         status.setRollbackOnly(); // 백그라운드 트랜잭션만 안전하게 롤백
