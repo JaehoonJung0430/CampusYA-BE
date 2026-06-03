@@ -28,7 +28,7 @@ spring:
       max-request-size: 50MB   # 한 요청(여러 파일 포함)당 최대 크기
 
 app:
-  url: ${APP_URL:https://https://api.campusya.kr}
+  url: ${APP_URL:https://api.campusya.kr}
 
 logging:
   level:
