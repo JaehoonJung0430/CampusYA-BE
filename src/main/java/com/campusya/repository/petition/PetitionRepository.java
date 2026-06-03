@@ -36,8 +36,8 @@ public interface PetitionRepository extends JpaRepository<Petition, Long>, Petit
     @Query("UPDATE Petition p SET p.signatureCount = p.signatureCount + 1 WHERE p.id = :petitionId")
     void incrementSignatureCount(@Param("petitionId") Long petitionId);
 
-    // (1) 마이페이지용
-    Page<Petition> findAllByUserOrderByCreatedAtDesc(User user, Pageable pageable);
+    // Pageable의 정렬 조건을 존중하는 메서드 (정렬이 하드코딩되지 않음)
+    Page<Petition> findAllByUser(User user, Pageable pageable);
 
     // (2) AI RAG용: FTS 키워드 검색
     @Query(value = "SELECT * FROM petition p " +
