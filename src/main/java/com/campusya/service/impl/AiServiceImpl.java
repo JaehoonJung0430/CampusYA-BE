@@ -467,15 +467,17 @@ public class AiServiceImpl implements AiService {
                 
                 long totalPipelineLatencyMs = System.currentTimeMillis() - pipelineStartTime;
 
-                log.info("\n========== [CampusYA RAG Pipeline Latency Report] ==========\n" +
-                         " 1. Router (Intent & Query)      : {} ms\n" +
-                         " 2. Retrieval (DB + Re-ranking)  : {} ms\n" +
-                         " 3. LLM Generation (Streaming)   : {} ms\n" +
-                         "----------------------------------------------------------\n" +
-                         " ⚡ Time To First Token (TTFT)   : {} ms (사용자 대기 시간)\n" +
-                         " 🎯 Total Pipeline Time          : {} ms (스트리밍 완료 시간)\n" +
-                         "==========================================================",
-                         routerLatency, retrievalLatencyMs, chatLatencyMs, ttftMs, totalPipelineLatencyMs);
+                if (log.isDebugEnabled()) {
+                    log.debug("\n========== [CampusYA RAG Pipeline Latency Report] ==========\n" +
+                             " 1. Router (Intent & Query)      : {} ms\n" +
+                             " 2. Retrieval (DB + Re-ranking)  : {} ms\n" +
+                             " 3. LLM Generation (Streaming)   : {} ms\n" +
+                             "----------------------------------------------------------\n" +
+                             " ⚡ Time To First Token (TTFT)   : {} ms (사용자 대기 시간)\n" +
+                             " 🎯 Total Pipeline Time          : {} ms (스트리밍 완료 시간)\n" +
+                             "==========================================================",
+                             routerLatency, retrievalLatencyMs, chatLatencyMs, ttftMs, totalPipelineLatencyMs);
+                }
                 
                 if (!forceSearch) {
                     saveGenerationLog(aiMessage, "ROUTER", "gemini-2.5-flash-lite", "v2_agentic_router", 
@@ -604,7 +606,9 @@ public class AiServiceImpl implements AiService {
             
             emitter.send(SseEmitter.event().name("progress").data(objectMapper.writeValueAsString(progressData)));
         } catch (Exception e) {
-            log.warn("Progress event (SEARCHING) send failed", e);
+            if (log.isDebugEnabled()) {
+                log.debug("Progress event (SEARCHING) send failed", e);
+            }
         }
 
         String[] keywordArray = routing.keywords() != null && !routing.keywords().isEmpty() 
@@ -686,21 +690,25 @@ public class AiServiceImpl implements AiService {
             
             emitter.send(SseEmitter.event().name("progress").data(objectMapper.writeValueAsString(progressData)));
         } catch (Exception e) {
-            log.warn("Progress event (FILTERING) send failed", e);
+            if (log.isDebugEnabled()) {
+                log.debug("Progress event (FILTERING) send failed", e);
+            }
         }
 
         long reRankingStartTime = System.currentTimeMillis();
         List<ChunkSearchResult> rerankedCandidates = reRankChunks(combinedReRankQuery, topCandidates);
         long reRankingLatencyMs = System.currentTimeMillis() - reRankingStartTime;
 
-        log.info("\n---------- [Retrieval Step Breakdown] ----------\n" +
-                 " [1] DB Search Total Phase           : {} ms\n" +
-                 "     ├─ Gemini Embedding API Call    : {} ms (Sum across threads)\n" +
-                 "     ├─ PGVector DB Query Execution  : {} ms (Sum across threads)\n" +
-                 "     └─ Dedup & Quota Processing     : {} ms\n" +
-                 " [2] Re-ranking Total Phase          : {} ms (See Re-rank breakdown below)\n" +
-                 "------------------------------------------------",
-                 dbSearchLatencyMs, totalEmbedTime.get(), totalDbQueryTime.get(), processLatencyMs, reRankingLatencyMs);
+        if (log.isDebugEnabled()) {
+            log.debug("\n---------- [Retrieval Step Breakdown] ----------\n" +
+                     " [1] DB Search Total Phase           : {} ms\n" +
+                     "     ├─ Gemini Embedding API Call    : {} ms (Sum across threads)\n" +
+                     "     ├─ PGVector DB Query Execution  : {} ms (Sum across threads)\n" +
+                     "     └─ Dedup & Quota Processing     : {} ms\n" +
+                     " [2] Re-ranking Total Phase          : {} ms (See Re-rank breakdown below)\n" +
+                     "------------------------------------------------",
+                     dbSearchLatencyMs, totalEmbedTime.get(), totalDbQueryTime.get(), processLatencyMs, reRankingLatencyMs);
+        }
 
         // 👇 리랭크된 개별 청크들을 문서(Source) 단위로 병합하여 반환
         return bindMetadataToChunks(rerankedCandidates);
@@ -783,18 +791,22 @@ public class AiServiceImpl implements AiService {
 
             long totalMethodLatency = System.currentTimeMillis() - startTime;
 
-            log.info("\n------ [Re-ranking Sub-Step Breakdown] ------\n" +
-                     "     ├─ DB Meta Fetch (Notice/Post)  : {} ms\n" +
-                     "     ├─ Text Prep & String Concat    : {} ms\n" +
-                     "     └─ Vertex API Network Call      : {} ms\n" +
-                     "   [Total Re-ranking Time]           : {} ms\n" +
-                     "---------------------------------------------",
-                     metaFetchLatencyMs, textMappingLatencyMs, apiLatencyMs, totalMethodLatency);
+            if (log.isDebugEnabled()) {
+                log.debug("\n------ [Re-ranking Sub-Step Breakdown] ------\n" +
+                         "     ├─ DB Meta Fetch (Notice/Post)  : {} ms\n" +
+                         "     ├─ Text Prep & String Concat    : {} ms\n" +
+                         "     └─ Vertex API Network Call      : {} ms\n" +
+                         "   [Total Re-ranking Time]           : {} ms\n" +
+                         "---------------------------------------------",
+                         metaFetchLatencyMs, textMappingLatencyMs, apiLatencyMs, totalMethodLatency);
+            }
 
             saveGenerationLog(null, "RE_RANKING_API", "vertex-ranking", "v1", null, null, null, (int) totalMethodLatency, null, 0, 0, 0);
 
             if (rankResponse == null || rankResponse.records() == null || rankResponse.records().isEmpty()) {
-                 log.warn("🚫 Ranking API returned empty records.");
+                 if (log.isDebugEnabled()) {
+                     log.debug("🚫 Ranking API returned empty records.");
+                 }
                  return Collections.emptyList();
             }
 
