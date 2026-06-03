@@ -268,7 +268,9 @@ public class PostServiceImpl implements PostService {
             }
             String textToEmbed = textBuilder.toString();
             
-            log.info("Generating Chunk embeddings for Popular Post ID: {}", post.getId());
+            if (log.isDebugEnabled()) {
+                log.debug("Generating Chunk embeddings for Popular Post ID: {}", post.getId());
+            }
             
             List<String> chunks = aiService.chunkText(textToEmbed, 800);
             int idx = 1;
