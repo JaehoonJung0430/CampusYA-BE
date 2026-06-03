@@ -35,16 +35,16 @@ logging:
     # org.springframework.web.cors: DEBUG
     # com.campusya.service.impl: DEBUG
 
-    # 1. 라우터가 대명사(문맥)를 잘 바꿔서 독립 문장을 만드는지 확인
-    com.campusya.util.LlmRouter: DEBUG 
+    # # 1. 라우터가 대명사(문맥)를 잘 바꿔서 독립 문장을 만드는지 확인
+    # com.campusya.util.LlmRouter: DEBUG 
     
-    # 2. 하이브리드 검색이 몇 개의 문서를 찾아오는지, 최종 몇 개가 추려졌는지 확인
-    com.campusya.service.impl.AiServiceImpl: DEBUG 
+    # # 2. 하이브리드 검색이 몇 개의 문서를 찾아오는지, 최종 몇 개가 추려졌는지 확인
+    # com.campusya.service.impl.AiServiceImpl: DEBUG 
     
-    # 3. Vertex Ranking API의 순수 통신 속도(ms) 확인
-    com.campusya.util.VertexRankingClient: DEBUG
+    # # 3. Vertex Ranking API의 순수 통신 속도(ms) 확인
+    # com.campusya.util.VertexRankingClient: DEBUG
 
-    # root: INFO # 배포용
+    root: INFO # 배포용
 
 ai:
   google:
