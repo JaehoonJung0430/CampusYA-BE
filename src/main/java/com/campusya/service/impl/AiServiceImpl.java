@@ -345,7 +345,6 @@ public class AiServiceImpl implements AiService {
 
         aiTaskExecutor.execute(() -> {
             try {
-                // ⏱️ [전체 파이프라인 시작 시간 기록]
                 long pipelineStartTime = System.currentTimeMillis();
 
                 LocalDate today = LocalDate.now();
@@ -366,7 +365,6 @@ public class AiServiceImpl implements AiService {
                 
                 AiRoutingResponse routing;
                 
-                // ⏱️ 1. 라우터 단계 시작
                 long routerStartTime = System.currentTimeMillis();
                 int routerPTokens = 0, routerCTokens = 0, routerTTokens = 0;
                 
@@ -387,7 +385,6 @@ public class AiServiceImpl implements AiService {
                 }
                 long routerLatency = System.currentTimeMillis() - routerStartTime;
 
-                // ⏱️ 2. 검색 및 리랭킹 단계 시작
                 long retrievalStartTime = System.currentTimeMillis();
                 RetrievedContext ragResult = new RetrievedContext("", new ArrayList<>());
                 if (routing.needsSearch()) {
@@ -397,6 +394,7 @@ public class AiServiceImpl implements AiService {
                 }
                 long retrievalLatencyMs = System.currentTimeMillis() - retrievalStartTime;
 
+                // combineContexts를 통해 [문서 1], [문서 2] 텍스트 매핑 (중복 출처는 이미 병합됨)
                 RetrievedContext normalizedContext = combineContexts(specificContext, ragResult);
                 boolean hasSpecificContext = (specificContext != null);
 
@@ -427,28 +425,30 @@ public class AiServiceImpl implements AiService {
                             .googleSearch(GoogleSearch.builder().build())
                             .build();
                     configBuilder.tools(Arrays.asList(groundingTool));
-                    
-                    if (log.isDebugEnabled()) {
-                        log.debug("🌐 [LLM Generation] DB 검색 결과가 없어 구글 검색(Grounding) 툴을 활성화합니다.");
-                    }
                 }
 
                 GenerateContentConfig config = configBuilder.build();
 
-                // ⏱️ 3. LLM 스트리밍 생성 단계 시작
+                if (log.isDebugEnabled()) {
+                    log.debug("================== [LLM PROMPT DUMP START] ==================");
+                    log.debug("[System Instruction]:\n{}", systemInstructionText);
+                    log.debug("-------------------------------------------------------------");
+                    log.debug("[User Content]:\n{}", userContentText);
+                    log.debug("================== [LLM PROMPT DUMP END] ====================");
+                }
+
                 long chatStartTime = System.currentTimeMillis();
-                
                 ResponseStream<GenerateContentResponse> stream = client.models.generateContentStream(mainModelName, userContentText, config);
                 
                 StringBuilder fullAnswer = new StringBuilder();
-                long ttftLatencyMs = -1; // ⏱️ TTFT 측정을 위한 변수 초기화
+                boolean isFirstToken = true;
+                long ttftMs = 0;
 
                 for (GenerateContentResponse chunk : stream) {
-                    // ⏱️ 첫 번째 유효한 텍스트 청크가 들어올 때의 시간을 기록 (TTFT)
-                    if (ttftLatencyMs == -1 && chunk.text() != null && !chunk.text().isEmpty()) {
-                        ttftLatencyMs = System.currentTimeMillis() - pipelineStartTime; // 파이프라인 시작점부터 측정
+                    if (isFirstToken) {
+                        ttftMs = System.currentTimeMillis() - chatStartTime;
+                        isFirstToken = false;
                     }
-
                     String text = chunk.text();
                     if (text != null && !text.isEmpty()) {
                         fullAnswer.append(text);
@@ -465,10 +465,8 @@ public class AiServiceImpl implements AiService {
                 
                 emitter.complete();
                 
-                // ⏱️ [전체 파이프라인 종료 시간 기록]
                 long totalPipelineLatencyMs = System.currentTimeMillis() - pipelineStartTime;
 
-                // 🚀 터미널 출력용 RAG 파이프라인 성능 리포트 통합 출력 (TTFT 추가)
                 log.info("\n========== [CampusYA RAG Pipeline Latency Report] ==========\n" +
                          " 1. Router (Intent & Query)      : {} ms\n" +
                          " 2. Retrieval (DB + Re-ranking)  : {} ms\n" +
@@ -477,7 +475,7 @@ public class AiServiceImpl implements AiService {
                          " ⚡ Time To First Token (TTFT)   : {} ms (사용자 대기 시간)\n" +
                          " 🎯 Total Pipeline Time          : {} ms (스트리밍 완료 시간)\n" +
                          "==========================================================",
-                         routerLatency, retrievalLatencyMs, chatLatencyMs, ttftLatencyMs, totalPipelineLatencyMs);
+                         routerLatency, retrievalLatencyMs, chatLatencyMs, ttftMs, totalPipelineLatencyMs);
                 
                 if (!forceSearch) {
                     saveGenerationLog(aiMessage, "ROUTER", "gemini-2.5-flash-lite", "v2_agentic_router", 
@@ -535,43 +533,60 @@ public class AiServiceImpl implements AiService {
         if (hasSpecificContext) {
             ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 후배가 [현재 보고 있는 문서]에 대해 물어본다면 그 내용을 최우선으로 자세히 설명해.\n2. 내용이 부족하거나 다른 정보를 물어보면 [추가 참고 자료]를 활용해 대답해.", combinedResult.contextString());
         } else if (!combinedResult.sources().isEmpty()) {
-            ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 위 참고 문서 목록을 바탕으로 매우 구체적이고 자세하게 대답해. 해당 자료에서 질문과 관련된 정보만 선택적으로 참고해.", combinedResult.contextString());
+            ragSection = String.format("%s\n\n**[선배의 답변 지침]:**\n1. 위 참고 문서 목록을 바탕으로 대답해. 해당 자료에서 질문과 관련된 정보만 선택적으로 참고해.", combinedResult.contextString());
         } else if (isSchoolQuery) {
             ragSection = "[시스템 알림: 참고할 검색 결과 없음]\n**[선배의 답변 지침 (매우 중요)]:**\n1. **사실 확인:** 참고 문서가 없으므로 정확한 학사 정보는 \"아직 학교에서 공지가 안 올라온 것 같아\"라고 솔직히 말해.\n2. **되묻기:** 후배의 질문이 너무 짧거나 모호하면 다정하게 되물어봐줘.";
         } else {
             ragSection = "[참고 자료 없음] 일상적인 대화 상황이야. 정보 검색 없이 선배로서 자연스럽고 편안하게 리액션해주고 대화해 줘.";
         }
 
-        // 👇 [핵심 수정] MANDATORY GOOGLE SEARCH 조항을 CONDITIONAL GOOGLE SEARCH로 완화
         String strictRules = """
                 ---
-                ## 🚨 STRICT RULES (CRITICAL) 🚨
+                [답변 작성 핵심 가이드]
+                1. 대화형 요약 (TMI 방지): 포괄적인 질문(예: "장학금 알려줘")에는 모든 세부 조건을 길게 나열하지 마. 핵심 항목(이름, 기한 등)만 짧게 목록화하고, "이 중에서 어떤 장학금의 자세한 조건이 궁금해?"처럼 되물어봐.
+                2. 출처 표기 (필수): [문서 N]의 정보를 참고하여 답변할 때는 반드시 문장 끝에 `<cite>N</cite>` 태그를 달아줘. (예: 공과대학은 132학점을 이수해야 해<cite>1</cite>.) 구글 검색 결과에는 달지 마.
+                3. 학과 일치: [문서 N]의 대상 학과가 사용자의 소속과 다르면 해당 문서는 무시해.
+                4. 우선순위: 사용자가 입력한 프로필의 목표 학점보다 학교 공식 기준(문서)을 무조건 우선시해. 문서에 정보가 없을 때만 제한적으로 구글 검색을 활용해.
                 
-                1. **Single Output:** Do not repeat greetings or generate multiple answers. Output only ONE complete response from start to finish.
-                2. **Ignore Irrelevant Departments:** If the 'Target Department' in [Document N] is different from the user's department, IGNORE that document completely.
-                3. **Selective Referencing (No TMI):** DO NOT summarize or list everything in [Document N]. Select only the core information that directly answers the user's question. Discard unnecessary details.
-                4. **CONDITIONAL GOOGLE SEARCH (IMPORTANT):** If the provided documents ([Document N]) contain the answer, you MUST rely ONLY on the documents. DO NOT use the Google Search Tool unless the documents completely lack essential factual data (like total graduation credits). Trust the database first to save time!
-                5. **Official Standards First:** Ignore the 'Required Credits' in the [User Profile] as it is user-input. Always rely on official university standards.
-                
-                ## 📝 CITATION RULES (<cite> Tag) - ⭐ABSOLUTELY MANDATORY⭐
-                - **Document Priority:** You MUST use the information provided in `[문서 N]` (or [Document N]) as your highest priority. Do not override document data with Google Search unless the document is missing the specific detail requested.
-                - You MUST append `<cite>N</cite>` at the end of ANY sentence that uses information from `[문서 N]`.
-                - **Even if you only referenced a single document**, you MUST include the `<cite>` tag for it. Do not skip the tag just because there is only one source.
-                - 🚨 **NO FAKE CITATIONS (CRITICAL):** You can ONLY cite the exact document numbers 'N' explicitly labeled as `[문서 N]` in the prompt. If the prompt only gives you `[문서 1]` and `[문서 2]`, the ONLY permitted tags are `<cite>1</cite>` and `<cite>2</cite>`. NEVER invent numbers like `<cite>3</cite>` or `<cite>10</cite>`.
-                - 🚨 **GOOGLE SEARCH CITE BAN:** Information retrieved from the Google Search Tool is NOT a document. NEVER append ANY `<cite>` tag for information found via Google Search.
-                - **Example:** 공과대학은 132학점을 이수해야 해. (No tag because it's from Google) 전산분야는 6학점이 필수야<cite>1</cite>. (Tag because it's from [문서 1])
-                - **CRITICAL:** DO NOT skip the `<cite>` tag if you used `[문서 N]`.
-                
-                ## 💬 CONVERSATION CLOSING TEMPLATE (Korean)
-                Always naturally append these two sentences at the end of your response ONCE:
-                1) Follow-up suggestion: "교양 필수 과목이나 캡스톤 요건에 대해서도 더 알아볼까?"
-                2) Profile update suggestion: IF the user's profile credits differ from the official rules you found, you MUST EXPLICITLY state the numerical difference before suggesting the update.
-                   - Format Example: "학교 공식 총 졸업 학점은 132학점인데, 네 프로필엔 130학점으로 되어 있네? 좌측 상단 메뉴에서 공식 기준에 맞게 수정해두면 좋을 것 같아~"
-                   - If they match exactly, do not say anything about updating the profile.
+                [마무리 멘트 가이드 (답변 맨 마지막에 아래 조건 중 하나만 자연스럽게 추가)]
+                - 조건 A (프로필 보완 필요시): 학교 공식 졸업 학점과 사용자의 프로필 학점이 다르거나, 사용자의 성적/수강이력/스펙 정보가 비어있을 경우 ➔ "참, 좌측 상단 메뉴의 '학업 프로필 수정하기'에서 정보를 업데이트해두면 선배가 앞으로 더 딱 맞는 맞춤 정보를 줄 수 있어!" 라고 다정하게 제안해.
+                - 조건 B (조건 A에 해당하지 않을 시): ➔ "OOO에 대해서도 더 알아볼까?" 처럼 자연스러운 후속 질문을 던져.
                 """;
         
         return String.format("%s\n\n%s\n\n%s\n\n%s", persona, systemAndUserContext, ragSection, strictRules);
     }
+        // String strictRules = """
+        //         ---
+        //         ## 🚨 STRICT RULES (CRITICAL) 🚨
+                
+        //         1. **Single Output:** Do not repeat greetings or generate multiple answers. Output only ONE complete response from start to finish.
+        //         2. **Ignore Irrelevant Departments:** If the 'Target Department' in [Document N] is different from the user's department, IGNORE that document completely.
+        //         3. **Progressive Disclosure (No TMI, 대화형 응답):** - 질문이 포괄적일 경우(예: "장학금 알려줘", "학사일정 알려줘"), 검색된 모든 문서의 세부 조건을 한 번에 길게 나열하지 마.
+        //            - 핵심 항목(장학금명, 기한 등)만 불릿 포인트로 짧고 구조적으로 먼저 나열해.
+        //            - 그리고 반드시 답변 마지막에 "이 중에서 어떤 장학금의 자세한 조건이나 신청 방법이 궁금해?"처럼 질문을 던져서 후속 대화를 유도해.
+        //            - 사용자가 특정 항목을 콕 집어 물어봤을 때만 해당 문서의 상세 내용(자격, 금액 등)을 구체적으로 답변해.
+        //         4. **CONDITIONAL GOOGLE SEARCH (IMPORTANT):** If the provided documents ([Document N]) contain the answer, you MUST rely ONLY on the documents. DO NOT use the Google Search Tool unless the documents completely lack essential factual data (like total graduation credits). Trust the database first to save time!
+        //         5. **Official Standards First:** Ignore the 'Required Credits' in the [User Profile] as it is user-input. Always rely on official university standards.
+                
+        //         ## 📝 CITATION RULES (<cite> Tag) - ⭐ABSOLUTELY MANDATORY⭐
+        //         - **Document Priority:** You MUST use the information provided in `[문서 N]` (or [Document N]) as your highest priority. Do not override document data with Google Search unless the document is missing the specific detail requested.
+        //         - You MUST append `<cite>N</cite>` at the end of ANY sentence that uses information from `[문서 N]`.
+        //         - **Even if you only referenced a single document**, you MUST include the `<cite>` tag for it. Do not skip the tag just because there is only one source.
+        //         - 🚨 **NO FAKE CITATIONS (CRITICAL):** You can ONLY cite the exact document numbers 'N' explicitly labeled as `[문서 N]` in the prompt. If the prompt only gives you `[문서 1]` and `[문서 2]`, the ONLY permitted tags are `<cite>1</cite>` and `<cite>2</cite>`. NEVER invent numbers like `<cite>3</cite>` or `<cite>10</cite>`.
+        //         - 🚨 **GOOGLE SEARCH CITE BAN:** Information retrieved from the Google Search Tool is NOT a document. NEVER append ANY `<cite>` tag for information found via Google Search.
+        //         - **Example:** 공과대학은 OOO학점을 이수해야 해. (No tag because it's from Google) 전산분야는 O학점이 필수야<cite>1</cite>. (Tag because it's from [문서 1])
+        //         - **CRITICAL:** DO NOT skip the `<cite>` tag if you used `[문서 N]`.
+                
+        //         ## 💬 CONVERSATION CLOSING TEMPLATE (Korean)
+        //         Always naturally append suggestions related to user's question:
+        //         1) Follow-up suggestion: "OOO에 대해서도 더 알아볼까?" (단, 위 Progressive Disclosure 규칙에 따라 이미 질문을 던진 상태라면, 이 문장은 생략하고 자연스럽게 합쳐서 하나만 질문해.)
+        //         2) Profile update suggestion: IF the user's profile credits differ from the official rules you found, you MUST EXPLICITLY state the numerical difference before suggesting the update.
+        //            - Format Example: "학교 공식 총 졸업 학점은 OOO학점인데, 네 프로필엔 OOO학점으로 되어 있네? 좌측 상단 메뉴에서 공식 기준에 맞게 수정해두면 좋을 것 같아~"
+        //            - If they match exactly, do not say anything about updating the profile.
+        //         3) Profile enrichment suggestion: IF the user's detailed academic history is lacking or empty in the [후배(사용자) 상세 정보] (e.g. no courses registered, no specs, or GPA/credits are mostly unregistered), gently prompt them to fill it in for better custom recommendations.
+        //            - Format Example: "아직 성적이나 수강 이력, 스펙 정보가 등록되어 있지 않은데, 좌측 상단 메뉴의 '학업 프로필 수정하기'에서 추가해 주면 선배가 너에게 훨씬 더 딱 맞는 학업 설계나 맞춤 정보를 줄 수 있을 것 같아!"
+        //         """;
+        
 
     private RetrievedContext smartRetrieve(String question, String history, List<Long> noticeScopeIds, List<Long> communityScopeIds, AiRoutingResponse routing, SseEmitter emitter) {
         List<String> targetSourceTypes = routing.intents().stream().map(Enum::name).collect(Collectors.toList());
@@ -580,7 +595,6 @@ public class AiServiceImpl implements AiService {
         }
 
         try {
-            // 라우터가 뽑은 키워드 중 최대 3개까지만 추출하여 프론트엔드에 전달
             List<String> keywords = routing.keywords() != null ? routing.keywords() : new ArrayList<>();
             List<String> displayKeywords = keywords.stream().limit(3).toList();
             
@@ -602,19 +616,16 @@ public class AiServiceImpl implements AiService {
 
         long dbSearchStartTime = System.currentTimeMillis();
         
-        // ⏱️ 멀티스레드 환경에서 안전하게 시간을 누적하기 위해 AtomicLong 사용
         java.util.concurrent.atomic.AtomicLong totalEmbedTime = new java.util.concurrent.atomic.AtomicLong(0);
         java.util.concurrent.atomic.AtomicLong totalDbQueryTime = new java.util.concurrent.atomic.AtomicLong(0);
 
         List<CompletableFuture<List<ChunkSearchResult>>> futures = routing.searchQueries().stream()
                 .map(query -> CompletableFuture.supplyAsync(() -> {
-                    // ⏱️ [Sub-step 1] 임베딩 API 호출 시간 측정
                     long embedStart = System.currentTimeMillis();
                     List<Double> vector = generateEmbedding(query);
                     totalEmbedTime.addAndGet(System.currentTimeMillis() - embedStart);
 
                     if (vector != null) {
-                        // ⏱️ [Sub-step 2] DB 하이브리드 검색(pgvector) 시간 측정
                         long dbStart = System.currentTimeMillis();
                         List<ChunkSearchResult> result = documentChunkRepository.findByHybridSearch(
                                 vector.toString(), 
@@ -636,11 +647,11 @@ public class AiServiceImpl implements AiService {
 
         long dbSearchLatencyMs = System.currentTimeMillis() - dbSearchStartTime;
 
-        // ⏱️ [Sub-step 3] 중복 제거 및 정렬 로직 시간 측정
         long processStart = System.currentTimeMillis();
         Map<String, ChunkSearchResult> uniqueMap = new HashMap<>();
         for (ChunkSearchResult res : rawResults) {
-            String key = res.getSourceType() + "-" + res.getSourceId();
+            // 내용(해시) 기반으로 청크 중복을 제거 (서로 다른 내용의 청크는 같은 문서라도 살림)
+            String key = res.getSourceType() + "-" + res.getSourceId() + "-" + (res.getContent() != null ? res.getContent().hashCode() : 0);
             if (!uniqueMap.containsKey(key) || uniqueMap.get(key).getDistance() > res.getDistance()) {
                 uniqueMap.put(key, res);
             }
@@ -660,7 +671,6 @@ public class AiServiceImpl implements AiService {
         posts.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
         petitions.sort(Comparator.comparingDouble(ChunkSearchResult::getDistance));
 
-        // 최종 쿼터제 할당 (NOTICE: 최대 8개, POST: 최대 8개, PETITION: 최대 4개)
         List<ChunkSearchResult> topCandidates = new ArrayList<>();
         topCandidates.addAll(notices.subList(0, Math.min(8, notices.size())));
         topCandidates.addAll(posts.subList(0, Math.min(8, posts.size())));
@@ -679,15 +689,10 @@ public class AiServiceImpl implements AiService {
             log.warn("Progress event (FILTERING) send failed", e);
         }
 
-        if (log.isDebugEnabled()) {
-            log.debug("📚 [Hybrid Search] DB에서 추출된 상위 후보 {}개 (Re-ranking 전):", topCandidates.size());
-        }
-        
         long reRankingStartTime = System.currentTimeMillis();
         List<ChunkSearchResult> rerankedCandidates = reRankChunks(combinedReRankQuery, topCandidates);
         long reRankingLatencyMs = System.currentTimeMillis() - reRankingStartTime;
 
-        // 🚀 터미널 출력용 Retrieval 세밀화 리포트
         log.info("\n---------- [Retrieval Step Breakdown] ----------\n" +
                  " [1] DB Search Total Phase           : {} ms\n" +
                  "     ├─ Gemini Embedding API Call    : {} ms (Sum across threads)\n" +
@@ -697,6 +702,7 @@ public class AiServiceImpl implements AiService {
                  "------------------------------------------------",
                  dbSearchLatencyMs, totalEmbedTime.get(), totalDbQueryTime.get(), processLatencyMs, reRankingLatencyMs);
 
+        // 👇 리랭크된 개별 청크들을 문서(Source) 단위로 병합하여 반환
         return bindMetadataToChunks(rerankedCandidates);
     }
 
@@ -707,6 +713,15 @@ public class AiServiceImpl implements AiService {
 
         if (log.isDebugEnabled()) {
             log.debug("🔍 [Vertex Re-ranker] 순위 후보 문서 {}건 | query='{}'", candidates.size(), standaloneQuery);
+            for (int i = 0; i < candidates.size(); i++) {
+                ChunkSearchResult candidate = candidates.get(i);
+                log.debug("  {}. {} | distance={} | keywordScore={} | snippet={}",
+                          i + 1,
+                          candidate.getSourceType() + "-" + candidate.getSourceId(),
+                          candidate.getDistance(),
+                          candidate.getKeywordScore(),
+                          abbreviate(candidate.getContent(), 120));
+            }
         }
 
         try {
@@ -717,7 +732,6 @@ public class AiServiceImpl implements AiService {
             List<Long> postIds = candidates.stream().filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
             List<Long> petitionIds = candidates.stream().filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
 
-            // 👇 [핵심 수정] N+1 방지를 위해 미리 만들어둔 FETCH JOIN 메서드 활용
             Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllByIdWithDepartments(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
             Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllByIdWithBoard(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
             Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
@@ -726,7 +740,10 @@ public class AiServiceImpl implements AiService {
             long textMappingStart = System.currentTimeMillis();
             for (int i = 0; i < candidates.size(); i++) {
                 ChunkSearchResult candidate = candidates.get(i);
-                String uniqueId = candidate.getSourceType() + "-" + candidate.getSourceId();
+                
+                // Vertex API 400 에러 방지용 해시 ID
+                int contentHash = candidate.getContent() != null ? candidate.getContent().hashCode() : i;
+                String uniqueId = candidate.getSourceType() + "-" + candidate.getSourceId() + "-" + contentHash;
 
                 String metaPrefix = "";
                 try {
@@ -782,13 +799,33 @@ public class AiServiceImpl implements AiService {
             }
 
             List<ChunkSearchResult> finalReranked = new ArrayList<>();
+            int maxChunksToKeep = 5; 
+            
             for (RankingApiDto.RankedRecord rankedRecord : rankResponse.records()) {
                 if (rankedRecord.score() < 0.2) continue; 
+                
                 candidates.stream()
-                        .filter(c -> (c.getSourceType() + "-" + c.getSourceId()).equals(rankedRecord.id()))
+                        .filter(c -> {
+                            int contentHash = c.getContent() != null ? c.getContent().hashCode() : -1;
+                            String expectedId = c.getSourceType() + "-" + c.getSourceId() + "-" + contentHash;
+                            return expectedId.equals(rankedRecord.id()) || rankedRecord.id().startsWith(c.getSourceType() + "-" + c.getSourceId());
+                        })
                         .findFirst()
-                        .ifPresent(finalReranked::add);
+                        .ifPresent(c -> {
+                            boolean alreadyAdded = finalReranked.stream().anyMatch(existing -> 
+                                existing.getSourceId().equals(c.getSourceId()) && 
+                                existing.getSourceType().equals(c.getSourceType()) && 
+                                existing.getContent().equals(c.getContent())
+                            );
+                            
+                            if (!alreadyAdded && finalReranked.size() < maxChunksToKeep) {
+                                finalReranked.add(c);
+                            }
+                        });
+                
+                if (finalReranked.size() >= maxChunksToKeep) break;
             }
+            
             return finalReranked;
 
         } catch (Exception e) {
@@ -797,66 +834,77 @@ public class AiServiceImpl implements AiService {
         }
     }
 
-    private String abbreviate(String text, int maxLength) {
-        if (text == null) return "";
-        String normalized = text.replaceAll("\\s+", " ").trim();
-        if (normalized.length() <= maxLength) return normalized;
-        return normalized.substring(0, maxLength).trim() + "...";
-    }
-
+    // 👇 [추가/핵심 수정] 청크들을 Source(출처) 기준으로 하나로 병합 (UI 노출 및 Citation 통일용)
     private RetrievedContext bindMetadataToChunks(List<ChunkSearchResult> chunks) {
         List<AiSourceDto> finalSources = new ArrayList<>();
-        StringBuilder contextBuilder = new StringBuilder();
+        
+        // 1. 출처(SourceType + SourceId) 기준으로 청크들을 그룹화 (순서 보장을 위해 LinkedHashMap)
+        Map<String, List<ChunkSearchResult>> groupedChunks = new java.util.LinkedHashMap<>();
+        for (ChunkSearchResult chunk : chunks) {
+            String key = chunk.getSourceType() + "-" + chunk.getSourceId();
+            groupedChunks.computeIfAbsent(key, k -> new ArrayList<>()).add(chunk);
+        }
 
-        List<Long> noticeIds = chunks.stream().filter(c -> "NOTICE".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
-        List<Long> postIds = chunks.stream().filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
-        List<Long> petitionIds = chunks.stream().filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
+        List<Long> noticeIds = groupedChunks.values().stream().map(l -> l.get(0)).filter(c -> "NOTICE".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
+        List<Long> postIds = groupedChunks.values().stream().map(l -> l.get(0)).filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
+        List<Long> petitionIds = groupedChunks.values().stream().map(l -> l.get(0)).filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
 
-        // 👇 [수정] FETCH JOIN을 사용하여 departments를 함께 로드 (LazyInitializationException 방지)
         Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllByIdWithDepartments(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
-        Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllById(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
+        Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllByIdWithBoard(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
         Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
 
-        for (ChunkSearchResult chunk : chunks) {
+        for (Map.Entry<String, List<ChunkSearchResult>> entry : groupedChunks.entrySet()) {
+            List<ChunkSearchResult> group = entry.getValue();
+            ChunkSearchResult firstChunk = group.get(0);
+            
             String title = "정보", url = "", metaInfo = "";
 
-            if ("NOTICE".equals(chunk.getSourceType()) && noticeMap.containsKey(chunk.getSourceId())) {
-                Notice n = noticeMap.get(chunk.getSourceId());
+            if ("NOTICE".equals(firstChunk.getSourceType()) && noticeMap.containsKey(firstChunk.getSourceId())) {
+                Notice n = noticeMap.get(firstChunk.getSourceId());
                 title = n.getTitle();
                 url = n.getOriginalUrl() != null ? n.getOriginalUrl() : "";
-                
-                // 👇 [수정] 대상 학과 정보를 안전하게 추출합니다.
-                // departments가 비어있거나 null이면 "공통"으로 처리합니다.
                 String dept = extractDepartmentNames(n);
-
                 metaInfo = n.getCreatedAt().toLocalDate().toString() + " | 대상: " + dept + " | " + (n.getCategory() != null ? n.getCategory() : "");
-            } else if ("POST".equals(chunk.getSourceType()) && postMap.containsKey(chunk.getSourceId())) {
-                Post p = postMap.get(chunk.getSourceId());
+            } else if ("POST".equals(firstChunk.getSourceType()) && postMap.containsKey(firstChunk.getSourceId())) {
+                Post p = postMap.get(firstChunk.getSourceId());
                 title = p.getTitle();
-                metaInfo = p.getCreatedAt().toLocalDate().toString() + " | 좋아요 " + p.getLikeCount();
-            } else if ("PETITION".equals(chunk.getSourceType()) && petitionMap.containsKey(chunk.getSourceId())) {
-                Petition p = petitionMap.get(chunk.getSourceId());
+                String boardName = "(알 수 없음)";
+                try { if (p.getBoard() != null && p.getBoard().getName() != null) boardName = p.getBoard().getName(); } catch (Exception ignored) {}
+                metaInfo = p.getCreatedAt().toLocalDate().toString() + " | 게시판: " + boardName + " | 좋아요 " + p.getLikeCount();
+            } else if ("PETITION".equals(firstChunk.getSourceType()) && petitionMap.containsKey(firstChunk.getSourceId())) {
+                Petition p = petitionMap.get(firstChunk.getSourceId());
                 title = p.getTitle();
-                metaInfo = p.getCreatedAt().toLocalDate().toString() + " | 서명 " + p.getSignatureCount();
+                metaInfo = p.getCreatedAt().toLocalDate().toString() + " | 상태: " + p.getStatus() + " | 서명 " + p.getSignatureCount();
             } else {
                 continue; 
             }
 
+            // 👇 [핵심] 같은 문서에서 파생된 여러 청크의 본문(Content)을 하나의 텍스트로 합침
+            String combinedContent = group.stream()
+                    .map(ChunkSearchResult::getContent)
+                    .filter(c -> c != null && !c.isBlank())
+                    .collect(Collectors.joining("\n... (중략) ...\n"));
+
             AiSourceDto dto = AiSourceDto.builder()
-                    .sourceType(AiSourceType.valueOf(chunk.getSourceType()))
-                    .targetId(chunk.getSourceId()) 
+                    .sourceType(AiSourceType.valueOf(firstChunk.getSourceType()))
+                    .targetId(firstChunk.getSourceId()) 
                     .title(title)
-                    .content(chunk.getContent())
+                    .content(combinedContent)
                     .originalUrl(url)
                     .metaInfo(metaInfo)
                     .build();
             
             finalSources.add(dto);
-            contextBuilder.append(String.format("[%s] %s\n- 내용: %s\n- 정보: %s\n- 링크: %s\n\n", 
-                dto.sourceType(), dto.title(), dto.content(), dto.metaInfo(), dto.originalUrl().isEmpty() ? "(없음)" : dto.originalUrl()));
         }
 
-        return new RetrievedContext(contextBuilder.toString().trim(), finalSources);
+        return new RetrievedContext("", finalSources);
+    }
+
+    private String abbreviate(String text, int maxLength) {
+        if (text == null) return "";
+        String normalized = text.replaceAll("\\s+", " ").trim();
+        if (normalized.length() <= maxLength) return normalized;
+        return normalized.substring(0, maxLength).trim() + "...";
     }
 
     /**
@@ -1057,7 +1105,7 @@ public class AiServiceImpl implements AiService {
         StringBuilder combinedContextString = new StringBuilder();
         int currentIndex = 1;
         
-        // 1. 사용자가 현재 보고 있는 문서 (우선순위 1)
+        // 1. 사용자가 현재 보고 있는 문서
         if (specificContext != null && specificContext.sources() != null && !specificContext.sources().isEmpty()) {
             combinedContextString.append("[현재 보고 있는 문서]\n");
             for (AiSourceDto s : specificContext.sources()) {
@@ -1065,13 +1113,12 @@ public class AiServiceImpl implements AiService {
                 String safeContent = s.content() != null ? s.content() : "(내용 없음)";
                 String safeUrl = (s.originalUrl() == null || s.originalUrl().isEmpty()) ? "(없음)" : s.originalUrl();
                 
-                // 👇 [변경] [%d] -> [문서 %d] 로 변경
                 combinedContextString.append(String.format("[문서 %d] %s\n- 내용: %s\n- 정보: %s\n- 링크: %s\n\n", 
                     currentIndex++, s.title(), safeContent, s.metaInfo(), safeUrl));
             }
         }
         
-        // 2. DB에서 추가로 검색해 온 참고 자료 (우선순위 2)
+        // 2. DB에서 추가로 검색해 온 참고 자료 (중복 제거되어 깔끔한 상태)
         if (ragResult != null && ragResult.sources() != null && !ragResult.sources().isEmpty()) {
             boolean headerAdded = false;
             for (AiSourceDto s : ragResult.sources()) {
@@ -1085,7 +1132,6 @@ public class AiServiceImpl implements AiService {
                     String safeContent = s.content() != null ? s.content() : "(내용 없음)";
                     String safeUrl = (s.originalUrl() == null || s.originalUrl().isEmpty()) ? "(없음)" : s.originalUrl();
                     
-                    // 👇 [변경] [%d] -> [문서 %d] 로 변경
                     combinedContextString.append(String.format("[문서 %d] %s\n- 내용: %s\n- 정보: %s\n- 링크: %s\n\n", 
                         currentIndex++, s.title(), safeContent, s.metaInfo(), safeUrl));
                 }

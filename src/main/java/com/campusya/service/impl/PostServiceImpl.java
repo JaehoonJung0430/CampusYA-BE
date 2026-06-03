@@ -270,7 +270,7 @@ public class PostServiceImpl implements PostService {
             
             log.info("Generating Chunk embeddings for Popular Post ID: {}", post.getId());
             
-            List<String> chunks = aiService.chunkText(textToEmbed, 400);
+            List<String> chunks = aiService.chunkText(textToEmbed, 800);
             int idx = 1;
             for (String chunk : chunks) {
                 List<Double> vector = aiService.generateEmbedding(chunk);

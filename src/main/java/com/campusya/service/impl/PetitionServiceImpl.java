@@ -105,7 +105,7 @@ public class PetitionServiceImpl implements PetitionService {
 
         try {
             String textToEmbed = "제목: " + dto.title() + "\n내용: " + dto.content();
-            List<String> chunks = aiService.chunkText(textToEmbed, 400);
+            List<String> chunks = aiService.chunkText(textToEmbed, 800);
             int idx = 1;
             for (String chunk : chunks) {
                 List<Double> vector = aiService.generateEmbedding(chunk);
