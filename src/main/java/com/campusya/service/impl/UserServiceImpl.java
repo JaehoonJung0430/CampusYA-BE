@@ -5,8 +5,10 @@ import com.campusya.domain.character.CharacterImage;
 import com.campusya.domain.character.CampusCharacter;
 import com.campusya.domain.enums.CharacterImageType;
 import com.campusya.domain.enums.EnrollmentStatus;
+import com.campusya.domain.enums.PetitionSortType;
 import com.campusya.domain.enums.TermCategory;
 import com.campusya.domain.enums.UserType;
+import com.campusya.domain.petition.Petition;
 import com.campusya.domain.school.Department;
 import com.campusya.domain.user.User;
 import com.campusya.domain.user.UserDepartment;
@@ -363,12 +365,12 @@ public class UserServiceImpl implements UserService {
     @Override
     public Page<PetitionResponseDto> getMyPetitions(Pageable pageable) {
         User user = getCurrentUser();
-        return petitionRepository.findAllByUserOrderByCreatedAtDesc(user, pageable)
+        return petitionRepository.findAllByUser(user, pageable)
                 .map(PetitionResponseDto::fromForList);
     }
 
     @Override
-    public Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable) {
+    public Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable, PetitionSortType sortType) {
         User user = getCurrentUser();
         return signatureRepository.findPetitionsSignedByUser(user, pageable)
                 .map(PetitionResponseDto::fromForList);

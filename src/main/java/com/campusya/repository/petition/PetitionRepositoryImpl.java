@@ -3,6 +3,7 @@ package com.campusya.repository.petition;
 import com.campusya.domain.enums.PetitionCategory;
 import com.campusya.domain.enums.PetitionStatus;
 import com.campusya.dto.petition.PetitionListQueryDto;
+import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.Expressions;
@@ -12,11 +13,13 @@ import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static com.campusya.domain.petition.QPetition.petition;
 import static com.campusya.domain.petition.QPetitionImage.petitionImage;
@@ -37,6 +40,29 @@ public class PetitionRepositoryImpl implements PetitionRepositoryCustom {
                 "CASE WHEN LENGTH({0}) > 100 THEN SUBSTRING({0}, 1, 100) || '...' ELSE {0} END",
                 petition.content
         );
+
+        // OrderSpecifier 동적 생성 (Pageable의 정렬 조건을 적용)
+        OrderSpecifier<?>[] orderSpecifiers = pageable.getSort().stream()
+                .map(order -> {
+                    if ("signatureCount".equals(order.getProperty())) {
+                        return order.isAscending() ?
+                                petition.signatureCount.asc() :
+                                petition.signatureCount.desc();
+                    } else if ("createdAt".equals(order.getProperty())) {
+                        return order.isAscending() ?
+                                petition.createdAt.asc() :
+                                petition.createdAt.desc();
+                    } else {
+                        // 기본값: createdAt 내림차순
+                        return petition.createdAt.desc();
+                    }
+                })
+                .toArray(OrderSpecifier[]::new);
+
+        // Pageable에 정렬이 없으면 기본값(createdAt 내림차순) 적용
+        if (orderSpecifiers.length == 0) {
+            orderSpecifiers = new OrderSpecifier[]{petition.createdAt.desc()};
+        }
 
         // 1. DTO 프로젝션 데이터 조회 (N+1 차단 및 Over-fetching 방지)
         List<PetitionListQueryDto> content = queryFactory
@@ -64,7 +90,7 @@ public class PetitionRepositoryImpl implements PetitionRepositoryCustom {
                         keywordContains(keyword),
                         petition.isHidden.eq(false) // 숨김 처리된 청원 제외 로직 추가
                 )
-                .orderBy(petition.createdAt.desc()) // 필요 시 Pageable Sort 동적 처리 가능
+                .orderBy(orderSpecifiers) // 동적 정렬 적용
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();

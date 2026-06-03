@@ -10,8 +10,9 @@ spring:
       ddl-auto: validate # 개발 시에는 validate 유지
     properties:
       hibernate:
-        show_sql: false
-        format_sql: false
+        show_sql: true        # 개발 환경에서만 true, 배포 시에는 false로 변경 (성능 저하 방지)
+        format_sql: true      # 개발 환경에서만 true, 배포 시에는 false로 변경
+        use_sql_comments: true # 개발 환경에서만 true, 배포 시에는 false로 변경
         default_batch_fetch_size: 100
   data:
     redis:
@@ -27,13 +28,15 @@ spring:
       max-request-size: 50MB   # 한 요청(여러 파일 포함)당 최대 크기
 
 app:
-  url: ${APP_URL:https://api.campusya.kr}
+  url: ${APP_URL:https://orange-train-g4xvvqqv4vv3vvqp-8080.app.github.dev}
 
 logging:
   level:
-    # org.springframework.security: DEBUG
-    # org.springframework.web.cors: DEBUG
-    # com.campusya.service.impl: DEBUG
+    org.springframework.security: DEBUG
+    org.springframework.web.cors: DEBUG
+    com.campusya.service.impl: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
 
     # # 1. 라우터가 대명사(문맥)를 잘 바꿔서 독립 문장을 만드는지 확인
     # com.campusya.util.LlmRouter: DEBUG 
@@ -44,7 +47,7 @@ logging:
     # # 3. Vertex Ranking API의 순수 통신 속도(ms) 확인
     # com.campusya.util.VertexRankingClient: DEBUG
 
-    root: INFO # 배포용
+    # root: INFO # 배포용
 
 ai:
   google:

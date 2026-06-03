@@ -299,7 +299,7 @@ public class UserController {
     ) {
         PetitionSortType sortType = getPetitionSortType(sort);
         Pageable pageable = PageRequest.of(page, size, sortType.getSort());
-        return ResponseEntity.ok(userService.getMySignedPetitions(pageable));
+        return ResponseEntity.ok(userService.getMySignedPetitions(pageable, sortType));
     }
 
     @Operation(summary = "내 메인 캐릭터 변경", description = "홈 화면과 AI 채팅 기본값으로 사용할 캐릭터를 변경합니다.")

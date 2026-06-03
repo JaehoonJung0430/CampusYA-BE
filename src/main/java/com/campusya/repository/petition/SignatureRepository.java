@@ -13,14 +13,11 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 @Repository
-public interface SignatureRepository extends JpaRepository<Signature, Long> {
+public interface SignatureRepository extends JpaRepository<Signature, Long>, SignatureRepositoryCustom {
 
     boolean existsByPetitionAndUser(Petition petition, User user);
 
     long countByPetition(Petition petition);
-
-    @Query("SELECT s.petition FROM Signature s WHERE s.user = :user ORDER BY s.createdAt DESC")
-    Page<Petition> findPetitionsSignedByUser(@Param("user") User user, Pageable pageable);
 
     Page<Signature> findByPetitionOrderByCreatedAtDesc(Petition petition, Pageable pageable);
 
