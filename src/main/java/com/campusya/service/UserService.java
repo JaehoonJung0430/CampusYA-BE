@@ -15,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.campusya.dto.term.TermConsentToggleResponseDto;
 import com.campusya.dto.term.TermConsentToggleResponseDto;
 import com.campusya.dto.term.TermConsentResponseDto;
+import com.campusya.domain.enums.PetitionSortType;
 import java.util.List;
 
 import java.io.IOException;
@@ -47,7 +48,7 @@ public interface UserService {
     Page<PostListResponseDto> getMyScrappedPosts(Pageable pageable);
 
     Page<PetitionResponseDto> getMyPetitions(Pageable pageable);
-    Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable);
+    Page<PetitionResponseDto> getMySignedPetitions(Pageable pageable, PetitionSortType sortType);
 
     void updateMyCharacter(CharacterUpdateRequestDto dto);
 
