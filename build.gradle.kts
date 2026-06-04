@@ -72,6 +72,9 @@ dependencies {
     implementation("org.knowm.xchart:xchart:3.8.8")
     implementation("org.xhtmlrenderer:flying-saucer-pdf:9.12.0")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
+
+	// Redis Lettuce 커넥션 풀을 활성화하기 위한 필수 라이브러리
+    implementation("org.apache.commons:commons-pool2")
 }
 
 tasks.withType<Test> {
