@@ -9,9 +9,15 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Collection;
 
 @Repository
 public interface DocumentChunkRepository extends JpaRepository<com.campusya.domain.ai.AiChatRoom, Long> {
+
+    interface ChunkContentResult {
+        Integer getChunkIndex();
+        String getContent();
+    }
 
     @Modifying
     @Query(value = """
@@ -43,18 +49,18 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
             @Param("communityCampusIds") List<Long> communityCampusIds,
             @Param("limit") int limit);
 
-    // 👇 [핵심 수정] 8:8:4 할당제, DISTINCT ON을 통한 원본글 당 베스트 청크 1개 제한, 그리고 좋아요/스크랩 부스팅 반영
+    //  8:8:4 할당제, DISTINCT ON을 통한 원본글 당 베스트 청크 1개 제한, 그리고 좋아요/스크랩 부스팅
     @Query(value = """
             WITH 
             NoticeCandidates AS (
-                SELECT source_type, source_id, content, embedding, campus_id
+                SELECT source_type, source_id, chunk_index, content, embedding, campus_id
                 FROM document_chunk
                 WHERE source_type = 'NOTICE' AND campus_id IN (:noticeCampusIds) AND source_type IN (:targetSourceTypes)
                 ORDER BY embedding <-> cast(:embedding as vector) ASC
                 LIMIT 100
             ),
             NoticeScores AS (
-                SELECT dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content,
+                SELECT dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content, dc.chunk_index as chunkIndex,
                        (dc.embedding <-> cast(:embedding as vector)) * 0.7 
                        - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, n.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
                        - (COALESCE(n.scrap_count, 0) * 0.01) AS distance,
@@ -65,14 +71,14 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
             NoticeRanked AS ( SELECT * FROM NoticeScores ORDER BY distance ASC LIMIT 8 ),
 
             PostCandidates AS (
-                SELECT source_type, source_id, content, embedding, campus_id
+                SELECT source_type, source_id, chunk_index, content, embedding, campus_id
                 FROM document_chunk
                 WHERE source_type = 'POST' AND campus_id IN (:communityCampusIds) AND source_type IN (:targetSourceTypes)
                 ORDER BY embedding <-> cast(:embedding as vector) ASC
                 LIMIT 100
             ),
             PostScores AS (
-                SELECT dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content,
+                SELECT dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content, dc.chunk_index as chunkIndex,
                        (dc.embedding <-> cast(:embedding as vector)) * 0.7 
                        - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, p.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
                        - (COALESCE(p.like_count, 0) * 0.001 + COALESCE(p.scrap_count, 0) * 0.005) AS distance,
@@ -83,14 +89,14 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
             PostRanked AS ( SELECT * FROM PostScores ORDER BY distance ASC LIMIT 8 ),
 
             PetitionCandidates AS (
-                SELECT source_type, source_id, content, embedding, campus_id
+                SELECT source_type, source_id, chunk_index, content, embedding, campus_id
                 FROM document_chunk
                 WHERE source_type = 'PETITION' AND campus_id IN (:communityCampusIds) AND source_type IN (:targetSourceTypes)
                 ORDER BY embedding <-> cast(:embedding as vector) ASC
                 LIMIT 100
             ),
             PetitionScores AS (
-                SELECT dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content,
+                SELECT dc.source_type as sourceType, dc.source_id as sourceId, dc.content as content, dc.chunk_index as chunkIndex,
                        (dc.embedding <-> cast(:embedding as vector)) * 0.7 
                        - (COALESCE((SELECT SUM(GREATEST(word_similarity(k.keyword, dc.content), word_similarity(k.keyword, pt.title))) FROM unnest(cast(:keywords as text[])) AS k(keyword)), 0.0)) * 0.5 
                        - (COALESCE(pt.signature_count, 0) * 0.004) AS distance,
@@ -111,4 +117,16 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
             @Param("targetSourceTypes") List<String> targetSourceTypes,
             @Param("noticeCampusIds") List<Long> noticeCampusIds,
             @Param("communityCampusIds") List<Long> communityCampusIds);
+
+    // 특정 문서의 지정된 인덱스 청크들만 추출 (Sliding Window 병합용)
+    @Query(value = """
+            SELECT chunk_index AS chunkIndex, content 
+            FROM document_chunk 
+            WHERE source_type = :sourceType AND source_id = :sourceId AND chunk_index IN (:indices) 
+            ORDER BY chunk_index ASC
+            """, nativeQuery = true)
+    List<ChunkContentResult> findChunksBySourceAndIndices(
+            @Param("sourceType") String sourceType, 
+            @Param("sourceId") Long sourceId, 
+            @Param("indices") Collection<Integer> indices);
 }

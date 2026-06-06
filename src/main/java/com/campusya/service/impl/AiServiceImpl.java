@@ -811,31 +811,33 @@ public class AiServiceImpl implements AiService {
             }
 
             List<ChunkSearchResult> finalReranked = new ArrayList<>();
-            int maxChunksToKeep = 5; 
+            Set<String> addedSourceKeys = new HashSet<>();
+            int maxSourcesToKeep = 4;
             
             for (RankingApiDto.RankedRecord rankedRecord : rankResponse.records()) {
-                if (rankedRecord.score() < 0.2) continue; 
+                if (rankedRecord.score() < 0.4) continue; // 엄격한 필터링 (가비지 컨텍스트 제거)
                 
                 candidates.stream()
                         .filter(c -> {
                             int contentHash = c.getContent() != null ? c.getContent().hashCode() : -1;
                             String expectedId = c.getSourceType() + "-" + c.getSourceId() + "-" + contentHash;
-                            return expectedId.equals(rankedRecord.id()) || rankedRecord.id().startsWith(c.getSourceType() + "-" + c.getSourceId());
+                            // .startsWith() 제거: 리랭커가 선택한 '정확한' 청크만 매핑
+                            return expectedId.equals(rankedRecord.id());
                         })
-                        .findFirst()
-                        .ifPresent(c -> {
-                            boolean alreadyAdded = finalReranked.stream().anyMatch(existing -> 
-                                existing.getSourceId().equals(c.getSourceId()) && 
-                                existing.getSourceType().equals(c.getSourceType()) && 
-                                existing.getContent().equals(c.getContent())
-                            );
+                        .forEach(c -> {
+                            String sourceKey = c.getSourceType() + "-" + c.getSourceId();
+                            // 새로운 문서인데 이미 max를 채웠다면 제외
+                            if (!addedSourceKeys.contains(sourceKey) && addedSourceKeys.size() >= maxSourcesToKeep) {
+                                return;
+                            }
                             
-                            if (!alreadyAdded && finalReranked.size() < maxChunksToKeep) {
-                                finalReranked.add(c);
+                            addedSourceKeys.add(sourceKey);
+                            finalReranked.add(c);
+                            
+                            if (log.isDebugEnabled()) {
+                                log.debug("🎯 [Re-ranker Pick] Source: {}, ChunkIndex: {}, Score: {}", sourceKey, c.getChunkIndex(), rankedRecord.score());
                             }
                         });
-                
-                if (finalReranked.size() >= maxChunksToKeep) break;
             }
             
             return finalReranked;
@@ -846,11 +848,11 @@ public class AiServiceImpl implements AiService {
         }
     }
 
-    // 👇 [추가/핵심 수정] 청크들을 Source(출처) 기준으로 하나로 병합 (UI 노출 및 Citation 통일용)
+    // 청크들을 Source(출처) 기준으로 하나로 병합 (UI 노출 및 Citation 통일용)
     private RetrievedContext bindMetadataToChunks(List<ChunkSearchResult> chunks) {
         List<AiSourceDto> finalSources = new ArrayList<>();
         
-        // 1. 출처(SourceType + SourceId) 기준으로 청크들을 그룹화 (순서 보장을 위해 LinkedHashMap)
+        // 1. 출처(SourceType + SourceId) 기준으로 청크들을 그룹화
         Map<String, List<ChunkSearchResult>> groupedChunks = new java.util.LinkedHashMap<>();
         for (ChunkSearchResult chunk : chunks) {
             String key = chunk.getSourceType() + "-" + chunk.getSourceId();
@@ -868,40 +870,76 @@ public class AiServiceImpl implements AiService {
         for (Map.Entry<String, List<ChunkSearchResult>> entry : groupedChunks.entrySet()) {
             List<ChunkSearchResult> group = entry.getValue();
             ChunkSearchResult firstChunk = group.get(0);
+            String sourceType = firstChunk.getSourceType();
+            Long sourceId = firstChunk.getSourceId();
             
             String title = "정보", url = "", metaInfo = "";
 
-            if ("NOTICE".equals(firstChunk.getSourceType()) && noticeMap.containsKey(firstChunk.getSourceId())) {
-                Notice n = noticeMap.get(firstChunk.getSourceId());
+            if ("NOTICE".equals(sourceType) && noticeMap.containsKey(sourceId)) {
+                Notice n = noticeMap.get(sourceId);
                 title = n.getTitle();
                 url = n.getOriginalUrl() != null ? n.getOriginalUrl() : "";
                 String dept = extractDepartmentNames(n);
                 metaInfo = n.getCreatedAt().toLocalDate().toString() + " | 대상: " + dept + " | " + (n.getCategory() != null ? n.getCategory() : "");
-            } else if ("POST".equals(firstChunk.getSourceType()) && postMap.containsKey(firstChunk.getSourceId())) {
-                Post p = postMap.get(firstChunk.getSourceId());
+            } else if ("POST".equals(sourceType) && postMap.containsKey(sourceId)) {
+                Post p = postMap.get(sourceId);
                 title = p.getTitle();
                 String boardName = "(알 수 없음)";
                 try { if (p.getBoard() != null && p.getBoard().getName() != null) boardName = p.getBoard().getName(); } catch (Exception ignored) {}
                 metaInfo = p.getCreatedAt().toLocalDate().toString() + " | 게시판: " + boardName + " | 좋아요 " + p.getLikeCount();
-            } else if ("PETITION".equals(firstChunk.getSourceType()) && petitionMap.containsKey(firstChunk.getSourceId())) {
-                Petition p = petitionMap.get(firstChunk.getSourceId());
+            } else if ("PETITION".equals(sourceType) && petitionMap.containsKey(sourceId)) {
+                Petition p = petitionMap.get(sourceId);
                 title = p.getTitle();
                 metaInfo = p.getCreatedAt().toLocalDate().toString() + " | 상태: " + p.getStatus() + " | 서명 " + p.getSignatureCount();
             } else {
                 continue; 
             }
 
-            // 👇 [핵심] 같은 문서에서 파생된 여러 청크의 본문(Content)을 하나의 텍스트로 합침
-            String combinedContent = group.stream()
-                    .map(ChunkSearchResult::getContent)
-                    .filter(c -> c != null && !c.isBlank())
-                    .collect(Collectors.joining("\n... (중략) ...\n"));
+            // 👇 [슬라이딩 윈도우 핵심] 검색된 청크들의 인덱스 기준 앞뒤(±1) 조각 계산
+            java.util.Set<Integer> windowIndices = new java.util.HashSet<>();
+            for (ChunkSearchResult chunk : group) {
+                if (chunk.getChunkIndex() != null) {
+                    int idx = chunk.getChunkIndex();
+                    if (idx > 0) windowIndices.add(idx - 1);
+                    windowIndices.add(idx);
+                    windowIndices.add(idx + 1);
+                }
+            }
+
+            // 👇 [컴파일 에러 해결] 존재하지 않는 DocumentChunk 엔티티 대신 Native Query DTO 결과(ChunkContentResult)를 사용합니다.
+            List<com.campusya.repository.ai.DocumentChunkRepository.ChunkContentResult> windowChunks = 
+                documentChunkRepository.findChunksBySourceAndIndices(sourceType, sourceId, windowIndices);
+
+            StringBuilder combinedContentBuilder = new StringBuilder();
+            int prevIndex = -2;
+            
+            for (com.campusya.repository.ai.DocumentChunkRepository.ChunkContentResult c : windowChunks) {
+                if (prevIndex != -2 && c.getChunkIndex() > prevIndex + 1) {
+                    combinedContentBuilder.append("\n\n... (중략) ...\n\n");
+                } else if (prevIndex != -2) {
+                    combinedContentBuilder.append("\n"); // 연속된 청크면 단순 줄바꿈 처리
+                }
+                combinedContentBuilder.append(c.getContent());
+                prevIndex = c.getChunkIndex();
+            }
+
+            String fullContent = combinedContentBuilder.toString().trim();
+            if (fullContent.isEmpty()) {
+                fullContent = "(내용 없음)";
+            } else if (fullContent.length() > 4000) {
+                fullContent = fullContent.substring(0, 4000) + "\n... (생략됨) ...";
+            }
+
+            if (log.isDebugEnabled()) {
+                log.debug("📦 [RAG Sliding Window] 병합 완료 | {}-{} | 윈도우청크: {}개 | 본문길이: {}자", 
+                        sourceType, sourceId, windowChunks.size(), fullContent.length());
+            }
 
             AiSourceDto dto = AiSourceDto.builder()
-                    .sourceType(AiSourceType.valueOf(firstChunk.getSourceType()))
-                    .targetId(firstChunk.getSourceId()) 
+                    .sourceType(AiSourceType.valueOf(sourceType))
+                    .targetId(sourceId) 
                     .title(title)
-                    .content(combinedContent)
+                    .content(fullContent)
                     .originalUrl(url)
                     .metaInfo(metaInfo)
                     .build();
