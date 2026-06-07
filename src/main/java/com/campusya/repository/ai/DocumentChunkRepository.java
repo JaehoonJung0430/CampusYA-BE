@@ -15,9 +15,11 @@ import java.util.Collection;
 public interface DocumentChunkRepository extends JpaRepository<com.campusya.domain.ai.AiChatRoom, Long> {
 
     interface ChunkContentResult {
+        Long getSourceId();
         Integer getChunkIndex();
         String getContent();
     }
+
 
     @Modifying
     @Query(value = """
@@ -129,4 +131,15 @@ public interface DocumentChunkRepository extends JpaRepository<com.campusya.doma
             @Param("sourceType") String sourceType, 
             @Param("sourceId") Long sourceId, 
             @Param("indices") Collection<Integer> indices);
+
+    @Query(value = "SELECT source_id as sourceId, chunk_index as chunkIndex, content " +
+                   "FROM document_chunk " +
+                   "WHERE source_type = :sourceType " +
+                   "AND source_id IN :sourceIds " +
+                   "AND chunk_index IN :indices " +
+                   "ORDER BY source_id, chunk_index", nativeQuery = true)
+    List<ChunkContentResult> findChunksBySourceIdsAndIndices(
+            @org.springframework.data.repository.query.Param("sourceType") String sourceType,
+            @org.springframework.data.repository.query.Param("sourceIds") java.util.List<Long> sourceIds,
+            @org.springframework.data.repository.query.Param("indices") java.util.Collection<Integer> indices);
 }

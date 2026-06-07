@@ -735,7 +735,12 @@ public class AiServiceImpl implements AiService {
         try {
             List<RankingApiDto.Record> rankingRecords = new ArrayList<>();
             
+            // Meta Fetch 시작 로깅
+            if (log.isDebugEnabled()) {
+                log.debug("⏳ [Re-ranker DB Meta Fetch] JPA 연관관계(Notice, Post) 쿼리 실행 시작 (N+1 의심 구간)");
+            }
             long metaFetchStart = System.currentTimeMillis();
+            
             List<Long> noticeIds = candidates.stream().filter(c -> "NOTICE".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
             List<Long> postIds = candidates.stream().filter(c -> "POST".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
             List<Long> petitionIds = candidates.stream().filter(c -> "PETITION".equals(c.getSourceType())).map(ChunkSearchResult::getSourceId).distinct().toList();
@@ -743,7 +748,13 @@ public class AiServiceImpl implements AiService {
             Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllByIdWithDepartments(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
             Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllByIdWithBoard(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
             Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
+            
             long metaFetchLatencyMs = System.currentTimeMillis() - metaFetchStart;
+
+            // Meta Fetch 소요시간 단독 로깅
+            if (log.isDebugEnabled()) {
+                log.debug("⏱️ [Re-ranker DB Meta Fetch] 완료 | 소요시간: {} ms", metaFetchLatencyMs);
+            }
 
             long textMappingStart = System.currentTimeMillis();
             for (int i = 0; i < candidates.size(); i++) {
@@ -849,7 +860,7 @@ public class AiServiceImpl implements AiService {
     }
 
     // 청크들을 Source(출처) 기준으로 하나로 병합 (UI 노출 및 Citation 통일용)
-    private RetrievedContext bindMetadataToChunks(List<ChunkSearchResult> chunks) {
+     private RetrievedContext bindMetadataToChunks(List<ChunkSearchResult> chunks) {
         List<AiSourceDto> finalSources = new ArrayList<>();
         
         // 1. 출처(SourceType + SourceId) 기준으로 청크들을 그룹화
@@ -866,6 +877,52 @@ public class AiServiceImpl implements AiService {
         Map<Long, Notice> noticeMap = noticeIds.isEmpty() ? Collections.emptyMap() : noticeRepository.findAllByIdWithDepartments(noticeIds).stream().collect(Collectors.toMap(Notice::getId, n -> n));
         Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllByIdWithBoard(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
         Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
+
+        // 👇 [Phase 2] N+1 방지를 위한 Batch 윈도우 청크 조회
+        long batchStartTime = System.currentTimeMillis();
+        Map<String, Map<Integer, String>> windowChunksMap = new HashMap<>(); // Key: sourceType-sourceId, Value: Map<chunkIndex, content>
+
+        for (String sourceType : List.of("NOTICE", "POST", "PETITION")) {
+            List<Long> sIds = groupedChunks.values().stream()
+                    .map(l -> l.get(0))
+                    .filter(c -> sourceType.equals(c.getSourceType()))
+                    .map(ChunkSearchResult::getSourceId)
+                    .distinct().toList();
+
+            if (!sIds.isEmpty()) {
+                java.util.Set<Integer> allIndices = new java.util.HashSet<>();
+                for (Long sId : sIds) {
+                    List<ChunkSearchResult> group = groupedChunks.get(sourceType + "-" + sId);
+                    if (group != null) {
+                        for (ChunkSearchResult chunk : group) {
+                            if (chunk.getChunkIndex() != null) {
+                                int idx = chunk.getChunkIndex();
+                                if (idx > 0) allIndices.add(idx - 1);
+                                allIndices.add(idx);
+                                allIndices.add(idx + 1);
+                            }
+                        }
+                    }
+                }
+
+                if (!allIndices.isEmpty()) {
+                    // 단일 쿼리로 IN 절을 태워 모든 청크를 한 번에 가져옴
+                    List<DocumentChunkRepository.ChunkContentResult> batchResults = 
+                            documentChunkRepository.findChunksBySourceIdsAndIndices(sourceType, sIds, allIndices);
+                    for (DocumentChunkRepository.ChunkContentResult r : batchResults) {
+                        String mapKey = sourceType + "-" + r.getSourceId();
+                        windowChunksMap.computeIfAbsent(mapKey, k -> new HashMap<>()).put(r.getChunkIndex(), r.getContent());
+                    }
+                }
+            }
+        }
+        
+        if (log.isDebugEnabled()) {
+            log.debug("⏱️ [Sliding Window Batch Fetch] 윈도우 청크 일괄 조회 완료 | 소요시간: {} ms", (System.currentTimeMillis() - batchStartTime));
+        }
+
+        // 👇 [Phase 3] 제목 기준 중복 제거를 위한 임시 맵
+        Map<String, AiSourceDto> uniqueTitleMap = new java.util.LinkedHashMap<>();
 
         for (Map.Entry<String, List<ChunkSearchResult>> entry : groupedChunks.entrySet()) {
             List<ChunkSearchResult> group = entry.getValue();
@@ -895,32 +952,22 @@ public class AiServiceImpl implements AiService {
                 continue; 
             }
 
-            // 👇 [슬라이딩 윈도우 핵심] 검색된 청크들의 인덱스 기준 앞뒤(±1) 조각 계산
-            java.util.Set<Integer> windowIndices = new java.util.HashSet<>();
-            for (ChunkSearchResult chunk : group) {
-                if (chunk.getChunkIndex() != null) {
-                    int idx = chunk.getChunkIndex();
-                    if (idx > 0) windowIndices.add(idx - 1);
-                    windowIndices.add(idx);
-                    windowIndices.add(idx + 1);
-                }
-            }
-
-            // 👇 [컴파일 에러 해결] 존재하지 않는 DocumentChunk 엔티티 대신 Native Query DTO 결과(ChunkContentResult)를 사용합니다.
-            List<com.campusya.repository.ai.DocumentChunkRepository.ChunkContentResult> windowChunks = 
-                documentChunkRepository.findChunksBySourceAndIndices(sourceType, sourceId, windowIndices);
+            // Batch로 가져온 Map에서 데이터 꺼내기
+            Map<Integer, String> chunkMap = windowChunksMap.getOrDefault(sourceType + "-" + sourceId, Collections.emptyMap());
+            List<Integer> sortedIndices = new ArrayList<>(chunkMap.keySet());
+            Collections.sort(sortedIndices);
 
             StringBuilder combinedContentBuilder = new StringBuilder();
             int prevIndex = -2;
             
-            for (com.campusya.repository.ai.DocumentChunkRepository.ChunkContentResult c : windowChunks) {
-                if (prevIndex != -2 && c.getChunkIndex() > prevIndex + 1) {
+            for (Integer idx : sortedIndices) {
+                if (prevIndex != -2 && idx > prevIndex + 1) {
                     combinedContentBuilder.append("\n\n... (중략) ...\n\n");
                 } else if (prevIndex != -2) {
-                    combinedContentBuilder.append("\n"); // 연속된 청크면 단순 줄바꿈 처리
+                    combinedContentBuilder.append("\n");
                 }
-                combinedContentBuilder.append(c.getContent());
-                prevIndex = c.getChunkIndex();
+                combinedContentBuilder.append(chunkMap.get(idx));
+                prevIndex = idx;
             }
 
             String fullContent = combinedContentBuilder.toString().trim();
@@ -928,11 +975,6 @@ public class AiServiceImpl implements AiService {
                 fullContent = "(내용 없음)";
             } else if (fullContent.length() > 4000) {
                 fullContent = fullContent.substring(0, 4000) + "\n... (생략됨) ...";
-            }
-
-            if (log.isDebugEnabled()) {
-                log.debug("📦 [RAG Sliding Window] 병합 완료 | {}-{} | 윈도우청크: {}개 | 본문길이: {}자", 
-                        sourceType, sourceId, windowChunks.size(), fullContent.length());
             }
 
             AiSourceDto dto = AiSourceDto.builder()
@@ -944,10 +986,58 @@ public class AiServiceImpl implements AiService {
                     .metaInfo(metaInfo)
                     .build();
             
-            finalSources.add(dto);
+            // 👇 [Phase 3] 제목 기준으로 중복 문서 병합 (토큰 절약 및 컨텍스트 최적화)
+            // Record 클래스의 접근자(Accessor) 메서드를 올바르게 호출
+            String titleKey = dto.title();
+            if (uniqueTitleMap.containsKey(titleKey)) {
+                AiSourceDto existing = uniqueTitleMap.get(titleKey);
+                String mergedMeta = mergeMetaInfo(existing.metaInfo(), dto.metaInfo());
+                
+                AiSourceDto mergedDto = AiSourceDto.builder()
+                        .sourceType(existing.sourceType())
+                        .targetId(existing.targetId())
+                        .title(titleKey)
+                        .content(existing.content()) // 중복 문서의 본문은 첫 번째 것만 유지 (토큰 낭비 제거)
+                        .originalUrl(existing.originalUrl())
+                        .metaInfo(mergedMeta)
+                        .build();
+                uniqueTitleMap.put(titleKey, mergedDto);
+            } else {
+                uniqueTitleMap.put(titleKey, dto);
+            }
         }
 
+        finalSources.addAll(uniqueTitleMap.values());
         return new RetrievedContext("", finalSources);
+    }
+
+    // 대상 부서 등 메타 정보 병합 헬퍼
+    private String mergeMetaInfo(String meta1, String meta2) {
+        if (meta1 == null) return meta2;
+        if (meta2 == null) return meta1;
+
+        if (meta1.contains("대상: ") && meta2.contains("대상: ")) {
+            try {
+                String[] parts1 = meta1.split("\\|");
+                String[] parts2 = meta2.split("\\|");
+                
+                String target1 = "", target2 = "";
+                for(String p : parts1) if(p.trim().startsWith("대상:")) target1 = p.replace("대상:", "").trim();
+                for(String p : parts2) if(p.trim().startsWith("대상:")) target2 = p.replace("대상:", "").trim();
+                
+                if (!target1.isEmpty() && !target2.isEmpty() && !target1.equals(target2)) {
+                    java.util.Set<String> depts = new java.util.HashSet<>();
+                    for(String t : target1.split(",")) depts.add(t.trim());
+                    for(String t : target2.split(",")) depts.add(t.trim());
+                    
+                    String mergedTarget = "대상: " + String.join(", ", depts);
+                    return meta1.replace("대상: " + target1, mergedTarget);
+                }
+            } catch (Exception e) {
+                return meta1;
+            }
+        }
+        return meta1;
     }
 
     private String abbreviate(String text, int maxLength) {
