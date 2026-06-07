@@ -82,17 +82,25 @@ public class LlmRouter {
         try {
             String fullInput = String.format("%s\n\n[Conversation History]\n%s\n\n[Current Document Context]\n%s\n\n[User Question]\n%s", prompt, (history == null || history.isEmpty()) ? "No history." : history, (currentContext == null || currentContext.isEmpty()) ? "None." : currentContext, question);
 
-            // 👇 [신규 추가] 라우터 시작 로깅 (DEBUG 레벨로 설정하여 배포 시 자동 숨김 처리)
+            // 라우터 시작 로깅
             if (log.isDebugEnabled()) {
                 log.debug("🚦 [LlmRouter] 질문 라우팅 시작 | Question: {}", question);
             }
 
+            // 네트워크 호출 시간 측정
+            long apiCallStart = System.currentTimeMillis();
             GenerateContentResponse response = client.models.generateContent(ROUTER_MODEL, fullInput, config);
+            long apiCallLatency = System.currentTimeMillis() - apiCallStart;
+
+            // JSON 파싱 및 직렬화 오버헤드 측정
+            long parseStart = System.currentTimeMillis();
             String jsonResponse = response.text().replaceAll("^```json", "").replaceAll("^```", "").trim();
             AiRoutingResponse routingResponse = objectMapper.readValue(jsonResponse, AiRoutingResponse.class);
+            long parseLatency = System.currentTimeMillis() - parseStart;
 
-            // 👇 [신규 추가] AI가 어떤 검색 쿼리와 키워드를 뽑았는지 상세 로깅
             if (log.isDebugEnabled()) {
+                log.debug("⏱️ [LlmRouter Latency 분리 측정] Gemini API Network: {} ms | JSON Parsing Overhead: {} ms", apiCallLatency, parseLatency);
+                
                 log.debug("🎯 [LlmRouter] 라우팅 결과:\n - 검색필요(needsSearch): {}\n - 대상(intents): {}\n - Vector검색어: {}\n - GIN키워드: {}", 
                         routingResponse.needsSearch(), routingResponse.intents(), routingResponse.searchQueries(), routingResponse.keywords());
             }
