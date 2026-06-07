@@ -547,7 +547,7 @@ public class AiServiceImpl implements AiService {
                 [답변 작성 핵심 가이드]
                 1. 대화형 요약 (TMI 방지): 포괄적인 질문(예: "장학금 알려줘")에는 모든 세부 조건을 길게 나열하지 마. 핵심 항목(이름, 기한 등)만 짧게 목록화하고, "이 중에서 어떤 장학금의 자세한 조건이 궁금해?"처럼 되물어봐.
                 2. 출처 표기 (필수): [문서 N]의 정보를 참고하여 답변할 때는 반드시 문장 끝에 `<cite>N</cite>` 태그를 달아줘. (예: 공과대학은 132학점을 이수해야 해<cite>1</cite>.) 구글 검색 결과에는 달지 마.
-                3. 학과 일치: [문서 N]의 대상 학과가 사용자의 소속과 다르면 해당 문서는 무시해.
+                3. 학과 일치: [문서 N]의 대상 학과가 사용자의 질문과 다르면 해당 문서는 무시해.
                 4. 우선순위: 사용자가 입력한 프로필의 목표 학점보다 학교 공식 기준(문서)을 무조건 우선시해. 문서에 정보가 없을 때만 제한적으로 구글 검색을 활용해.
                 
                 [마무리 멘트 가이드 (답변 맨 마지막에 아래 조건 중 하나만 자연스럽게 추가)]
@@ -1177,14 +1177,24 @@ public class AiServiceImpl implements AiService {
     }
 
     private String getHierarchicalContext(AiChatMessage targetMessage) {
-        List<AiChatMessage> ancestors = aiChatMessageRepository.findAncestorsByMessageId(targetMessage.getId(), 5);
+        // 최근 4개(User-AI-User-AI)만 조회하여 토큰 폭탄 방지
+        List<AiChatMessage> ancestors = aiChatMessageRepository.findAncestorsByMessageId(targetMessage.getId(), 4);
         Collections.reverse(ancestors);
         StringBuilder sb = new StringBuilder();
+        
         for (AiChatMessage msg : ancestors) {
             if (msg.getId().equals(targetMessage.getId())) continue;
-            sb.append(msg.getRole().equals("USER") ? "User: " : "AI: ").append(msg.getContent()).append("\n");
+            
+            String roleStr = msg.getRole().equals("USER") ? "User" : "AI";
+            String content = msg.getContent() != null ? msg.getContent() : "";
+            
+            // AI 답변이 너무 긴 경우(예: 장학금 목록) 300자로 Truncate하여 맥락만 유지
+            if ("ASSISTANT".equals(msg.getRole()) && content.length() > 300) {
+                content = content.substring(0, 300) + "...(이하 생략)";
+            }
+            sb.append(roleStr).append(": ").append(content).append("\n");
         }
-        return sb.toString();
+        return sb.toString().trim();
     }
 
     private AiChatMessage determineParentMessage(AiChatRoom room, Long parentMessageId) {
@@ -1343,60 +1353,52 @@ public class AiServiceImpl implements AiService {
 
     private String getUserAcademicContext(User user) {
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format("- 이름: %s\n", user.getNickname()));
-        sb.append(String.format("- 소속: %s %s\n", user.getCampus().getSchool().getName(), user.getCampus().getName()));
-        sb.append(String.format("- 신분: %s\n", getUserStatusDescription(user))); 
+        sb.append(String.format("이름: %s\n", user.getNickname()));
+        sb.append(String.format("소속: %s %s\n", user.getCampus().getSchool().getName(), user.getCampus().getName()));
+        sb.append(String.format("신분: %s\n", getUserStatusDescription(user))); 
         if (user.getEntranceYear() != null) {
-            sb.append(String.format("- 입학년도: %d년\n", user.getEntranceYear()));
+            sb.append(String.format("입학년도: %d\n", user.getEntranceYear()));
         }
         
-        // 👇 [수정] '졸업 요건'이라는 단어를 제거하고 '본인 설정 목표(공식 아님)'으로 강제합니다.
-        if (user.getTotalCredits() > 0) {
-            sb.append("- [학업 성취도]\n");
-            sb.append(String.format("  - 총 평점: %.2f / 4.5\n", user.getTotalGpa()));
-            sb.append(String.format("  - 전공 평점: %.2f / 4.5\n", user.getMajorGpa()));
-            sb.append(String.format("  - 총 이수학점: %d학점 / 요구 학점(사용자가 직접 입력): %d학점 (학교 공식 기준 아님, 맹신하면 안됨.)\n", user.getTotalCredits(), user.getRequiredTotalCredits()));
-            sb.append(String.format("  - 전공 이수학점: %d학점 / 요구 학점(사용자가 직접 입력): %d학점 (학교 공식 기준 아님, 맹신하면 안됨.)\n", user.getMajorCredits(), user.getRequiredMajorCredits()));
-        } else {
-            sb.append("- [학업 성취도]\n");
-            sb.append(String.format("  - 본인 설정 목표: 총 %d학점, 전공 %d학점 (학교 공식 졸업요건과 다를 수 있음)\n", user.getRequiredTotalCredits(), user.getRequiredMajorCredits()));
-            sb.append("  - (아직 등록된 수강 내역이 없습니다.)\n");
-        }
-        
-        List<Semester> semesters = semesterRepository.findAllByUserWithCourses(user);
-        boolean hasAnyCourse = semesters.stream().anyMatch(s -> !s.getCourses().isEmpty());
-        if (hasAnyCourse) {
-            sb.append("- [상세 수강 이력]\n");
-            for (Semester s : semesters) {
-                if (s.getCourses().isEmpty()) continue; 
-                String termLabel = (s.getGrade() == 0) ? "기타 학기" : s.getGrade() + "학년 " + s.getTerm() + "학기";
-                sb.append(String.format("  - [%s] (평점: %.2f)\n", termLabel, s.getSemesterGpa()));
-                for (Course c : s.getCourses()) {
-                    sb.append(String.format("    - %s (%s, %d학점%s)\n", c.getName(), c.getGrade().getLabel(), c.getCredit(), c.isMajor() ? ", 전공" : ""));
-                }
-            }
-        }
-        List<UserSpec> specs = userSpecRepository.findAllByUserOrderByDateDesc(user);
-        if (!specs.isEmpty()) {
-            sb.append("- [보유 스펙]\n");
-            for (UserSpec spec : specs) {
-                String dateStr = (spec.getDate() != null) ? String.format(" (%s)", spec.getDate()) : "";
-                sb.append(String.format("  - %s%s\n", spec.getName(), dateStr));
-            }
-        }
+        // 학과 정보 압축
         List<UserDepartment> departments = user.getDepartments();
         if (departments != null && !departments.isEmpty()) {
-            sb.append("- [학과 정보]\n");
-            for (UserDepartment ud : departments) {
-                String deptName = (ud.getDepartment() != null) ? ud.getDepartment().getName() : "(알 수 없음)";
-                String majorType = "UNKNOWN";
-                if (ud.getId() != null && ud.getId().getMajorType() != null) {
-                    majorType = ud.getId().getMajorType().name();
-                }
-                sb.append(String.format("  - %s (%s)\n", deptName, majorType));
+            sb.append("전공: ");
+            String deptStr = departments.stream()
+                .map(ud -> (ud.getDepartment() != null ? ud.getDepartment().getName() : "알수없음") + "(" + (ud.getId() != null ? ud.getId().getMajorType().name() : "UNKNOWN") + ")")
+                .collect(Collectors.joining(", "));
+            sb.append(deptStr).append("\n");
+        }
+
+        // 학업 성취도 압축
+        if (user.getTotalCredits() > 0) {
+            sb.append(String.format("총평점: %.2f/4.5 | 전공평점: %.2f/4.5\n", user.getTotalGpa(), user.getMajorGpa()));
+            sb.append(String.format("총 이수학점/목표: %d/%d (목표는 공식기준 아님)\n", user.getTotalCredits(), user.getRequiredTotalCredits()));
+            sb.append(String.format("전공 이수학점/목표: %d/%d\n", user.getMajorCredits(), user.getRequiredMajorCredits()));
+        } else {
+            sb.append(String.format("목표학점(본인설정): 총 %d, 전공 %d (수강내역 없음)\n", user.getRequiredTotalCredits(), user.getRequiredMajorCredits()));
+        }
+        
+        // 수강 이력 요약
+        List<Semester> semesters = semesterRepository.findAllByUserWithCourses(user);
+        if (!semesters.isEmpty()) {
+            sb.append("[수강정보 요약]\n");
+            for (Semester s : semesters) {
+                if (s.getCourses().isEmpty()) continue; 
+                String termLabel = (s.getGrade() == 0) ? "기타" : s.getGrade() + "-" + s.getTerm();
+                String courses = s.getCourses().stream().map(Course::getName).collect(Collectors.joining(", "));
+                sb.append(String.format("- %s (%.2f): %s\n", termLabel, s.getSemesterGpa(), courses));
             }
         }
-        return sb.toString();
+        
+        // 스펙 요약
+        List<UserSpec> specs = userSpecRepository.findAllByUserOrderByDateDesc(user);
+        if (!specs.isEmpty()) {
+            String specStr = specs.stream().map(UserSpec::getName).collect(Collectors.joining(", "));
+            sb.append("스펙: ").append(specStr).append("\n");
+        }
+        
+        return sb.toString().trim();
     }
 
     private RetrievedContext fetchSpecificContext(Long noticeId, Long postId, Long petitionId) {
