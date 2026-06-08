@@ -325,4 +325,79 @@ public class PostServiceImpl implements PostService {
             }
         } else return comment.getUser().getNickname();
     }
+
+    // =========================================================================
+    // [V2] 로그인/비로그인 통합을 위한 Optional User 추출 헬퍼 메서드
+    // =========================================================================
+    private Optional<User> getOptionalCurrentUser() {
+        org.springframework.security.core.Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(auth.getName());
+    }
+
+    // =========================================================================
+    // [V2] 유저 상태 변환 헬퍼 (비로그인일 경우 전부 false)
+    // =========================================================================
+    private Page<PostListResponseDto> attachStatusToDtoV2(Page<PostListResponseDto> dtos) {
+        Optional<User> optionalUser = getOptionalCurrentUser();
+        
+        // 로그인 상태라면 V1에서 사용하던 기존 헬퍼 메서드 그대로 재활용
+        if (optionalUser.isPresent()) {
+            return attachStatusToDto(dtos, optionalUser.get());
+        }
+
+        // 비로그인 상태일 때는 isLiked, isScrapped를 강제로 false 매핑
+        return dtos.map(dto -> new PostListResponseDto(
+                dto.postId(), dto.boardId(), dto.boardName(), dto.title(), dto.preview(),
+                dto.authorNickname(), dto.authorProfileImageUrl(), dto.likeCount(),
+                dto.commentCount(), dto.scrapCount(), dto.isAnonymous(), dto.thumbnailUrl(),
+                dto.createdAt(), false, false, dto.metadata()
+        ));
+    }
+
+    // =========================================================================
+    // [V2] 게시글 검색 및 조회 (특정 게시판 & 전체)
+    // =========================================================================
+    @Override
+    public Page<PostListResponseDto> searchPostsV2(Long campusId, Long boardId, String query, Pageable pageable) {
+        Page<PostListResponseDto> dtos;
+        List<Long> targetCampusIds = Collections.singletonList(campusId);
+
+        if (boardId != null) {
+            Board board = boardRepository.findById(boardId)
+                    .orElseThrow(() -> new IllegalArgumentException("게시판을 찾을 수 없습니다."));
+            
+            if (!board.getCampus().getId().equals(campusId)) {
+                throw new AccessDeniedException("해당 게시판에 접근할 수 없습니다. (타 캠퍼스)");
+            }
+
+            if (query == null || query.isBlank()) {
+                dtos = postRepository.findDtoAllByBoardId(boardId, pageable);
+            } else {
+                dtos = postRepository.searchDtoByBoardIdAndKeyword(boardId, query, pageable);
+            }
+        } else {
+            if (query == null || query.isBlank()) {
+                dtos = postRepository.findDtoAllByCampusIds(targetCampusIds, pageable);
+            } else {
+                dtos = postRepository.searchDtoByCampusIdsAndKeyword(targetCampusIds, query, pageable);
+            }
+        }
+
+        // 로그인/비로그인 분기가 포함된 V2 헬퍼 호출
+        return attachStatusToDtoV2(dtos);
+    }
+
+    // =========================================================================
+    // [V2] 인기글 목록 조회
+    // =========================================================================
+    @Override
+    public Page<PostListResponseDto> getHotPostsV2(Long campusId, Pageable pageable) {
+        // V1의 기존 쿼리를 호출하되, V2 헬퍼로 유저 상태만 씌워줍니다.
+        // (V1 getHotPosts가 내부적으로 이미 10개 이상만 가져오는 규칙을 적용 중)
+        Page<PostListResponseDto> dtos = postRepository.findDtoHotPosts(10, pageable);
+        return attachStatusToDtoV2(dtos);
+    }
 }

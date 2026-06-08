@@ -38,6 +38,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -306,4 +307,75 @@ public class PetitionServiceImpl implements PetitionService {
         // 실제 복호화 및 URL 재발급은 ExportService에 위임
         return petitionExportService.reissueExportData(exportId);
     }
+
+    // =========================================================================
+    // [V2] 로그인/비로그인 통합을 위한 Optional User 추출 헬퍼 메서드
+    // =========================================================================
+    private Optional<User> getOptionalCurrentUser() {
+        org.springframework.security.core.Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(auth.getName());
+    }
+
+    // =========================================================================
+    // [V2] 청원 목록 조회 (외부인 공개)
+    // =========================================================================
+    @Override
+    public Page<PetitionResponseDto> getPetitionsV2(Long campusId, PetitionStatus status, PetitionCategory category, String query, Pageable pageable) {
+        // campusId를 리스트로 변환하여 기존 최적화 검색 로직 활용
+        return petitionRepository.searchPetitionsOptimized(
+                List.of(campusId), query, status, category, pageable
+        ).map(PetitionResponseDto::fromQueryDto);
+    }
+
+    /*
+     * 🚨 [기획/보안 정책] 상세 및 서명 조회 기능은 현재 사용하지 않으므로 주석 처리함.
+     * @Override
+    @Transactional
+    public PetitionResponseDto getPetitionDetailV2(Long campusId, Long petitionId) {
+        Petition petition = petitionRepository.findById(petitionId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+
+        if (!petition.getCampus().getId().equals(campusId)) {
+            throw new AccessDeniedException("해당 캠퍼스의 청원이 아닙니다.");
+        }
+
+        boolean isAgreed = false;
+        boolean isMine = false;
+
+        Optional<User> optionalUser = getOptionalCurrentUser();
+        if (optionalUser.isPresent()) {
+            User user = optionalUser.get();
+            isAgreed = signatureRepository.existsByPetitionAndUser(petition, user);
+            isMine = petition.getUser().getId().equals(user.getId());
+        }
+
+        PetitionResponseDto responseDto = PetitionResponseDto.fromForDetail(petition, isAgreed, null, isMine);
+        petitionRepository.incrementViewCount(petitionId);
+
+        return responseDto;
+    }
+
+    @Override
+    public Page<SignatureResponseDto> getPetitionSignaturesV2(Long campusId, Long petitionId, Pageable pageable) {
+        Petition petition = petitionRepository.findById(petitionId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 청원을 찾을 수 없습니다."));
+
+        if (!petition.getCampus().getId().equals(campusId)) {
+            throw new AccessDeniedException("해당 캠퍼스의 청원이 아닙니다.");
+        }
+
+        return signatureRepository.findByPetitionOrderByCreatedAtDesc(petition, pageable)
+                .map(sig -> {
+                    String displayMessage = Boolean.TRUE.equals(sig.getIsPublic()) ? sig.getMessage() : "비공개 의견입니다.";
+                    return com.campusya.dto.petition.SignatureResponseDto.builder()
+                            .signatureId(sig.getId())
+                            .message(displayMessage)
+                            .createdAt(sig.getCreatedAt())
+                            .build();
+                });
+    }
+    */
 }

@@ -74,7 +74,8 @@ public class SecurityConfig {
                                 "/schools/**", 
                                 "/campuses/**",
                                 "/auth/**", // auth 하위 전체 허용으로 단순화
-                                "/terms"
+                                "/terms",
+                                "/v2/**" // V2 통합 API (비로그인/로그인 겸용) 접근 허용
                         ).permitAll()
                         .anyRequest().authenticated() 
                 )

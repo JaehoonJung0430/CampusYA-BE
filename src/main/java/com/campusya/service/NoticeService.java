@@ -17,4 +17,10 @@ public interface NoticeService {
 
     List<String> getNoticeCategories(Long departmentId);
     Page<NoticeListResponseDto> getNotices(Long departmentId, List<String> categories, String query, Pageable pageable);
+
+    // === [추가] V2 통합 (로그인/비로그인 겸용) 메서드들 ===
+    List<DepartmentResponseDto> getNoticeDepartmentsV2(Long campusId);
+    List<String> getNoticeCategoriesV2(Long campusId, Long departmentId);
+    Page<NoticeListResponseDto> getNoticesV2(Long campusId, Long departmentId, List<String> categories, String query, Pageable pageable);
+    NoticeDetailResponseDto getNoticeDetailV2(Long campusId, Long noticeId);
 }

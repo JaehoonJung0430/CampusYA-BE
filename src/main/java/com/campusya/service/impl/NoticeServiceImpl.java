@@ -22,6 +22,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.Authentication;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -168,5 +169,112 @@ public class NoticeServiceImpl implements NoticeService {
         Page<Notice> notices = noticeRepository.searchNotices(targetIds, departmentId, safeCategories, safeQuery, pageable);
 
         return notices.map(NoticeListResponseDto::from);
+    }
+
+    // =========================================================================
+    // [V2] 로그인/비로그인 통합을 위한 Optional User 추출 헬퍼 메서드
+    // =========================================================================
+    private Optional<User> getOptionalCurrentUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        // 인증 객체가 없거나, 인증되지 않았거나, 스프링 시큐리티 기본 "anonymousUser"인 경우 empty 반환
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(auth.getName());
+    }
+
+    // =========================================================================
+    // [V2] 학과 목록 조회 (비로그인: 가나다순 / 로그인: 내 전공 최상단 정렬)
+    // =========================================================================
+    @Override
+    public List<DepartmentResponseDto> getNoticeDepartmentsV2(Long campusId) {
+        // 1. 캠퍼스의 모든 학과 조회
+        List<Department> allDepartments = departmentRepository.findAllByCampusId(campusId);
+        Optional<User> optionalUser = getOptionalCurrentUser();
+
+        // 2. 로그인 여부에 따른 정렬 분기
+        if (optionalUser.isPresent()) {
+            User user = optionalUser.get();
+            List<UserDepartment> myDepartments = user.getDepartments();
+            
+            Set<Long> primaryMajorIds = myDepartments.stream()
+                    .filter(ud -> ud.getId().getMajorType() == MajorType.PRIMARY)
+                    .map(ud -> ud.getDepartment().getId())
+                    .collect(Collectors.toSet());
+
+            Set<Long> otherMajorIds = myDepartments.stream()
+                    .filter(ud -> ud.getId().getMajorType() != MajorType.PRIMARY)
+                    .map(ud -> ud.getDepartment().getId())
+                    .collect(Collectors.toSet());
+
+            Comparator<Department> deptComparator = Comparator.comparingInt(d -> {
+                if (primaryMajorIds.contains(d.getId())) return 0;
+                if (otherMajorIds.contains(d.getId())) return 1;
+                return 2;
+            });
+            
+            allDepartments.sort(deptComparator.thenComparing(Department::getName));
+        } else {
+            // 비로그인 상태일 경우 그냥 가나다순 정렬
+            allDepartments.sort(Comparator.comparing(Department::getName));
+        }
+
+        // 3. DTO 변환 및 "전체 공지" 추가
+        List<DepartmentResponseDto> responseList = new ArrayList<>();
+        responseList.add(DepartmentResponseDto.all());
+        responseList.addAll(allDepartments.stream().map(DepartmentResponseDto::from).toList());
+
+        return responseList;
+    }
+
+    // =========================================================================
+    // [V2] 카테고리 목록 조회
+    // =========================================================================
+    @Override
+    public List<String> getNoticeCategoriesV2(Long campusId, Long departmentId) {
+        // 유저 소속 캠퍼스가 아닌, Path로 넘어온 campusId를 직접 List로 감싸서 조회
+        return noticeRepository.findDistinctCategories(List.of(campusId), departmentId);
+    }
+
+    // =========================================================================
+    // [V2] 공지사항 목록 조회 (List 조회는 V1/V2 모두 개인화 필드가 없으므로 campusId만 교체)
+    // =========================================================================
+    @Override
+    public Page<NoticeListResponseDto> getNoticesV2(Long campusId, Long departmentId, List<String> categories, String query, Pageable pageable) {
+        String safeQuery = (query != null && !query.isBlank()) ? query : null;
+        List<String> safeCategories = (categories == null || categories.isEmpty() || categories.contains("전체")) 
+                                      ? null : categories;
+
+        // Path로 넘어온 campusId 기반으로 검색
+        Page<Notice> notices = noticeRepository.searchNotices(List.of(campusId), departmentId, safeCategories, safeQuery, pageable);
+
+        return notices.map(NoticeListResponseDto::from);
+    }
+
+    // =========================================================================
+    // [V2] 공지사항 상세 조회 (비로그인: isScrapped = false 처리)
+    // =========================================================================
+    @Override
+    @Transactional
+    public NoticeDetailResponseDto getNoticeDetailV2(Long campusId, Long noticeId) {
+        Notice notice = noticeRepository.findById(noticeId)
+                .orElseThrow(() -> new IllegalArgumentException("해당 공지사항을 찾을 수 없습니다."));
+
+        // 캠퍼스 검증 (외부인이 다른 캠퍼스 ID를 넣고 찍어보지 못하도록)
+        if (!notice.getCampus().getId().equals(campusId)) {
+            throw new AccessDeniedException("해당 캠퍼스의 공지사항이 아닙니다.");
+        }
+
+        noticeRepository.incrementViewCount(noticeId);
+        Notice updatedNotice = noticeRepository.findById(noticeId).orElseThrow();
+
+        // 로그인 여부에 따른 스크랩 여부 판별
+        boolean isScrapped = false;
+        Optional<User> optionalUser = getOptionalCurrentUser();
+        if (optionalUser.isPresent()) {
+            isScrapped = noticeScrapRepository.existsByNoticeAndUser(updatedNotice, optionalUser.get());
+        }
+
+        return NoticeDetailResponseDto.from(updatedNotice, isScrapped);
     }
 }
