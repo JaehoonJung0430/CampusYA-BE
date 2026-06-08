@@ -128,4 +128,69 @@ public class BoardServiceImpl implements BoardService {
             boardPinRepository.save(newPin);
         }
     }
+
+    // =========================================================================
+    // [V2] 로그인/비로그인 통합을 위한 Optional User 추출 헬퍼 메서드
+    // =========================================================================
+    private Optional<User> getOptionalCurrentUser() {
+        org.springframework.security.core.Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(auth.getName());
+    }
+
+    // =========================================================================
+    // [V2] 게시판 목록 조회 (외부인 공개)
+    // =========================================================================
+    @Override
+    public List<BoardListResponseDto> getBoardsV2(Long campusId, String query, String filter, List<BoardType> types, Integer limit) {
+        List<BoardType> targetTypes = (types == null || types.isEmpty())
+                ? List.of(BoardType.values())
+                : types;
+
+        Optional<User> optionalUser = getOptionalCurrentUser();
+        
+        // 1. 내가 핀한 게시판 ID 목록 (비로그인이면 빈 리스트)
+        Set<Long> pinnedBoardIds = optionalUser.map(user ->
+                boardPinRepository.findAllByUserOrderByPinOrderAsc(user).stream()
+                        .map(pin -> pin.getBoard().getId())
+                        .collect(Collectors.toSet())
+        ).orElse(java.util.Collections.emptySet());
+
+        List<Board> targetBoards;
+
+        // 2. 검색 모드
+        if (query != null && !query.isBlank()) {
+            targetBoards = boardRepository.findByNameContainingAndTypesOrderByCustomSort(campusId, query, targetTypes);
+        } 
+        // 3. 필터 모드 (all, pinned, unpinned)
+        else {
+            if ("pinned".equalsIgnoreCase(filter)) {
+                // 고정된 게시판 필터 (비로그인이면 고정 내역이 없으므로 빈 리스트 반환)
+                targetBoards = optionalUser.map(user ->
+                        boardPinRepository.findAllByUserOrderByPinOrderAsc(user).stream()
+                                .map(BoardPin::getBoard)
+                                .filter(b -> targetTypes.contains(b.getType()) && b.getCampus().getId().equals(campusId))
+                                .toList()
+                ).orElse(java.util.Collections.emptyList());
+            } else if ("unpinned".equalsIgnoreCase(filter)) {
+                targetBoards = boardRepository.findAllByCampusIdAndTypesOrderByCustomSort(campusId, targetTypes).stream()
+                        .filter(b -> !pinnedBoardIds.contains(b.getId()))
+                        .toList();
+            } else {
+                targetBoards = boardRepository.findAllByCampusIdAndTypesOrderByCustomSort(campusId, targetTypes);
+            }
+        }
+
+        // 4. DTO 변환 및 Limit 적용
+        Stream<Board> boardStream = targetBoards.stream();
+        if (limit != null && limit > 0) {
+            boardStream = boardStream.limit(limit);
+        }
+
+        return boardStream
+                .map(board -> BoardListResponseDto.from(board, pinnedBoardIds.contains(board.getId())))
+                .collect(Collectors.toList());
+    }
 }

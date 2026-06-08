@@ -5,7 +5,7 @@ import com.campusya.dto.post.PostCreateRequestDto;
 import com.campusya.dto.post.PostCreateResponseDto;
 import com.campusya.dto.post.PostDetailResponseDto;
 import com.campusya.dto.post.PostUpdateRequestDto;
-import com.campusya.dto.scrap.ScrapResponseDto; // 👈 [추가]
+import com.campusya.dto.scrap.ScrapResponseDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -27,6 +27,12 @@ public interface PostService {
 
     Page<PostListResponseDto> getHotPosts(Pageable pageable);
     
-    // 👇 [신규] 게시글 스크랩 토글
+    // 게시글 스크랩 토글
     ScrapResponseDto togglePostScrap(Long postId);
+
+    // V2 통합 (로그인/비로그인 겸용) 게시글 검색 및 조회
+    Page<PostListResponseDto> searchPostsV2(Long campusId, Long boardId, String query, Pageable pageable);
+
+    // V2 통합 (로그인/비로그인 겸용) 인기글 목록 조회
+    Page<PostListResponseDto> getHotPostsV2(Long campusId, Pageable pageable);
 }
