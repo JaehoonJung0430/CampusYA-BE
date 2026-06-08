@@ -32,6 +32,9 @@ public interface PetitionService {
 
     void exportPetition(Long petitionId);
 
-    // [추가] 특정 추출 내역 재발급 (비밀번호 확인 및 새 링크 발급)
+    // 특정 추출 내역 재발급 (비밀번호 확인 및 새 링크 발급)
     com.campusya.dto.petition.ExportReissueResponseDto reissueExportData(Long exportId);
+
+    // [V2] 청원 목록 조회 (외부인 공개)
+    Page<PetitionResponseDto> getPetitionsV2(Long campusId, PetitionStatus status, PetitionCategory category, String query, Pageable pageable);
 }
