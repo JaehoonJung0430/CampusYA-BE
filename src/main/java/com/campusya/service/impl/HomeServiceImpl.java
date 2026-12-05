@@ -76,7 +76,7 @@ public class HomeServiceImpl implements HomeService {
 
     @Override
     public HomeResponseDto getHomeInfo() {
-        // [중요] 메인 스레드에서 연관관계(Campus, School)를 미리 로드하여 비동기 스레드로 전달
+        // 메인 스레드에서 연관관계(Campus, School)를 미리 로드하여 비동기 스레드로 전달
         User user = getCurrentUserWithInfo();
         Long campusId = user.getCampus().getId();
 

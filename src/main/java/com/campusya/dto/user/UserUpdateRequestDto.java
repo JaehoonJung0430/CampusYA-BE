@@ -17,7 +17,7 @@ public record UserUpdateRequestDto(
         @Schema(description = "변경할 사용자 구분 (변경 안 할 시 null)", example = "GRAD")
         UserType userType,
 
-        @Schema(description = "변경할 입학년도 (변경 안 할 시 null)", example = "2024") // 👈 [추가]
+        @Schema(description = "변경할 입학년도 (변경 안 할 시 null)", example = "2024")
         Integer entranceYear, 
 
         @Schema(description = "변경할 학년 (변경 안 할 시 null)", example = "3")

@@ -13,7 +13,7 @@ import java.util.List;
 
 public interface PetitionService {
     
-    // 👇 [수정] 반환 타입을 void -> Long으로 변경 (생성된 ID 반환)
+    // 생성된 청원 ID 반환
     Long createPetition(PetitionCreateRequestDto dto, List<MultipartFile> images) throws IOException;
 
     Page<PetitionResponseDto> getPetitions(PetitionStatus status, PetitionCategory category, String query, Pageable pageable);

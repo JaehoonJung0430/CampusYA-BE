@@ -30,7 +30,7 @@ public record AiChatMessageResponseDto(
         @Schema(description = "참고 자료 (ASSISTANT일 경우)")
         List<AiSourceDto> sources,
 
-        // 👇 [신규 추가] 프론트엔드 토글 상태 유지용 (평가 안 했으면 null)
+        // 프론트엔드 토글 상태 유지용 (평가 안 했으면 null)
         @Schema(description = "내 평가 상태 (true: 좋아요, false: 싫어요, null: 평가 안함)", nullable = true)
         Boolean isLiked,
 

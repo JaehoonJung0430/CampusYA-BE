@@ -217,7 +217,7 @@ public class PetitionServiceImpl implements PetitionService {
         
         Petition petition = petitionRepository.findById(petitionId).orElseThrow();
         
-        // 👇 [신규 추가] 상태 기반 방어 로직 (비즈니스 제약 조건)
+        // 상태 기반 방어 로직 (비즈니스 제약 조건)
         if (petition.getStatus() == PetitionStatus.ONGOING) {
             throw new IllegalArgumentException("아직 서명이 진행 중인 청원에는 답변을 등록할 수 없습니다. (마감 후 가능)");
         }
@@ -331,7 +331,7 @@ public class PetitionServiceImpl implements PetitionService {
     }
 
     /*
-     * 🚨 [기획/보안 정책] 상세 및 서명 조회 기능은 현재 사용하지 않으므로 주석 처리함.
+     * [기획/보안 정책] 상세 및 서명 조회 기능은 현재 사용하지 않으므로 주석 처리함.
      * @Override
     @Transactional
     public PetitionResponseDto getPetitionDetailV2(Long campusId, Long petitionId) {

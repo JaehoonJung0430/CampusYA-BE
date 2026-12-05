@@ -1,7 +1,7 @@
 package com.campusya.dto.auth;
 
 import com.campusya.domain.enums.MajorType;
-import io.swagger.v3.oas.annotations.media.Schema; // 👈 임포트
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 

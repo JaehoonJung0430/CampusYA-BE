@@ -27,7 +27,7 @@ public class V2BoardController {
 
     @Operation(summary = "게시판 목록 조회 및 필터링", 
                description = "캠퍼스별 커뮤니티 탭에 필요한 게시판 목록을 조회합니다. 필터링과 개수 제한이 가능하며, 게시글이 많은 순으로 정렬됩니다. (단, MAJOR 타입은 최하단 정렬)\n" +
-                             "🚨 **주의:** 외부인(비로그인) 조회용이므로, 'isPinned(즐겨찾기 여부)' 등은 모두 기본값(false)으로 반환됩니다.")
+                             "**주의:** 외부인(비로그인) 조회용이므로, 'isPinned(즐겨찾기 여부)' 등은 모두 기본값(false)으로 반환됩니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "조회 성공"),
             @ApiResponse(responseCode = "400", description = "잘못된 캠퍼스 정보", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
@@ -57,7 +57,7 @@ public class V2BoardController {
     }
 
     /*
-     * 🚨 [기획/보안 정책] 외부인(비로그인) 게시판 상세(글쓰기 폼) 및 핀 토글 차단
+     * [기획/보안 정책] 외부인(비로그인) 게시판 상세(글쓰기 폼) 및 핀 토글 차단
      * @Operation(summary = "게시판 상세 조회 (정책상 비활성화)", description = "특정 게시판의 상세 정보를 조회합니다.")
      * @GetMapping("/{boardId}")
      * ...

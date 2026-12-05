@@ -20,7 +20,7 @@ import java.util.Optional;
 public interface PostRepository extends JpaRepository<Post, Long> {
 
     // 1. 게시판별 전체 조회 (최적화)
-    // 👇 [수정됨] SELECT new를 통해 DTO로 바로 받으며, User, Board를 JOIN하여 N+1 방지. 서브쿼리로 첫 번째 이미지 URL 획득.
+    // SELECT new를 통해 DTO로 바로 받으며, User, Board를 JOIN하여 N+1 방지. 서브쿼리로 첫 번째 이미지 URL 획득.
     @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
            "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
            "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
@@ -184,7 +184,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     """, nativeQuery = true)
     List<Post> findLatestPostsByBoardIds(@Param("boardIds") List<Long> boardIds);
 
-    // 👇 [추가해야 할 검색 쿼리 1] 통합 검색 (게시판별)
+    // 통합 검색 (게시판별)
     @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
            "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
            "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +
@@ -196,7 +196,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
            "AND (p.title LIKE %:keyword% OR p.content LIKE %:keyword%)")
     Page<PostListResponseDto> searchDtoByBoardIdAndKeyword(@Param("boardId") Long boardId, @Param("keyword") String keyword, Pageable pageable);
 
-    // 👇 [추가해야 할 검색 쿼리 2] 통합 검색 (캠퍼스 전체)
+    // 통합 검색 (캠퍼스 전체)
     @Query("SELECT new com.campusya.dto.board.PostListResponseDto(" +
            "p.id, b.id, b.name, p.title, p.content, u.nickname, u.profileImageUrl, p.isAnonymous, " +
            "p.likeCount, p.commentCount, p.scrapCount, p.createdAt, " +

@@ -5,7 +5,7 @@
 
 ---
 
-## 🎯 프롬프트 전략 개요
+## 프롬프트 전략 개요
 
 ```
 CampusYA의 3가지 주요 프롬프트:
@@ -28,7 +28,7 @@ CampusYA의 3가지 주요 프롬프트:
 
 ---
 
-## 🔍 ROUTER PROMPT (라우팅)
+## ROUTER PROMPT (라우팅)
 
 ### 목적
 사용자의 질문을 분석하여:
@@ -140,7 +140,7 @@ String fullInput = String.format(
 
 ---
 
-## ⚡ RE-RANKING PROMPT
+## RE-RANKING PROMPT
 
 ### 목적
 검색 결과 20개 중 가장 관련성 높은 6개만 선택
@@ -227,7 +227,7 @@ String shortHistory = history.length() > 2000
 
 ---
 
-## 💬 MAIN CHAT PROMPT (최종 답변)
+## MAIN CHAT PROMPT (최종 답변)
 
 ### 프롬프트 계층 구조
 
@@ -437,10 +437,10 @@ String historySection = (history != null && !history.isEmpty())
 1. 출처 표기 (Citation): 답변 작성 시 **[검색된 자료]**에 있는 
    내용을 인용했다면, 반드시 해당 문장 끝에 <cite>문서번호</cite> 
    형태로 태그를 다세요.
-   - ❌ 절대 금지: [검색된 자료]에 제공되지 않은 번호
+   - 절대 금지: [검색된 자료]에 제공되지 않은 번호
      (예: 자료가 1~4번뿐인데 <cite>5</cite>를 쓰는 행위)는 
      환각이므로 **절대 창작하지 마세요.**
-   - ❌ 복수 표기 자제: 가급적 한 문장에는 가장 핵심이 되는 
+   - 복수 표기 자제: 가급적 한 문장에는 가장 핵심이 되는 
      출처 1개만 <cite>2</cite> 형식으로 다세요. 
      (부득이한 경우에만 <cite>1, 2</cite> 허용)
    - 오직 제공된 데이터의 '숫자(targetId)'만 태그 안에 넣으세요.
@@ -464,7 +464,7 @@ String finalPrompt = basePrompt + """
 
 ---
 
-## 📊 프롬프트 조합 예시
+## 프롬프트 조합 예시
 
 ### 상황: "이 공지사항에서 이 부분이 뭔가요?"
 
@@ -519,7 +519,7 @@ String finalPrompt = basePrompt + """
 
 ---
 
-## 🔄 프롬프트 버전 관리
+## 프롬프트 버전 관리
 
 ### 버전 체계
 
@@ -559,7 +559,7 @@ saveGenerationLog(aiMessage, "CHAT", mainModelName,
 
 ---
 
-## 🎓 프롬프트 최적화 가이드
+## 프롬프트 최적화 가이드
 
 ### 문제: "답변이 너무 딱딱해요"
 
@@ -604,7 +604,7 @@ saveGenerationLog(aiMessage, "CHAT", mainModelName,
 
 ---
 
-## ✅ 프롬프트 체크리스트
+## 프롬프트 체크리스트
 
 새 프롬프트 배포 전:
 
@@ -625,7 +625,7 @@ saveGenerationLog(aiMessage, "CHAT", mainModelName,
 
 ---
 
-## 🎓 다음 학습
+## 다음 학습
 
 더 깊이 있는 이해:
 

@@ -2,7 +2,7 @@ package com.campusya.service.impl;
 
 import com.campusya.domain.enums.CampusType;
 import com.campusya.domain.school.Campus;
-import com.campusya.domain.user.User; // 👈 추가
+import com.campusya.domain.user.User;
 import com.campusya.dto.school.CampusResponseDto;
 import com.campusya.dto.school.DepartmentResponseDto;
 import com.campusya.dto.school.SchoolResponseDto;
@@ -38,7 +38,7 @@ public class SchoolServiceImpl implements SchoolService {
     public List<CampusResponseDto> getCampuses(Long schoolId) {
         return campusRepository.findAllBySchoolId(schoolId)
                 .stream()
-                // 🔹 [수정] 회원가입 시 '공통 캠퍼스'는 제외 (선택 불가)
+                // 회원가입 시 '공통 캠퍼스'는 제외 (선택 불가)
                 .filter(c -> c.getType() != CampusType.COMMON)
                 .map(CampusResponseDto::from)
                 .toList();
@@ -59,7 +59,7 @@ public class SchoolServiceImpl implements SchoolService {
     }
 
     /**
-     * 🔹 [신규] Helper: 유저가 접근 가능한 캠퍼스 ID 목록 반환
+     * Helper: 유저가 접근 가능한 캠퍼스 ID 목록 반환
      * (내 캠퍼스 + 같은 학교의 공통 캠퍼스)
      */
     public List<Long> getAccessibleCampusIds(User user) {

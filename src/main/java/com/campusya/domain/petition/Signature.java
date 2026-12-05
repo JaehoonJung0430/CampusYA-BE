@@ -37,7 +37,7 @@ public class Signature {
     @Column(nullable = false, length = 500)
     private String message;
 
-    // 👇 [추가] 공개 여부 필드
+    // 공개 여부 필드
     @Column(nullable = false)
     @ColumnDefault("true") // 기본값은 공개
     private Boolean isPublic;

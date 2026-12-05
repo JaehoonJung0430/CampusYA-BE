@@ -34,7 +34,7 @@ public class AiChatMessage {
     @OneToMany(mappedBy = "parentMessage", cascade = CascadeType.ALL)
     private List<AiChatMessage> childMessages = new ArrayList<>();
 
-    // 👇 [수정됨] 1:1 (@OneToOne) 에서 1:N (@OneToMany) 로 변경
+    // 메시지 하나에 여러 개 (1:N)
     @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<AiGenerationLog> generationLogs = new ArrayList<>();
 

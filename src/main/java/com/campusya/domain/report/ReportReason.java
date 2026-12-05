@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * 신고 사유를 미리 정의해두는 엔티티입니다. (예: "욕설/비방", "스팸", "기타")
  * 관리자가 사유를 추가/수정/비활성화할 수 있습니다.
- * * [수정사항] AI 신고(3-Depth) 처리를 위해 계층형(Tree) 구조로 확장되었습니다.
+ * AI 답변 신고(3-Depth)를 위해 계층형(Tree) 구조로 둔다.
  */
 @Entity
 @Getter
@@ -39,17 +39,17 @@ public class ReportReason extends BaseEntity {
     // 사유를 비활성화하여 사용자가 선택할 수 없도록 처리할 때 사용합니다.
     private Boolean isActive = true;
 
-    // 👇 [추가] 계층(Depth) 관리를 위한 레벨 필드 (대분류=1, 소분류=2)
+    // 계층(Depth) 관리를 위한 레벨 필드 (대분류=1, 소분류=2)
     @Column(nullable = false)
     private Integer level = 1;
 
-    // 👇 [추가] 자기 참조(Self-referencing) 다대일 양방향 연관관계 (부모 사유)
+    // 자기 참조(Self-referencing) 다대일 양방향 연관관계 (부모 사유)
     // 지연 로딩(Lazy Loading)을 통해 N+1 문제를 방지합니다.
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
     private ReportReason parent;
 
-    // 👇 [추가] 자식 사유(소분류) 목록
+    // 자식 사유(소분류) 목록
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ReportReason> children = new ArrayList<>();
 

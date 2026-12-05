@@ -5,7 +5,7 @@
 
 ---
 
-## 🎯 맥락의 3가지 유형
+## 맥락의 3가지 유형
 
 ```
 CampusYA 프롬프트에 주입되는 맥락:
@@ -22,7 +22,7 @@ CampusYA 프롬프트에 주입되는 맥락:
 
 ---
 
-## 👤 사용자 맥락 (User Context)
+## 사용자 맥락 (User Context)
 
 ### 구조
 
@@ -30,22 +30,22 @@ CampusYA 프롬프트에 주입되는 맥락:
 [사용자 정보]
 어떤 맥락이 필요한가?
 
-✓ 기본 정보
+기본 정보
   - 이름
   - 학년
   - 소속 캠퍼스
   - 신분 (재학 중, 졸업 등)
 
-✓ 학업 성취도
+학업 성취도
   - 현재 GPA (총, 전공)
   - 이수 학점 (현재, 목표)
   - 졸업 요건까지 남은 학점
 
-✓ 수강 이력
+수강 이력
   - 학기별 강의 목록
   - 각 강의의 학점, 성적, 전공 여부
 
-✓ 스펙
+스펙
   - 자격증
   - 교외 경력/활동
 ```
@@ -188,7 +188,7 @@ private String getUserAcademicContext(User user) {
 
 ---
 
-## 💬 대화 맥락 (Conversation History)
+## 대화 맥락 (Conversation History)
 
 ### 목적
 멀티턴 대화에서 **이전 내용을 기억**하여 자연스러운 대화 지속
@@ -259,7 +259,7 @@ int maxTurns = question.length() > 200 ? 2 : 5;
 
 ---
 
-## 📄 문서 맥락 (Document Context)
+## 문서 맥락 (Document Context)
 
 ### 경우 1: 현재 보고 있는 문서
 
@@ -371,7 +371,7 @@ private RetrievedContext fetchSpecificContext(
 
 ---
 
-## 🔢 ID 정규화 (ID Normalization)
+## ID 정규화 (ID Normalization)
 
 ### 문제 상황
 
@@ -440,7 +440,7 @@ Citation:
 
 ---
 
-## 🔀 컨텍스트 병합 (Context Combination)
+## 컨텍스트 병합 (Context Combination)
 
 ### 경우 1: 현재 문서 + 검색 결과 둘 다
 
@@ -502,7 +502,7 @@ private RetrievedContext combineContexts(
 
 ---
 
-## 👎 맥락 제외 (Context Exclusion)
+## 맥락 제외 (Context Exclusion)
 
 ### 민감 정보 보호
 
@@ -510,9 +510,9 @@ private RetrievedContext combineContexts(
 프롬프트에는 포함되지만,
 로그나 네트워크에는 저장되지 않는 정보:
 
-✓ 학생의 GPA, 강의 이력
-✓ 보유 스펙
-✓ 개인화된 학업 정보
+학생의 GPA, 강의 이력
+보유 스펙
+개인화된 학업 정보
 
 로깅 시 처리:
 ```java
@@ -528,7 +528,7 @@ saveGenerationLog(aiMessage, "CHAT", mainModelName,
 
 ---
 
-## 📊 맥락 크기 추정
+## 맥락 크기 추정
 
 ### 평균 토큰 사용량
 
@@ -560,7 +560,7 @@ saveGenerationLog(aiMessage, "CHAT", mainModelName,
 
 ---
 
-## 🎓 다음 학습
+## 다음 학습
 
 더 깊이 있는 이해:
 

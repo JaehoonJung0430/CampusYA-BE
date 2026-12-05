@@ -9,7 +9,7 @@ public record CharacterResponseDto(
         @Schema(description = "캐릭터 ID") Long characterId,
         @Schema(description = "캐릭터 이름") String name,
         
-        // 👇 [추가] 캐릭터 성격 (Personality) 필드
+        // 캐릭터 성격 (Personality) 필드
         @Schema(description = "캐릭터 성격 (페르소나)") String personality,
 
         @Schema(description = "선택 화면용 이미지 URL") String selectionImageUrl,
@@ -21,7 +21,7 @@ public record CharacterResponseDto(
         return CharacterResponseDto.builder()
                 .characterId(cc.getCharacter().getId())
                 .name(cc.getCharacter().getName())
-                .personality(cc.getCharacter().getPersonality()) // 👈 [추가] 매핑 로직
+                .personality(cc.getCharacter().getPersonality())
                 .selectionImageUrl(cc.getCharacter().getSelectionImageUrl())
                 .selectionGifUrl(cc.getCharacter().getSelectionGifUrl())
                 .selectionMessage(cc.getCharacter().getSelectionMessage())

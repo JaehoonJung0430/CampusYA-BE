@@ -17,7 +17,7 @@ public interface BoardPinRepository extends JpaRepository<BoardPin, Long> {
     // [기존] 핀 목록 조회
     List<BoardPin> findAllByUserOrderByPinOrderAsc(User user);
 
-    // [신규 추가] 비동기 스레드에서 Board 엔티티에 접근할 때 'no session' 에러를 방지하기 위해 Fetch Join 사용
+    // 비동기 스레드에서 Board 엔티티에 접근할 때 'no session' 에러를 방지하기 위해 Fetch Join 사용
     @Query("SELECT bp FROM BoardPin bp JOIN FETCH bp.board WHERE bp.user = :user ORDER BY bp.pinOrder ASC")
     List<BoardPin> findAllByUserWithBoardFetch(@Param("user") User user);
 

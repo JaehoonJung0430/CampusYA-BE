@@ -18,7 +18,7 @@ import java.time.LocalDateTime;
 @Table(uniqueConstraints = {
         @UniqueConstraint(columnNames = {"notice_id", "user_id"})
 })
-public class NoticeScrap { // 👈 이름 변경
+public class NoticeScrap {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

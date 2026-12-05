@@ -69,7 +69,7 @@ public class PetitionRepositoryImpl implements PetitionRepositoryCustom {
                 .select(Projections.constructor(PetitionListQueryDto.class,
                         petition.id,
                         petition.title,
-                        previewExpression, // 👈 [수정됨] 누락되었던 preview 필드 매핑 추가
+                        previewExpression,
                         petition.category,
                         petition.status,
                         petition.signatureCount,
@@ -129,7 +129,7 @@ public class PetitionRepositoryImpl implements PetitionRepositoryCustom {
         if (!StringUtils.hasText(keyword)) {
             return null;
         }
-        // [핵심] Step 1에서 생성한 GIN 인덱스(pg_trgm)를 완벽하게 타도록 StringTemplate 구성
+        // GIN 인덱스(pg_trgm)를 타도록 StringTemplate으로 작성
         // ILIKE를 사용하여 대소문자 구분 없이 GIN 인덱스 스캔을 유도합니다.
         return Expressions.booleanTemplate(
                 "COALESCE({0}, '') || ' ' || COALESCE({1}, '') ILIKE {2}",

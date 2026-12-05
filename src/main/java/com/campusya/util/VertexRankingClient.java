@@ -86,13 +86,13 @@ public class VertexRankingClient {
             long latency = System.currentTimeMillis() - startTime;
             
             if (log.isDebugEnabled()) {
-                log.debug("📊 [VertexRankingClient] Re-ranking 완료 | 응답시간: {}ms | 평가된 문서 수: {}", latency, requestDto.records().size());
+                log.debug("[VertexRankingClient] Re-ranking 완료 | 응답시간: {}ms | 평가된 문서 수: {}", latency, requestDto.records().size());
             }
 
             return response.getBody();
 
         } catch (Exception e) {
-            log.error("❌ [VertexRankingClient] Ranking API 호출 실패: {}", e.getMessage(), e);
+            log.error("[VertexRankingClient] Ranking API 호출 실패: {}", e.getMessage(), e);
             throw new RuntimeException("Re-ranking failed", e);
         }
     }

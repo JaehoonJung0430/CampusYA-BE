@@ -19,10 +19,10 @@ public record BoardResponseDto(
         String description,
         
         @Schema(description = "입력 폼 템플릿 (JSON)", example = "[{\"key\": \"rating\", \"type\": \"star\"}]")
-        List<Map<String, Object>> inputTemplate, // 👈 [추가] 동적 폼용
+        List<Map<String, Object>> inputTemplate, // 동적 폼용
 
         @Schema(description = "현재 유저가 핀(고정) 했는지 여부")
-        boolean isPinned // 👈 [추가] UI 별표 표시용
+        boolean isPinned // UI 별표 표시용
 ) {
     public static BoardResponseDto from(Board board, boolean isPinned) {
         return BoardResponseDto.builder()

@@ -26,11 +26,11 @@ public record PostDetailResponseDto(
         @Schema(description = "작성자 프로필") String authorProfileImageUrl,
         @Schema(description = "좋아요 수") int likeCount,
         @Schema(description = "댓글 수") int commentCount,
-        @Schema(description = "스크랩 수") int scrapCount, // 👈 [추가]
+        @Schema(description = "스크랩 수") int scrapCount,
         @Schema(description = "익명 여부") boolean isAnonymous,
         @Schema(description = "수정 여부") boolean isEdited,
         @Schema(description = "좋아요 여부") boolean isLiked,
-        @Schema(description = "스크랩 여부") boolean isScrapped, // 👈 [추가]
+        @Schema(description = "스크랩 여부") boolean isScrapped,
         @Schema(description = "내 글 여부") boolean isMine,
         @Schema(description = "이미지 목록") List<String> imageUrls, 
         @Schema(description = "댓글 목록") List<CommentResponseDto> comments,
@@ -71,11 +71,11 @@ public record PostDetailResponseDto(
                 .authorProfileImageUrl(profileImageUrl)
                 .likeCount(post.getLikeCount())
                 .commentCount(post.getCommentCount())
-                .scrapCount(post.getScrapCount()) // 👈 [추가]
+                .scrapCount(post.getScrapCount())
                 .isAnonymous(post.getIsAnonymous())
                 .isEdited(post.getIsEdited())
                 .isLiked(isLiked)
-                .isScrapped(isScrapped) // 👈 [추가]
+                .isScrapped(isScrapped)
                 .isMine(isMine)
                 .imageUrls(imageUrls)
                 .comments(comments)

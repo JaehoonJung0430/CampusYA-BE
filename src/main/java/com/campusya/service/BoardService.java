@@ -19,6 +19,6 @@ public interface BoardService {
     
     void toggleBoardPin(Long boardId);
 
-    // 👇 [추가] V2 통합 (로그인/비로그인 겸용) 게시판 목록 조회
+    // V2 통합 (로그인/비로그인 겸용) 게시판 목록 조회
     List<BoardListResponseDto> getBoardsV2(Long campusId, String query, String filter, List<BoardType> types, Integer limit);
 }

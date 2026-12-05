@@ -87,11 +87,11 @@ public class Comment extends BaseEntity {
         }
     }
 
-    public void markAsReported(int reportThreshold) { // 👈 파라미터 추가
+    public void markAsReported(int reportThreshold) {
         this.isReported = true;
         this.reportCount++;
-        if (this.reportCount >= reportThreshold) { // 👈 임계값 체크
-            this.isHidden = true; // 👈 숨김 처리
+        if (this.reportCount >= reportThreshold) { // 임계값 체크
+            this.isHidden = true; // 숨김 처리
         }
     }
 }

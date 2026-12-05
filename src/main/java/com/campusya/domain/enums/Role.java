@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum Role {
     USER("ROLE_USER", "일반 사용자"),
-    STUDENT_COUNCIL("ROLE_STUDENT_COUNCIL", "학생회"), // 👈 추가됨
+    STUDENT_COUNCIL("ROLE_STUDENT_COUNCIL", "학생회"),
     ADMIN("ROLE_ADMIN", "관리자");
 
     private final String key;

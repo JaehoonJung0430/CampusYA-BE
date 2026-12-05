@@ -5,7 +5,7 @@ import com.campusya.domain.enums.PostSortType;
 import com.campusya.dto.ErrorResponseDto;
 import com.campusya.dto.board.PostListResponseDto;
 import com.campusya.dto.comment.CommentResponseDto;
-import com.campusya.dto.notice.NoticeListResponseDto; // 👈 [복구] Import 추가
+import com.campusya.dto.notice.NoticeListResponseDto;
 import com.campusya.dto.petition.PetitionResponseDto;
 import com.campusya.dto.user.UserResponseDto;
 import com.campusya.dto.user.UserUpdateRequestDto;
@@ -56,7 +56,7 @@ public class UserController {
                     앱의 '전역 상태(지갑)'에 저장된 사용자 정보가 오래되었거나,
                     프로필 수정 직후처럼 **정보 갱신**이 필요할 때 호출합니다.
 
-                    **[🚨 프론트엔드 학생증 이미지(studentIdImageUrl) 처리 가이드]**
+                    **[프론트엔드 학생증 이미지(studentIdImageUrl) 처리 가이드]**
                     1. **캐싱 필수**: 3분 뒤 만료(403)되므로, 최초 로드 시 무조건 캐시에 넣고 사용해야 합니다.
                     2. **Refetch**: 마이페이지에서 '내 학생증' 탭으로 진입할 때는 URL이 만료되었을 수 있으니 API를 다시 호출해 갱신하세요.
                     """
@@ -212,7 +212,7 @@ public class UserController {
             description = """
                     모바일 학생증 캡처본을 프라이빗 스토리지에 업로드합니다. 마이페이지 및 청원 모달에서 재활용하세요.
                     
-                    **[🚨 청원 작성/동의 플로우 가이드]**
+                    **[청원 작성/동의 플로우 가이드]**
                     - 백엔드는 청원 요청 시 학생증 `null` 여부만 확인하여 없으면 에러를 띄웁니다.
                     - 서버는 학생증의 '최신 여부'를 판단하지 않습니다. 최신 여부는 유저의 판단이며, 유저가 '최신 상태가 맞다'고 하면 바로 청원 작성/동의로 넘어가면 됩니다.
                     - 유저가 '최신화하겠다'고 할 때 이 API를 호출해 사진을 덮어씌웁니다.

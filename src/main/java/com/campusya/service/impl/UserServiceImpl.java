@@ -190,7 +190,7 @@ public class UserServiceImpl implements UserService {
         Integer tempGrade = (dto.grade() != null) ? dto.grade() : user.getGrade();
         EnrollmentStatus tempStatus = (dto.enrollmentStatus() != null) ? dto.enrollmentStatus() : user.getEnrollmentStatus();
 
-        // 3. [핵심 수정] 사용자 타입에 따라 데이터 정제 (Sanitization)
+        // 3. 사용자 타입에 따라 데이터 정제 (Sanitization)
         // 유효성 검사 *이전*에, 교수/직원이라면 학적 정보를 강제로 NULL로 만듭니다.
         boolean isStudent = (nextUserType == UserType.UNDERGRAD || nextUserType == UserType.GRAD);
         
@@ -394,7 +394,7 @@ public class UserServiceImpl implements UserService {
         Term term = termRepository.findById(termId)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 약관입니다."));
 
-        // 🚨 [안전장치] 필수 약관은 마이페이지에서 철회 불가!
+        // 필수 약관은 마이페이지에서 철회할 수 없음
         if (term.getIsRequired()) {
             throw new IllegalArgumentException("필수 약관은 동의를 철회할 수 없습니다.");
         }

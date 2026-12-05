@@ -5,7 +5,7 @@
 
 ---
 
-## 🔍 검색 시스템 개요
+## 검색 시스템 개요
 
 ```
 CampusYA의 검색은 3단계로 구성:
@@ -25,7 +25,7 @@ CampusYA의 검색은 3단계로 구성:
 
 ---
 
-## 🧬 EMBEDDING (임베딩)
+## EMBEDDING (임베딩)
 
 ### 목적
 텍스트를 벡터(수 배열)로 변환하여 **의미 기반 검색** 가능
@@ -122,7 +122,7 @@ public List<Double> generateEmbedding(String text) {
 
 ---
 
-## 🔎 RETRIEVAL (벡터 검색)
+## RETRIEVAL (벡터 검색)
 
 ### 목적
 임베딩된 쿼리와 유사한 문서 청크들을 Vector DB에서 빠르게 검색
@@ -245,12 +245,12 @@ private void deduplicateAndFilter(List<ChunkSearchResult> rawResults) {
   - distance >= 0.65: 제외 (노이즈)
 
 조정 가능 여부:
-  ✓ 가능 (설정 파일에서 조정 가능)
+  가능 (설정 파일에서 조정 가능)
 ```
 
 ---
 
-## 🏆 RE-RANKING (LLM 재순위)
+## RE-RANKING (LLM 재순위)
 
 ### 목적
 벡터 유사도만으로는 놓칠 수 있는 **미묘한 관련성**을 LLM이 직접 평가
@@ -271,10 +271,10 @@ private void deduplicateAndFilter(List<ChunkSearchResult> rawResults) {
     (난이도 단어는 포함하지만 과목 다름)
 
 재순위 없으면:
-  ✗ 1번이 1순위로 유지 (부정확)
+  1번이 1순위로 유지 (부정확)
 
 LLM 재순위 후:
-  ✓ 2번이 1순위로 상향 (정확)
+  2번이 1순위로 상향 (정확)
 ```
 
 ### 재순위 알고리즘
@@ -460,7 +460,7 @@ candidates = candidates.stream()
 
 ---
 
-## 📊 검색 효율성 분석
+## 검색 효율성 분석
 
 ### 단계별 레이턴시
 
@@ -498,7 +498,7 @@ candidates = candidates.stream()
 
 ---
 
-## 🎯 검색 품질 평가
+## 검색 품질 평가
 
 ### 메트릭 1: Precision@K
 
@@ -538,7 +538,7 @@ Precision@6 = 4/6 = 67%
 
 ---
 
-## 🔧 튜닝 포인트
+## 튜닝 포인트
 
 ### 파라미터 1: 임계값 (Threshold)
 
@@ -547,7 +547,7 @@ Precision@6 = 4/6 = 67%
 조정:
   0.50 (매우 엄격)   → 정확도 ⬆️, 결과 수 ⬇️
   0.60 (엄격)       → 균형
-  0.65 (현재)       → ✓ 추천
+  0.65 (현재)       → 추천
   0.70 (관대)       → 정확도 ⬇️, 결과 수 ⬆️
 ```
 
@@ -577,7 +577,7 @@ Precision@6 = 4/6 = 67%
 
 ---
 
-## 🎓 다음 학습
+## 다음 학습
 
 더 깊이 있는 이해:
 

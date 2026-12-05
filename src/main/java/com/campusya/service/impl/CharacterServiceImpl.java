@@ -23,7 +23,7 @@ public class CharacterServiceImpl implements CharacterService {
         return campusCharacterRepository.findAllByCampusId(campusId)
                 .stream()
                 // .map(CampusCharacter::getCharacter)  <-- 이거 삭제! (CampusCharacter 객체 자체가 필요함)
-                .map(CharacterResponseDto::from)        // 👈 CampusCharacter를 그대로 넘김
+                .map(CharacterResponseDto::from)        // CampusCharacter를 그대로 넘김
                 .collect(Collectors.toList());
     }
 }

@@ -18,10 +18,10 @@ public interface ReportReasonRepository extends JpaRepository<ReportReason, Long
     // (이 쿼리는 기존 로직 유지를 위해 남겨둡니다.)
     List<ReportReason> findAllByIsActiveTrue();
 
-    // 👇 [추가] 계층(Tree) 구조 조회를 위한 메서드
+    // 계층(Tree) 구조 조회를 위한 메서드
     // 대분류(level=1)만 조회합니다. (소분류는 DTO 변환 시 지연 로딩으로 가져옵니다)
     List<ReportReason> findAllByTargetTypeAndLevelAndIsActiveTrue(ReportTargetType targetType, Integer level);
 
-    // 👇 [추가] 전체 조회 시 계층 구조 조회를 위한 메서드 (targetType 파라미터가 없을 때 사용)
+    // 전체 조회 시 계층 구조 조회를 위한 메서드 (targetType 파라미터가 없을 때 사용)
     List<ReportReason> findAllByLevelAndIsActiveTrue(Integer level);
 }

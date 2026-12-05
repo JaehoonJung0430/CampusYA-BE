@@ -10,12 +10,12 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
-import java.net.URI; // 👈 추가된 import
+import java.net.URI;
 
 @Configuration
 public class S3Config {
 
-    // 👇 [변경] .env의 R2 관련 키 이름으로 변경
+    // .env의 R2 키
     @Value("${CLOUD_AWS_REGION_STATIC}")
     private String region;
 
@@ -25,7 +25,7 @@ public class S3Config {
     @Value("${CLOUD_AWS_CREDENTIALS_SECRET-KEY}")
     private String secretKey;
 
-    // 👇 [신규] R2 Endpoint 주입
+    // R2 Endpoint 주입
     @Value("${CLOUD_AWS_S3_ENDPOINT}")
     private String endpoint;
 
@@ -36,7 +36,7 @@ public class S3Config {
                 .credentialsProvider(StaticCredentialsProvider.create(
                         AwsBasicCredentials.create(accessKey, secretKey)
                 ))
-                // 👇 [핵심] AWS 주소 대신 Cloudflare R2 주소로 강제 변경
+                // AWS 대신 Cloudflare R2 endpoint 사용
                 .endpointOverride(URI.create(endpoint))
                 // R2 호환성을 위해 Path Style Access 강제 설정 (필수)
                 .serviceConfiguration(S3Configuration.builder()

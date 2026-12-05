@@ -28,20 +28,20 @@ public class AppConfig {
             @Value("${ai.google.location}") String location,
             // 기존: 로컬용 파일 경로
             @Value("${ai.google.credentials-path}") String credentialsPath,
-            // 추가: 배포용 환경 변수 (없으면 null로 처리해서 로컬 에러 방지)
+            // 배포용 환경 변수 (없으면 null로 처리해서 로컬 에러 방지)
             @Value("${GOOGLE_CREDENTIALS_JSON:#{null}}") String googleCredentialsJson
     ) throws IOException {
 
         InputStream credentialsStream;
 
-        // [로직] 환경 변수(JSON 내용)가 있으면 그걸 쓰고, 없으면 파일(Local)을 읽는다.
+        // 환경 변수(JSON 내용)가 있으면 그걸 쓰고, 없으면 파일(Local)을 읽는다.
         if (googleCredentialsJson != null && !googleCredentialsJson.isBlank()) {
             // 1. Production (Railway): 환경 변수 문자열을 스트림으로 변환
-            System.out.println("✅ [AppConfig] Using GOOGLE_CREDENTIALS_JSON from Environment Variable.");
+            System.out.println("[AppConfig] Using GOOGLE_CREDENTIALS_JSON from Environment Variable.");
             credentialsStream = new ByteArrayInputStream(googleCredentialsJson.getBytes(StandardCharsets.UTF_8));
         } else {
             // 2. Local (Dev): 파일 경로에서 읽기
-            System.out.println("✅ [AppConfig] Using local file: " + credentialsPath);
+            System.out.println("[AppConfig] Using local file: " + credentialsPath);
             credentialsStream = new FileInputStream(credentialsPath);
         }
 

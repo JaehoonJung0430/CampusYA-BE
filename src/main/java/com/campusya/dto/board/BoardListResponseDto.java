@@ -13,7 +13,7 @@ public record BoardListResponseDto(
         String name,
 
         @Schema(description = "게시판 설명")
-        String description, // 👈 설명은 가벼우니까 유지
+        String description, // 설명은 가벼우니까 유지
 
         @Schema(description = "현재 유저가 핀(고정) 했는지 여부")
         boolean isPinned

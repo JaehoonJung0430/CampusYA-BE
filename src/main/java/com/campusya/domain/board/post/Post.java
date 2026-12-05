@@ -56,7 +56,7 @@ public class Post extends BaseEntity {
     @Column(nullable = false)
     private Integer commentCount = 0;
 
-    // 👇 [신규] 스크랩 수 (정렬용)
+    // 스크랩 수 (정렬용)
     @Column(nullable = false)
     private Integer scrapCount = 0;
 
@@ -87,7 +87,7 @@ public class Post extends BaseEntity {
         if (this.likeCount > 0) this.likeCount--;
     }
 
-    // 👇 [신규] 스크랩 증감 메서드
+    // 스크랩 증감 메서드
     public void increaseScrapCount() {
         this.scrapCount++;
     }
@@ -128,7 +128,7 @@ public class Post extends BaseEntity {
         if (isAnonymous != null) {
             this.isAnonymous = isAnonymous;
         }
-        // 👇 [추가] 메타데이터 업데이트 로직
+        // 메타데이터 업데이트 로직
         if (metadata != null) {
             this.metadata = metadata;
         }
@@ -150,7 +150,7 @@ public class Post extends BaseEntity {
         this.viewCount = 0;
         this.likeCount = 0;
         this.commentCount = 0;
-        this.scrapCount = 0; // 👈 초기화
+        this.scrapCount = 0;
         this.reportCount = 0;
         this.isHidden = false;
         this.isDeleted = false;

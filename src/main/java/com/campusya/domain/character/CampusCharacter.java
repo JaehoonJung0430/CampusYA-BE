@@ -24,7 +24,7 @@ public class CampusCharacter {
     @JoinColumn(name = "character_id", nullable = false)
     private Character character;
 
-    // 👇 [추가] 이 캠퍼스에서의 기본 캐릭터 여부
+    // 이 캠퍼스에서의 기본 캐릭터 여부
     @Column(nullable = false)
     private Boolean isDefault = false;
 

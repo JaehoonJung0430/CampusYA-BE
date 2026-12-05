@@ -15,7 +15,7 @@ public class OctetStreamReadMsgConverter extends AbstractJackson2HttpMessageConv
         super(objectMapper, MediaType.APPLICATION_OCTET_STREAM);
     }
 
-    // [중요] 이 컨버터는 '읽기(Read)' 전용입니다.
+    // 이 컨버터는 '읽기(Read)' 전용입니다.
     // '쓰기(Write)'는 다른 컨버터가 담당하도록 false를 반환합니다.
     @Override
     public boolean canWrite(Class<?> clazz, MediaType mediaType) {

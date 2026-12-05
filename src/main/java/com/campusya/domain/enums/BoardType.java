@@ -10,7 +10,7 @@ public enum BoardType {
     GRADE,      // 학년 게시판 (Auto-pin 대상)
     GENERAL,    // 일반 게시판 (유저 선택 사항, Auto-pin 아님)
 
-    // 👇 [신규 추가] 유저가 직접 생성한 커스텀 게시판
+    // 유저가 직접 생성한 커스텀 게시판
     // TODO: 추후 유저 생성 게시판 기능 추가 시 정렬 기준(우선순위 등) 변경 및 관련 비즈니스 로직 연동 예정
     USER_CUSTOM
 }

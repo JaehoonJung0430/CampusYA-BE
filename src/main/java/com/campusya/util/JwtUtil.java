@@ -65,7 +65,7 @@ public class JwtUtil {
     }
 
     /**
-     * [추가] 비밀번호 재설정용 임시 토큰 생성
+     * 비밀번호 재설정용 임시 토큰 생성
      * (인증번호 확인 후 5분간 유효)
      */
     public String createPasswordResetToken(String email) {

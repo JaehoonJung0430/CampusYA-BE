@@ -5,16 +5,16 @@
 
 ---
 
-## 📊 평가 메커니즘
+## 평가 메커니즘
 
 ### 사용자 평가 (User Evaluation)
 
 ```
 사용자가 AI 응답에 대해 피드백:
 
-👍 (마음에 듦)
-👎 (마음에 안 듦)
-❓ (평가 안 함)
+(마음에 듦)
+(마음에 안 듦)
+(평가 안 함)
 ```
 
 ### 평가 데이터 저장
@@ -24,7 +24,7 @@ AiEvaluation 엔티티:
 
 - message: 평가 대상 메시지 (M:1)
 - user: 평가 사용자 (M:1)
-- isLiked: true (👍) | false (👎) | null (미평가)
+- isLiked: true () | false () | null (미평가)
 - reasonCode: 평가 이유 코드
   예: "ACCURATE", "HELPFUL", "TOO_LONG", "HALLUCINATION"
 - comment: 사용자 선택적 코멘트
@@ -91,7 +91,7 @@ DELETE /ai/messages/{messageId}/evaluation  (평가 취소)
 
 ---
 
-## 📝 생성 로깅 (Generation Logging)
+## 생성 로깅 (Generation Logging)
 
 ### AiGenerationLog 엔티티 구조
 
@@ -186,7 +186,7 @@ saveGenerationLog(
 
 ---
 
-## 📊 메트릭 분석
+## 메트릭 분석
 
 ### 메트릭 1: 응답 시간 (Latency)
 
@@ -319,7 +319,7 @@ After Re-ranking      | 0.891
 
 ---
 
-## 🚨 모니터링 알림 설정
+## 모니터링 알림 설정
 
 ### Alert 1: 응답 시간 증가
 
@@ -362,7 +362,7 @@ After Re-ranking      | 0.891
 
 ---
 
-## 🔍 로그 분석 쿼리
+## 로그 분석 쿼리
 
 ### 쿼리 1: 모델별 성능 비교
 
@@ -431,7 +431,7 @@ ORDER BY like_rate_pct DESC;
 
 ---
 
-## 📈 개선 사례 연구
+## 개선 사례 연구
 
 ### Case 1: 응답 시간 최적화
 
@@ -440,8 +440,7 @@ ORDER BY like_rate_pct DESC;
 
 분석:
   - Router: 200ms (정상)
-  - Re-ranking: 650ms → 병목 ⚠️
-  - Chat: 3200ms (정상)
+  - Re-ranking: 650ms → 병목   - Chat: 3200ms (정상)
 
 해결책:
   1. Re-ranking 온도 변경 (0.0 → 0.1)
@@ -455,8 +454,7 @@ ORDER BY like_rate_pct DESC;
 
 결과:
   Before: 5.2초
-  After: 3.95초 ✓
-  개선: 24% 감소
+  After: 3.95초   개선: 24% 감소
 
 비용 영향:
   토큰 절감: 약 15%
@@ -486,13 +484,12 @@ ORDER BY like_rate_pct DESC;
 
 결과:
   Before: 2.3%
-  After: 0.8% ✓
-  개선: 65% 감소
+  After: 0.8%   개선: 65% 감소
 ```
 
 ---
 
-## 🎯 대시보드 메트릭
+## 대시보드 메트릭
 
 ### 실시간 모니터링 대시보드 (추천 메트릭)
 
@@ -502,45 +499,45 @@ ORDER BY like_rate_pct DESC;
 ├────────────────────────────────────────────────────┤
 │                                                     │
 │  ⏱️  Average Response Time                         │
-│      3.85s / 4.0s target   ✓ (96%)               │
+│      3.85s / 4.0s target   (96%)               │
 │                                                     │
-│  😊 User Satisfaction (Like Rate)                  │
-│      62.5% / 60% target   ✓ (104%)               │
+│  User Satisfaction (Like Rate)                  │
+│      62.5% / 60% target   (104%)               │
 │                                                     │
-│  👻 Hallucination Rate                            │
-│      0.8% / 1.0% target   ✓ (80%)                │
+│  Hallucination Rate                            │
+│      0.8% / 1.0% target   (80%)                │
 │                                                     │
-│  💰 Daily Token Usage                             │
-│      4.2M tokens / 5M budget ✓ (84%)             │
+│  Daily Token Usage                             │
+│      4.2M tokens / 5M budget (84%)             │
 │                                                     │
-│  🔍 Search Hit Rate                               │
+│  Search Hit Rate                               │
 │      78% (검색 수행했을 때 결과 있음)              │
 │                                                     │
-│  📊 Model Performance                             │
-│      gemini-2.0-flash: 3.8s ✓                    │
-│      gemini-2.0-flash-lite: 200ms (router) ✓    │
+│  Model Performance                             │
+│      gemini-2.0-flash: 3.8s                    │
+│      gemini-2.0-flash-lite: 200ms (router)    │
 │                                                     │
 └────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🔐 데이터 보호 및 개인정보
+## 데이터 보호 및 개인정보
 
 ### 로깅 정책
 
 ```
 저장 O:
-  ✓ 모델명, 프롬프트 버전
-  ✓ 응답 시간, 토큰 사용량
-  ✓ 검색 결과 메타데이터 (제목, 링크만)
-  ✓ 사용자 평가 (좋아요/싫어요)
+  모델명, 프롬프트 버전
+  응답 시간, 토큰 사용량
+  검색 결과 메타데이터 (제목, 링크만)
+  사용자 평가 (좋아요/싫어요)
 
 저장 X:
-  ✗ 사용자의 실제 GPA, 강의 이력
-  ✗ 검색 쿼리 원문
-  ✗ AI 응답 전체 텍스트 (보안)
-  ✗ 대화 이력 원문
+  사용자의 실제 GPA, 강의 이력
+  검색 쿼리 원문
+  AI 응답 전체 텍스트 (보안)
+  대화 이력 원문
 
 예시:
   저장됨: "message_id=123, task_type=CHAT, latency=3500ms"
@@ -562,7 +559,7 @@ API:
 
 ---
 
-## 🎓 다음 학습
+## 다음 학습
 
 더 깊이 있는 이해:
 

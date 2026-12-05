@@ -36,8 +36,7 @@ public class PetitionController {
 
     private final PetitionService petitionService;
 
-    // 👇 [수정] 반환값 Void -> PetitionCreateResponseDto, Swagger 응답 명세 추가
-    @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 캠퍼스 정책에 따라 자동으로 설정됩니다.\n🚨 주의: dto 내부의 agreedTermIds에는 반드시 'PETITION_CREATE(청원 작성)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
+    @Operation(summary = "청원 생성 (이미지 포함)", description = "새로운 청원을 등록합니다. 마감일은 캠퍼스 정책에 따라 자동으로 설정됩니다.\n주의: dto 내부의 agreedTermIds에는 반드시 'PETITION_CREATE(청원 작성)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "청원 생성 성공 (생성된 ID 반환)", 
                          content = @Content(schema = @Schema(implementation = PetitionCreateResponseDto.class))),
@@ -77,7 +76,7 @@ public class PetitionController {
     @Operation(summary = "청원 동의 (서명)", 
                description = "청원에 동의 메시지를 남기고 서명합니다. (1인 1회)\n" +
                              "- **공개 여부(`isPublic`)**: `true`면 목록에 메시지 노출, `false`면 비공개 처리(카운트만 반영)됩니다.\n" +
-                             "🚨 **주의**: Request Body의 agreedTermIds에는 반드시 'PETITION_SIGN(청원 동의)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
+                             "**주의**: Request Body의 agreedTermIds에는 반드시 'PETITION_SIGN(청원 동의)' 카테고리의 필수 약관 ID가 포함되어야 합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "동의 성공"),
             @ApiResponse(responseCode = "400", description = "이미 동의했거나 만료된 청원, 또는 필수 약관 누락인 경우", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
@@ -107,7 +106,7 @@ public class PetitionController {
 
     @Operation(summary = "[관리자/학생회] 청원 공식 답변 등록", 
                description = "청원에 공식 답변을 등록하고 상태를 '답변 완료(ANSWERED)'로 변경합니다.<br>" +
-                             "🚨 **주의:** 서명이 진행 중(`ONGOING`)인 청원에는 답변할 수 없으며, 마감되어 `WAITING` 또는 `EXPIRED` 상태인 청원에만 등록 가능합니다.")
+                             "**주의:** 서명이 진행 중(`ONGOING`)인 청원에는 답변할 수 없으며, 마감되어 `WAITING` 또는 `EXPIRED` 상태인 청원에만 등록 가능합니다.")
     @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
     @PostMapping("/{petitionId}/answer")
     public ResponseEntity<Void> answerPetition(
@@ -119,7 +118,7 @@ public class PetitionController {
 
     @Operation(summary = "[관리자/학생회] 청원 공식 답변 수정", 
                description = "이미 등록된 답변을 수정합니다. (작성자와 무관하게 학생회/관리자 권한이면 가능)<br>" +
-                             "🚨 **주의:** 이미 답변이 완료된(`ANSWERED`) 상태의 청원에만 호출할 수 있습니다.")
+                             "**주의:** 이미 답변이 완료된(`ANSWERED`) 상태의 청원에만 호출할 수 있습니다.")
     @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT_COUNCIL')")
     @PatchMapping("/{petitionId}/answer")
     public ResponseEntity<Void> updatePetitionAnswer(

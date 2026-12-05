@@ -86,7 +86,7 @@ public class AuthServiceImpl implements AuthService {
     private static final String REFRESH_TOKEN_PREFIX = "RT:"; 
     private static final long REFRESH_TOKEN_DURATION_MIN = 60 * 24 * 7 * 4 * 6; // 6개월
 
-    // --- [신규] 소셜 로그인 플로우 --- //
+    // --- 소셜 로그인 플로우 --- //
     @Override
     public SocialLoginResponseDto socialLogin(SocialLoginRequestDto dto) {
         // 1. 벤더사 서버에 토큰 검증 및 고유 식별자(providerId) 추출
@@ -154,7 +154,7 @@ public class AuthServiceImpl implements AuthService {
                     .findFirst();
 
             if (activeUser.isPresent()) {
-                // 💡 [수정] 1계정 1로그인 원칙에 따라, 가입된 수단을 명확히 안내합니다.
+                // 1계정 1로그인 원칙에 따라, 가입된 수단을 명확히 안내합니다.
                 AuthProvider existingProvider = activeUser.get().getProvider();
                 String loginMethod = existingProvider == AuthProvider.LOCAL ? "이메일" : existingProvider.name();
                 throw new IllegalArgumentException("해당 학교 이메일은 이미 [" + loginMethod + "] 계정으로 가입되어 있습니다. 해당 수단으로 로그인해주세요.");
@@ -214,7 +214,7 @@ public class AuthServiceImpl implements AuthService {
 
         redisUtil.deleteData(AUTH_CODE_PREFIX + email);
 
-        // 💡 [수정] 소셜 가입자인지 판별하여 정보를 함께 넘겨줍니다.
+        // 소셜 가입자인지 판별하여 정보를 함께 넘겨줍니다.
         AuthProvider provider = AuthProvider.LOCAL;
         String providerId = null;
 
@@ -239,7 +239,7 @@ public class AuthServiceImpl implements AuthService {
 
         String email = jwtUtil.getEmailFromToken(token);
         Long campusId = jwtUtil.getCampusIdFromToken(token);
-        AuthProvider provider = jwtUtil.getProviderFromToken(token); // 💡 소셜 정보 추출
+        AuthProvider provider = jwtUtil.getProviderFromToken(token); // 소셜 정보 추출
 
         if (campusId == null) {
             throw new IllegalArgumentException("유효하지 않은 회원가입 토큰입니다.");
@@ -249,7 +249,7 @@ public class AuthServiceImpl implements AuthService {
             throw new IllegalArgumentException("이미 사용 중인 닉네임입니다.");
         }
 
-        // 💡 [핵심 방어 로직] 일반 가입(LOCAL)인데 비밀번호가 없으면 예외 발생! (소셜은 통과)
+        // 일반 가입(LOCAL)인데 비밀번호가 없으면 예외 (소셜은 통과)
         if (provider == AuthProvider.LOCAL && (dto.password() == null || dto.password().isBlank())) {
             throw new IllegalArgumentException("일반 이메일 회원가입은 비밀번호 설정이 필수입니다.");
         }
@@ -283,7 +283,7 @@ public class AuthServiceImpl implements AuthService {
         }
         String email = jwtUtil.getEmailFromToken(token);
         Long campusId = jwtUtil.getCampusIdFromToken(token);
-        AuthProvider provider = jwtUtil.getProviderFromToken(token); // 💡 소셜 정보 추출
+        AuthProvider provider = jwtUtil.getProviderFromToken(token); // 소셜 정보 추출
         String providerId = jwtUtil.getProviderIdFromToken(token);
 
         if (campusId == null) {
@@ -315,7 +315,7 @@ public class AuthServiceImpl implements AuthService {
                 throw new IllegalArgumentException("이미 가입된 활성 계정입니다.");
             }
             
-            // 💡 [안전 장치] 탈퇴 유저를 부활시킬 때, 다른 수단(예: 카카오 탈퇴자가 구글로 재가입 시도)이면 차단
+            // 탈퇴 유저를 부활시킬 때, 다른 수단(예: 카카오 탈퇴자가 구글로 재가입 시도)이면 차단
             if (userToRevive.getProvider() != provider) {
                 String providerName = userToRevive.getProvider() == AuthProvider.LOCAL ? "이메일" : userToRevive.getProvider().name();
                 throw new IllegalArgumentException("해당 계정은 [" + providerName + "] 수단으로 연결되어 있습니다. 기존 방식으로 재가입해 주세요.");
@@ -345,7 +345,7 @@ public class AuthServiceImpl implements AuthService {
                     .entranceYear(entranceYear)
                     .grade(grade)
                     .enrollmentStatus(status)
-                    .provider(provider) // 💡 소셜 정보 주입
+                    .provider(provider) // 소셜 정보 주입
                     .providerId(providerId)
                     .build();
             savedUser = userRepository.save(newUser);
@@ -401,7 +401,7 @@ public class AuthServiceImpl implements AuthService {
              throw new IllegalArgumentException("탈퇴한 계정입니다.");
         }
 
-        // 💡 [안전 장치] 소셜 유저가 일반 이메일 화면에서 로그인을 시도할 경우 명확한 에러 반환
+        // 소셜 유저가 일반 이메일 화면에서 로그인을 시도할 경우 명확한 에러 반환
         if (user.getProvider() != AuthProvider.LOCAL) {
             throw new IllegalArgumentException("해당 계정은 [" + user.getProvider() + "] 소셜 로그인으로 연결되어 있습니다. 소셜 로그인 버튼을 이용해 주세요.");
         }
@@ -464,7 +464,7 @@ public class AuthServiceImpl implements AuthService {
             throw new IllegalArgumentException("이미 탈퇴한 계정입니다.");
         }
 
-        // 💡 [안전 장치] 소셜 유저는 비밀번호 찾기 기능 이용 불가
+        // 소셜 유저는 비밀번호 찾기 기능 이용 불가
         if (user.getProvider() != AuthProvider.LOCAL) {
             throw new IllegalArgumentException("해당 계정은 [" + user.getProvider() + "] 소셜 로그인 전용 계정으로, 비밀번호 재설정이 불가능합니다.");
         }

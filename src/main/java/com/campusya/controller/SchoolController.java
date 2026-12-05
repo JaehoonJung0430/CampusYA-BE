@@ -26,9 +26,8 @@ public class SchoolController {
     @ApiResponse(responseCode = "200", description = "검색 성공")
     @GetMapping("/schools")
     public ResponseEntity<List<SchoolResponseDto>> searchSchools(
-            @RequestParam String query // 👈 파라미터 이름을 'name'에서 'query'로 수정
+            @RequestParam String query
     ) {
-        // 👇 호출하는 메소드 이름을 'searchSchools'로 수정
         return ResponseEntity.ok(schoolService.searchSchools(query));
     }
 
@@ -38,7 +37,6 @@ public class SchoolController {
     public ResponseEntity<List<CampusResponseDto>> getCampusesBySchool(
             @PathVariable Long schoolId
     ) {
-        // 👇 호출하는 메소드 이름을 'getCampuses'로 수정
         return ResponseEntity.ok(schoolService.getCampuses(schoolId));
     }
 
@@ -48,9 +46,8 @@ public class SchoolController {
     @GetMapping("/campuses/{campusId}/departments")
     public ResponseEntity<List<DepartmentResponseDto>> getDepartmentsByCampus(
             @PathVariable Long campusId,
-            @RequestParam(required = false) String query // 👈 파라미터를 'MajorType'에서 'String query'로 수정
+            @RequestParam(required = false) String query
     ) {
-        // 👇 호출하는 메소드 이름을 'getDepartments'로 수정
         return ResponseEntity.ok(schoolService.getDepartments(campusId, query));
     }
 }

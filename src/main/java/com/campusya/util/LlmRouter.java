@@ -84,7 +84,7 @@ public class LlmRouter {
 
             // 라우터 시작 로깅
             if (log.isDebugEnabled()) {
-                log.debug("🚦 [LlmRouter] 질문 라우팅 시작 | Question: {}", question);
+                log.debug("[LlmRouter] 질문 라우팅 시작 | Question: {}", question);
             }
 
             // 네트워크 호출 시간 측정
@@ -101,7 +101,7 @@ public class LlmRouter {
             if (log.isDebugEnabled()) {
                 log.debug("⏱️ [LlmRouter Latency 분리 측정] Gemini API Network: {} ms | JSON Parsing Overhead: {} ms", apiCallLatency, parseLatency);
                 
-                log.debug("🎯 [LlmRouter] 라우팅 결과:\n - 검색필요(needsSearch): {}\n - 대상(intents): {}\n - Vector검색어: {}\n - GIN키워드: {}", 
+                log.debug("[LlmRouter] 라우팅 결과:\n - 검색필요(needsSearch): {}\n - 대상(intents): {}\n - Vector검색어: {}\n - GIN키워드: {}", 
                         routingResponse.needsSearch(), routingResponse.intents(), routingResponse.searchQueries(), routingResponse.keywords());
             }
 

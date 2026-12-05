@@ -45,7 +45,7 @@ public record CommentResponseDto(
                                           Map<Long, Integer> anonymousUserMap,
                                           User currentUser, 
                                           Set<Long> likedCommentIds,
-                                          String parentAuthorNickname // 👈 7번째 인자
+                                          String parentAuthorNickname
     ) {
         boolean isMine = currentUser != null && comment.getUser().getId().equals(currentUser.getId());
         boolean isLiked = likedCommentIds != null && likedCommentIds.contains(comment.getId());
@@ -108,7 +108,7 @@ public record CommentResponseDto(
 
     // 2. '내 댓글 목록'용 from
     public static CommentResponseDto from(Comment comment) {
-        // 👇 [수정] 7번째 인자로 null을 전달하여 컴파일 에러 해결
+        // 부모 댓글 작성자 닉네임 없음
         return from(comment, new ArrayList<>(), -1L, Map.of(), comment.getUser(), Set.of(), null);
     }
 }

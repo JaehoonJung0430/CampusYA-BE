@@ -70,7 +70,7 @@ public class Petition extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String answerContent;
 
-    // --- [추가] 답변 상세 정보 (책임 소재 및 이력 관리) ---
+    // --- 답변 상세 정보 (책임 소재 및 이력 관리) ---
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "answerer_id")
     private User answerer; // 답변을 작성한 관리자/학생회 계정

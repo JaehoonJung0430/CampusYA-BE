@@ -17,7 +17,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 이메일로 사용자를 찾는 메소드 (로그인 시 사용 - 기존 유지)
     Optional<User> findByEmail(String email);
 
-    // [신규 추가] 비동기 처리 시 세션 끊김 방지를 위해 캠퍼스와 학교 정보를 한 번에 가져오는 메서드
+    // 비동기 처리 시 세션 끊김 방지를 위해 캠퍼스와 학교 정보를 한 번에 가져오는 메서드
     @Query("SELECT u FROM User u " +
            "JOIN FETCH u.campus c " +
            "JOIN FETCH c.school s " +
@@ -46,6 +46,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("emailPrefix") String emailPrefix
     );
 
-    // 💡 [신규 추가] 소셜 제공자와 고유 식별자로 유저를 조회하는 쿼리 (소셜 로그인 판별 시 사용)
+    // 소셜 제공자와 고유 식별자로 유저를 조회하는 쿼리 (소셜 로그인 판별 시 사용)
     Optional<User> findByProviderAndProviderId(AuthProvider provider, String providerId);
 }

@@ -35,7 +35,7 @@ public class S3UploadService {
     @Value("${CLOUD_AWS_S3_PRIVATE_BUCKET}")
     private String privateBucketName;
 
-    // 👇 [핵심] R2 조회용 퍼블릭 도메인 주입
+    // R2 조회용 퍼블릭 도메인 주입
     @Value("${R2_PUBLIC_DOMAIN}")
     private String r2PublicDomain;
 
@@ -66,7 +66,7 @@ public class S3UploadService {
         // 3. 업로드 실행
         s3Client.putObject(putObjectRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
 
-        // 4. [변경] R2 Public URL 직접 생성하여 반환
+        // 4. R2 Public URL 직접 생성하여 반환
         // 예: https://pub-xxxxxx.r2.dev/profile/image.jpg
         String fileUrl = r2PublicDomain + "/" + fileName;
         

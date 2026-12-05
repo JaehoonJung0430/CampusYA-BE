@@ -1,7 +1,7 @@
 package com.campusya.dto.ai;
 
 import com.campusya.domain.ai.AiChatRoom;
-import com.campusya.domain.enums.AiSourceType; // 👈 추가
+import com.campusya.domain.enums.AiSourceType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
@@ -14,7 +14,7 @@ public record AiChatRoomDetailResponseDto(
         String characterName,
         String characterImageUrl,
 
-        // 👇 [신규] 원본 소스 연결 정보
+        // 원본 소스 연결 정보
         @Schema(description = "연결된 원본 소스 타입 (없으면 null)", example = "NOTICE")
         AiSourceType sourceType,
 
@@ -29,8 +29,8 @@ public record AiChatRoomDetailResponseDto(
                 .characterId(room.getCharacter().getId())
                 .characterName(room.getCharacter().getName())
                 .characterImageUrl(room.getCharacter().getSelectionImageUrl()) // AI 화면용 이미지
-                .sourceType(room.getSourceType()) // 👈 매핑
-                .sourceId(room.getSourceId())     // 👈 매핑
+                .sourceType(room.getSourceType())
+                .sourceId(room.getSourceId())
                 .build();
     }
 }

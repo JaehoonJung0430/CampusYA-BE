@@ -24,7 +24,7 @@ public class V2PostController {
 
     @Operation(summary = "게시판별 게시글 목록 조회",
                description = "특정 캠퍼스의 단일 게시판 게시글 목록을 조회합니다. 정렬 기능을 제공합니다.\n" +
-                             "🚨 **주의:** 외부인은 목록만 볼 수 있으며, 내 좋아요/스크랩 여부(isLiked, isScrapped)는 false로 반환됩니다.")
+                             "**주의:** 외부인은 목록만 볼 수 있으며, 내 좋아요/스크랩 여부(isLiked, isScrapped)는 false로 반환됩니다.")
     @GetMapping("/boards/{boardId}/posts")
     public ResponseEntity<Page<PostListResponseDto>> getPostsByBoard(
             @Parameter(description = "조회할 캠퍼스 ID", example = "1") @PathVariable Long campusId,
@@ -74,7 +74,7 @@ public class V2PostController {
     }
 
     /*
-     * 🚨 [기획/보안 정책] 외부인(비로그인) 게시글 상세 조회 및 상호작용 기능 차단
+     * [기획/보안 정책] 외부인(비로그인) 게시글 상세 조회 및 상호작용 기능 차단
      * 게시글 본문, 댓글, 스크랩, 글쓰기, 수정, 삭제 등의 기능은 로그인한 유저(V1 API)만 접근 가능합니다.
      * @Operation(summary = "게시글 상세 조회 (정책상 비활성화)", description = "특정 게시글의 상세 내용을 조회합니다.")
      * @GetMapping("/posts/{postId}")

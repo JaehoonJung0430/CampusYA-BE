@@ -21,11 +21,11 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate; // 🔴 [추가]
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture; // 🔴 [추가]
+import java.util.concurrent.CompletableFuture;
 
 @Slf4j 
 @Service
@@ -41,7 +41,7 @@ public class LikeServiceImpl implements LikeService {
     
     private final AiService aiService; 
     private final DocumentChunkRepository documentChunkRepository; 
-    private final TransactionTemplate transactionTemplate; // 🔴 [신규 주입] 백그라운드 독립 트랜잭션용
+    private final TransactionTemplate transactionTemplate; // 백그라운드 독립 트랜잭션용
 
     // --- Helper: 현재 로그인 유저 조회 ---
     private User getCurrentUser() {
@@ -119,7 +119,7 @@ public class LikeServiceImpl implements LikeService {
                 .build();
     }
 
-    // 🔴 [수정] 응답 지연 및 트랜잭션 롤백 방지를 위한 비동기 처리
+    // 응답 지연 및 트랜잭션 롤백 방지를 위한 비동기 처리
     private void checkAndGenerateEmbedding(Post post) {
         // 1. 빠른 조건 검사 (메인 스레드)
         if (post.getLikeCount() >= 10 || post.getScrapCount() >= 5) {
@@ -135,7 +135,7 @@ public class LikeServiceImpl implements LikeService {
             final Long campusId = post.getBoard().getCampus().getId();
             
             if (log.isDebugEnabled()) {
-                log.debug("🚀 [LikeService] Triggering async Chunk embeddings for Hot Post ID: {}", postId);
+                log.debug("[LikeService] Triggering async Chunk embeddings for Hot Post ID: {}", postId);
             }
             
             // 2. 완벽하게 격리된 백그라운드 스레드 & 트랜잭션 실행
@@ -162,10 +162,10 @@ public class LikeServiceImpl implements LikeService {
                             }
                         }
                         if (log.isDebugEnabled()) {
-                            log.debug("✅ [LikeService] Async Chunk Embeddings saved successfully!");
+                            log.debug("[LikeService] Async Chunk Embeddings saved successfully!");
                         }
                     } catch (Exception e) {
-                        log.error("❌ [LikeService] Async Chunk Embedding failed", e);
+                        log.error("[LikeService] Async Chunk Embedding failed", e);
                         status.setRollbackOnly(); // 백그라운드 트랜잭션만 안전하게 롤백
                     }
                     return null;

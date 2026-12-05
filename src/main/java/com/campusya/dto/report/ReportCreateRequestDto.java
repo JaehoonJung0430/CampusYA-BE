@@ -1,7 +1,7 @@
 package com.campusya.dto.report;
 
 import com.campusya.domain.enums.ReportTargetType;
-import io.swagger.v3.oas.annotations.media.Schema; // 👈 임포트
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 

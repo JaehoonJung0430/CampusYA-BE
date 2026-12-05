@@ -59,7 +59,7 @@ public class PostServiceImpl implements PostService {
     private final PostLikeRepository postLikeRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final PostScrapRepository postScrapRepository;
-    private final DocumentChunkRepository documentChunkRepository; // 🔴 신규 주입
+    private final DocumentChunkRepository documentChunkRepository;
     private final AiService aiService;
 
     // ... (Helper 메서드 및 조회 로직들은 100% 동일하게 유지됨) ...
@@ -93,7 +93,7 @@ public class PostServiceImpl implements PostService {
         Long userCampusId = user.getCampus().getId();
         List<Long> targetCampusIds = Collections.singletonList(userCampusId);
         
-        // 👇 [수정됨] Entity 전체가 아닌 DTO로 직접 페이징하여 받아옴
+        // Entity 전체가 아닌 DTO로 직접 페이징하여 받아옴
         Page<PostListResponseDto> dtos;
 
         if (boardId != null) {
@@ -116,7 +116,7 @@ public class PostServiceImpl implements PostService {
         return attachStatusToDto(dtos, user);
     }
 
-    // 👇 [신규 추가] 이미 변환된 DTO 리스트에 유저의 좋아요/스크랩 상태만 덧씌우는 메서드
+    // 이미 변환된 DTO 리스트에 유저의 좋아요/스크랩 상태만 덧씌우는 메서드
     private Page<PostListResponseDto> attachStatusToDto(Page<PostListResponseDto> dtos, User user) {
         Set<Long> likedPostIds = new HashSet<>(postLikeRepository.findLikedPostIdsByUser(user));
         Set<Long> scrappedPostIds = new HashSet<>(postScrapRepository.findScrappedPostIdsByUser(user));
@@ -219,7 +219,7 @@ public class PostServiceImpl implements PostService {
     @Override
     public Page<PostListResponseDto> getHotPosts(Pageable pageable) {
         User user = getCurrentUser();
-        // 👇 [수정됨] DTO Projection 쿼리 호출 및 최적화된 상태 부착 로직 적용
+        // DTO Projection으로 조회한 뒤 좋아요/스크랩 상태를 붙인다
         Page<PostListResponseDto> dtos = postRepository.findDtoHotPosts(10, pageable);
         return attachStatusToDto(dtos, user);
     }
@@ -254,7 +254,7 @@ public class PostServiceImpl implements PostService {
         return ScrapResponseDto.builder().scrapCount(updatedPost.getScrapCount()).isScrapped(isScrapped).build();
     }
 
-    // 🔴 [핵심 변경] 원본 Entity의 embedding 대신 Chunking 후 별도 DB 저장
+    // Entity에 embedding을 두지 않고 청크로 나눠 별도 테이블에 저장
     @Transactional
     public void checkAndGenerateEmbedding(Post post) {
         if (documentChunkRepository.existsBySourceTypeAndSourceId(AiSourceType.POST, post.getId())) return;

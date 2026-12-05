@@ -60,7 +60,7 @@ public class AiController {
 
     @Operation(summary = "[V2] AI와 대화하기 (SSE 스트리밍 & 동적 출처 렌더링)", 
                description = """
-                       **🚨 [프론트엔드 필독] 스트리밍 통신 및 출처 표기 가이드 🚨**
+                       **[프론트엔드 필독] 스트리밍 통신 및 출처 표기 가이드**
                        
                        이 API는 `SseEmitter`를 통해 응답을 잘게 쪼개서 실시간으로 내려줍니다.
                        Fetch API 등을 사용하여 응답 스트림을 구독해야 합니다.
@@ -90,7 +90,7 @@ public class AiController {
                        
                        ---
                        
-                       ### 3. 🎯 핵심: 출처 번호 동적 렌더링 (1, 2, 4 -> ①, ②, ③)
+                       ### 3. 핵심: 출처 번호 동적 렌더링 (1, 2, 4 -> ①, ②, ③)
                        AI는 검색된 5개의 소스 중 3번을 안 쓰고 1, 2, 4번만 참고할 수 있습니다. 
                        유저 화면에 [1], [2], [4]로 이빨 빠진 번호가 나오지 않게 하려면 프론트엔드에서 **가로채기(Interceptor)**를 해야 합니다.
                        
@@ -106,7 +106,7 @@ public class AiController {
                             새 번호를 따지 않고, `citationMap[X]`에 저장된 번호로 다시 뱃지를 그립니다.
                             하단 리스트에는 이미 있으므로 추가하지 않습니다.
                        
-                       이렇게 하면 AI가 어떤 문서를 건너뛰더라도, 유저 화면에는 항상 **①, ②, ③...** 순서대로 완벽하게 정렬된 출처가 보입니다!
+                       AI가 중간 문서를 건너뛰어도 화면에는 **①, ②, ③...** 순서로 출처가 표시됩니다.
                        """)
     @PostMapping(value = "/v2/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamChat(@Validated @RequestBody AiStreamRequestDto dto, 
@@ -138,7 +138,7 @@ public class AiController {
                description = """
                        AI의 답변 메시지(messageId)에 대해 사용자가 남긴 평가(좋아요/싫어요)를 저장합니다.
                        
-                       **🚨 [프론트엔드 구현 가이드 - 필독] 🚨**
+                       **[프론트엔드 구현 가이드 - 필독]**
                        프론트엔드는 이 API 하나로 '생성'과 '수정(덮어쓰기)'을 모두 처리합니다. (UPSERT 방식)
                        
                        ---
@@ -210,7 +210,7 @@ public class AiController {
                description = """
                        사용자가 AI 채팅 화면에서 수행한 특정 행동(출처 링크 클릭, 더보기 펼침, 텍스트 복사 등)을 연구 목적으로 비동기 로깅합니다.
                        
-                       **🚨 [프론트엔드 구현 가이드 - 필독] 🚨**
+                       **[프론트엔드 구현 가이드 - 필독]**
                        이 API는 사용자 경험에 지장을 주지 않도록 **비동기(Fire and Forget)**로 호출해주세요. (응답을 기다리지 않음)
                        
                        ---

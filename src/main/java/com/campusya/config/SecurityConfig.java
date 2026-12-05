@@ -40,10 +40,10 @@ public class SecurityConfig {
                 "http://localhost:*",            // 로컬 개발
                 "https://localhost:*",
                 "http://127.0.0.1:*",            // 로컬 개발
-                "https://campusya.pages.dev",    // [추가] Cloudflare Pages 기본 주소
-                "https://campusya.kr",           // [추가] 메인 도메인
-                "https://www.campusya.kr",        // [추가] www 서브 도메인
-                // 🚀 TODO: 런칭 시 보안을 위해 삭제 검토 (-Railway- lightsail Swagger 접근용)
+                "https://campusya.pages.dev",    // Cloudflare Pages 기본 주소
+                "https://campusya.kr",           // 메인 도메인
+                "https://www.campusya.kr",        // www 서브 도메인
+                // TODO: 런칭 시 보안을 위해 삭제 검토 (-Railway- lightsail Swagger 접근용)
                 // "https://campusya-be-production.up.railway.app"
                 "https://api.campusya.kr"
         ));

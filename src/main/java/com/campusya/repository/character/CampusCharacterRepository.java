@@ -11,7 +11,7 @@ public interface CampusCharacterRepository extends JpaRepository<CampusCharacter
     
     List<CampusCharacter> findAllByCampusId(Long campusId);
 
-    // 👇 [수정] Character의 필드가 아니라 CampusCharacter 자신의 필드를 조회
+    // Character가 아닌 CampusCharacter의 필드로 조회
     Optional<CampusCharacter> findFirstByCampusIdAndIsDefaultTrue(Long campusId);
     
     Optional<CampusCharacter> findFirstByCampusId(Long campusId);

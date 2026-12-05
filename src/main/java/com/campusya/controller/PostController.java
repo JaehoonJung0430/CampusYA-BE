@@ -44,7 +44,6 @@ public class PostController {
             @PathVariable Long boardId,
             @RequestParam(required = false) String query,
             
-            // 👇 [수정] Enum 정렬 적용
             @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
             @RequestParam(defaultValue = "0") int page,
             
@@ -72,7 +71,6 @@ public class PostController {
     public ResponseEntity<Page<PostListResponseDto>> getAllPosts(
             @RequestParam(required = false) String query,
 
-            // 👇 [수정] Enum 정렬 적용
             @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
             @RequestParam(defaultValue = "0") int page,
             
@@ -131,7 +129,7 @@ public class PostController {
             @ApiResponse(responseCode = "403", description = "수정 권한 없음 (본인 글 아님)", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class))),
             @ApiResponse(responseCode = "404", description = "존재하지 않는 게시글", content = @Content(schema = @Schema(implementation = ErrorResponseDto.class)))
     })
-    @PatchMapping("/posts/{postId}") // 👈 [수정됨] 경로를 /posts/{postId}로 명확히 지정하여 405 에러 해결
+    @PatchMapping("/posts/{postId}")
     public ResponseEntity<PostDetailResponseDto> updatePost(
             @Parameter(description = "수정할 게시글의 ID") @PathVariable Long postId,
             @RequestBody @Validated PostUpdateRequestDto dto
@@ -146,7 +144,7 @@ public class PostController {
         return ResponseEntity.ok().build();
     }
 
-    // 🔴 [수정] 인기글 조회 (정렬 파라미터 통일)
+    // 인기글 조회
     @Operation(summary = "인기글 목록 조회", description = "좋아요 10개 이상인 게시글을 조회합니다.")
     @GetMapping("/posts/hot")
     public ResponseEntity<Page<PostListResponseDto>> getHotPosts(
@@ -161,7 +159,7 @@ public class PostController {
         return ResponseEntity.ok(postService.getHotPosts(pageable));
     }
 
-    // 👇 [신규] 게시글 스크랩 토글
+    // 게시글 스크랩 토글
     @Operation(summary = "게시글 스크랩 토글", description = "특정 게시글을 스크랩(보관)하거나 취소합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "토글 성공", content = @Content(schema = @Schema(implementation = ScrapResponseDto.class))),

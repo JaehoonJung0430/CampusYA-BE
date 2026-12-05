@@ -179,7 +179,7 @@ public class User extends BaseEntity {
         this.profileImageUrl = profileImageUrl;
     }
 
-    // 💡 [신규] 학생증 이미지 경로를 갱신하는 비즈니스 로직
+    // 학생증 이미지 경로를 갱신하는 비즈니스 로직
     public void updateStudentIdImage(String studentIdImageUrl) {
         this.studentIdImageUrl = studentIdImageUrl;
     }

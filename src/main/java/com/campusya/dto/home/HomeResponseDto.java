@@ -3,7 +3,7 @@ package com.campusya.dto.home;
 import com.campusya.dto.board.BoardResponseDto;
 import com.campusya.dto.notice.NoticeListResponseDto;
 import com.campusya.dto.user.UserResponseDto;
-import io.swagger.v3.oas.annotations.media.Schema; // 👈 임포트
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
 import java.util.List;

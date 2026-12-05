@@ -29,7 +29,7 @@ public record PostListResponseDto(
         @Schema(description = "내가 스크랩했는지 여부") boolean isScrapped,
         @Schema(description = "메타데이터 (JSON)") Map<String, Object> metadata
 ) {
-    // 👇 [신규 추가] JPA Projection용 생성자
+    // JPA Projection용 생성자
     public PostListResponseDto(
             Long postId, Long boardId, String boardName, String title, String content,
             String authorNickname, String authorProfileImageUrl, Boolean isAnonymous,
@@ -55,7 +55,7 @@ public record PostListResponseDto(
         );
     }
 
-    // 👇 [기존 코드 복구] UserServiceImpl 등에서 여전히 사용 중인 기존 from 메서드
+    // UserServiceImpl 등에서 여전히 사용 중인 기존 from 메서드
     public static PostListResponseDto from(Post post, boolean isLiked, boolean isScrapped) {
         String cleanedContent = post.getContent().replaceAll("\\s+", " ").trim();
         String preview = cleanedContent.length() > 50 ? cleanedContent.substring(0, 50) + "..." : cleanedContent;

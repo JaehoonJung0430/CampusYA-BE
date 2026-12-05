@@ -17,15 +17,12 @@ public record AdditionalInfoRequestDto(
         UserType userType,
 
         @Schema(description = "입학년도 (학생 타입이 아닐 경우 null)", example = "2023")
-        // 👈 [수정] @NotNull 제거
         Integer entranceYear,
         
         @Schema(description = "현재 학년 (학생 타입이 아니거나 졸업생일 경우 null)", example = "2")
-        // 👈 [수정] @NotNull 제거
         Integer grade,
 
         @Schema(description = "재학 상태 (학생 타입이 아닐 경우 null)", example = "ENROLLED")
-        // 👈 [수정] @NotNull 제거
         EnrollmentStatus enrollmentStatus,
 
         @Schema(description = "학과 목록 (최소 1개 이상)")

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 import com.campusya.domain.character.Character;
 import com.campusya.domain.enums.CharacterImageType;
 
-import java.util.List; // 👈 [신규]
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -17,7 +17,7 @@ public interface CharacterImageRepository extends JpaRepository<CharacterImage, 
     Optional<CharacterImage> findFirstByCharacterAndTypeOrderByIdAsc(Character character, CharacterImageType type);
 
     /**
-     * [신규] 특정 캐릭터와 타입에 맞는 '모든' 이미지 리스트를 조회합니다.
+     * 특정 캐릭터와 타입에 맞는 '모든' 이미지 리스트를 조회합니다.
      */
     List<CharacterImage> findAllByCharacterAndType(Character character, CharacterImageType type);
 }

@@ -52,7 +52,7 @@ public class AiGenerationLog {
     
     private String ragStrategy;
 
-    // 👇 [수정됨] Hibernate 6 최신 규격에 맞춰 String을 JSONB로 자동 직렬화/역직렬화 하도록 지정
+    // String을 JSONB 컬럼에 저장 (Hibernate 6)
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private String retrievedSources;

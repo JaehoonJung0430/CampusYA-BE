@@ -38,7 +38,7 @@ public record ReportReasonResponseDto(
                 .reasonId(entity.getId())
                 .content(entity.getReasonName())
                 .targetType(entity.getTargetType())
-                .subReasons(subReasonsDto) // [추가] 하위 사유 리스트
+                .subReasons(subReasonsDto) // 하위 사유 리스트
                 .build();
     }
 }

@@ -10,7 +10,7 @@ import jakarta.validation.constraints.NotNull;
 public record EmailSendRequestDto(
         @NotBlank(message = "이메일은 필수입니다.")
         @Email(message = "유효한 이메일 형식이 아닙니다.")
-        @Schema(description = "인증번호를 받을 학교 이메일", example = "example@g.hongik.ac.kr") // 👈 [수정]
+        @Schema(description = "인증번호를 받을 학교 이메일", example = "example@g.hongik.ac.kr")
         String email,
 
         @NotNull(message = "캠퍼스 ID는 필수입니다.")

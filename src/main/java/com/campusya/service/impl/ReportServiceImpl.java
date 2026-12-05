@@ -49,7 +49,7 @@ public class ReportServiceImpl implements ReportService {
     public List<ReportReasonResponseDto> getReportReasons(ReportTargetType targetType) {
         List<ReportReason> reasons;
 
-        // 👇 [수정] 대분류(level=1)만 조회하도록 변경
+        // 대분류(level=1)만 조회
         // 하위 소분류(level=2)는 DTO의 from() 메서드 내부에서 지연 로딩(Lazy Loading)으로 가져와 트리를 구성합니다.
         if (targetType != null) {
             reasons = reportReasonRepository.findAllByTargetTypeAndLevelAndIsActiveTrue(targetType, 1);
@@ -78,7 +78,7 @@ public class ReportServiceImpl implements ReportService {
         ReportReason reason = reportReasonRepository.findById(dto.reasonId())
                 .orElseThrow(() -> new IllegalArgumentException("신고 사유를 찾을 수 없습니다."));
 
-        // 👇 [추가] 3-1. AI_RESPONSE 신고 시 2-Depth(소분류) 유효성 검사 로직
+        // 3-1. AI_RESPONSE 신고 시 2-Depth(소분류) 유효성 검사 로직
         if (dto.targetType() == ReportTargetType.AI_RESPONSE) {
             // "그냥 별로예요"는 예외적으로 하위 소분류가 없으므로 1-Depth 그대로 통과시킵니다.
             boolean isJustBad = "그냥 별로예요".equals(reason.getReasonName());
@@ -118,11 +118,11 @@ public class ReportServiceImpl implements ReportService {
             AiChatMessage message = aiChatMessageRepository.findById(dto.targetId())
                     .orElseThrow(() -> new IllegalArgumentException("신고할 AI 대화 내용을 찾을 수 없습니다."));
             
-            // 🚨 [보안] 본인의 AI 대화만 신고 가능 (프라이버시 보호)
+            // 본인의 AI 대화만 신고 가능 (프라이버시 보호)
             if (!message.getChatRoom().getUser().getId().equals(reporter.getId())) {
                 throw new AccessDeniedException("본인의 AI 대화 내용만 신고할 수 있습니다.");
             }
-            // 💡 [연구용 데이터 기록 포인트]
+            // [연구용 데이터 기록 포인트]
             // report 엔티티의 target_id로 message_id가 저장됩니다. 
             // 향후 분석 시 ai_generation_log와 JOIN하여 모델/프롬프트 메타데이터를 완벽히 추적할 수 있습니다.
 

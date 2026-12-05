@@ -33,7 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null && jwtUtil.validateToken(token)) {
             String email = jwtUtil.getEmailFromToken(token);
             
-            // [최적화] 매 요청마다 DB를 조회하던 userDetailsService.loadUserByUsername 제거
+            // 매 요청마다 DB를 조회하던 userDetailsService.loadUserByUsername 제거
             // Stateless 인증의 장점을 살려 토큰 정보만으로 임시 UserDetails 생성
             // 실제 유저 엔티티는 비즈니스 로직(Service)에서 필요할 때만 조회함
             UserDetails userDetails = new User(email, "", Collections.emptyList());

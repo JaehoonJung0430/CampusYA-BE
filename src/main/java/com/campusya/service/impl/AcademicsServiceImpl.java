@@ -38,7 +38,7 @@ public class AcademicsServiceImpl implements AcademicsService {
         // 1. 학기 조회 및 정렬 (ETC 학기 맨 뒤로)
         List<Semester> semesters = semesterRepository.findAllByUserWithCourses(user);
         
-        // [수정] 백엔드 정렬 로직 추가: Grade가 0(ETC)이면 999로 취급하여 맨 뒤로 보냄
+        // Grade가 0(ETC)이면 999로 취급해 맨 뒤로 보냄
         List<SemesterResponseDto> sortedSemesters = semesters.stream()
                 .sorted(Comparator.comparingInt((Semester s) -> s.getGrade() == 0 ? 999 : s.getGrade())
                         .thenComparing(Semester::getTerm))

@@ -5,7 +5,7 @@
 
 ---
 
-## 🎯 파이프라인 5단계 개요
+## 파이프라인 5단계 개요
 
 ```
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
@@ -88,7 +88,7 @@
 
 ---
 
-## 📊 각 단계의 상세 분석
+## 각 단계의 상세 분석
 
 ### STAGE 1: ROUTING (라우팅)
 
@@ -156,7 +156,7 @@ def determine_intents(question, history):
     
     return intents
 
-# STEP 3: searchQueries 생성 (⭐ 중요)
+# STEP 3: searchQueries 생성 (중요)
 def generate_search_queries(question, history, intents):
     queries = []
     
@@ -553,7 +553,7 @@ AiServiceImpl.java → streamChat() 메서드
 
 ---
 
-## 📊 파이프라인 상호작용도
+## 파이프라인 상호작용도
 
 ```
                 ┌─────────────────────┐
@@ -622,7 +622,7 @@ AiServiceImpl.java → streamChat() 메서드
 
 ---
 
-## 🔀 조건부 흐름
+## 조건부 흐름
 
 ### Flow #1: 문서를 보고 있는 상태
 
@@ -669,7 +669,7 @@ API 호출 시 forceSearch=true
 
 ---
 
-## 💾 데이터 저장 타이밍
+## 데이터 저장 타이밍
 
 ```
 ① 사용자 메시지 저장
@@ -688,7 +688,7 @@ API 호출 시 forceSearch=true
 
 ---
 
-## 🎓 다음 거절 학습
+## 다음 거절 학습
 
 더 깊이 있는 이해:
 

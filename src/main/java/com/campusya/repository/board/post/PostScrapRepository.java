@@ -20,7 +20,7 @@ public interface PostScrapRepository extends JpaRepository<PostScrap, Long> {
     
     boolean existsByPostAndUser(Post post, User user);
 
-    // [복구] 내가 스크랩한 글 목록 조회 (Page<Post> 반환)
+    // 내가 스크랩한 글 목록 조회 (Page<Post> 반환)
     @Query("SELECT ps.post FROM PostScrap ps WHERE ps.user = :user ORDER BY ps.createdAt DESC")
     Page<Post> findScrappedPostsByUser(@Param("user") User user, Pageable pageable);
 

@@ -1,6 +1,6 @@
 package com.campusya.dto.petition;
 
-import com.campusya.domain.enums.PetitionCategory; // 👈 Enum 임포트
+import com.campusya.domain.enums.PetitionCategory;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

@@ -44,7 +44,7 @@ public class CommentServiceImpl implements CommentService {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("게시글을 찾을 수 없습니다."));
 
-        // 🚨 [보안 추가] 타 캠퍼스 게시글에 댓글 작성 차단
+        // 타 캠퍼스 게시글에 댓글 작성 차단
         if (!post.getBoard().getCampus().getId().equals(user.getCampus().getId())) {
             throw new AccessDeniedException("타 캠퍼스 게시글에는 댓글을 작성할 수 없습니다.");
         }
@@ -95,7 +95,7 @@ public class CommentServiceImpl implements CommentService {
         Comment savedComment = commentRepository.save(newComment);
         post.increaseCommentCount();
 
-        // 👇 [추가] 부모 닉네임 계산 로직
+        // 부모 닉네임 계산 로직
         String parentNickname = null;
         if (parentComment != null) {
             if (parentComment.getIsDeleted() || parentComment.getIsHidden()) {
@@ -115,7 +115,6 @@ public class CommentServiceImpl implements CommentService {
             }
         }
 
-        // 👇 [수정] 인자 7개 전달
         return CommentResponseDto.from(
                 savedComment, 
                 new ArrayList<>(), 
@@ -123,7 +122,7 @@ public class CommentServiceImpl implements CommentService {
                 anonymousUserMap,
                 user, 
                 Collections.emptySet(),
-                parentNickname // 👈 전달
+                parentNickname
         );
     }
 

@@ -17,6 +17,6 @@ public record PostCreateRequestDto(
         boolean isAnonymous,
 
         @Schema(description = "추가 메타데이터 (맛집 평점, 위치 등)", example = "{\"rating\": 5, \"location\": \"정문\"}")
-        Map<String, Object> metadata // 👈 [추가] JSON 그대로 받음
+        Map<String, Object> metadata // JSON 그대로 받음
 ) {
 }

@@ -8,7 +8,7 @@ import lombok.Getter;
 import java.time.LocalDateTime;
 
 /**
- * [최적화] 청원 목록 조회 전용 DTO
+ * 청원 목록 조회 전용 DTO
  * * 데이터베이스에서 Entity 전체를 가져오지 않고 (Over-fetching 방지)
  * 목록 화면에 딱 필요한 필드와 썸네일 URL, 미리보기만 매핑하여 메모리 사용량을 최소화합니다.
  */

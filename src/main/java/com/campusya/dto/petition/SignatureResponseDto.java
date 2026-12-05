@@ -5,7 +5,7 @@ import lombok.Builder;
 
 import java.time.LocalDateTime;
 
-// 👇 [신규] 서명 목록 반환용 DTO
+// 서명 목록 반환용 DTO
 @Builder
 public record SignatureResponseDto(
         @Schema(description = "서명 고유 ID", example = "101")

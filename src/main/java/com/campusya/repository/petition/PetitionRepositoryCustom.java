@@ -10,7 +10,7 @@ import java.util.List;
 
 public interface PetitionRepositoryCustom {
     /**
-     * [최적화] QueryDSL 기반 동적 필터링 및 DTO 프로젝션 조회
+     * QueryDSL 기반 동적 필터링 및 DTO 프로젝션 조회
      */
     Page<PetitionListQueryDto> searchPetitionsOptimized(
             List<Long> campusIds,

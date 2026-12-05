@@ -473,8 +473,8 @@ public class AiServiceImpl implements AiService {
                              " 2. Retrieval (DB + Re-ranking)  : {} ms\n" +
                              " 3. LLM Generation (Streaming)   : {} ms\n" +
                              "----------------------------------------------------------\n" +
-                             " ⚡ Time To First Token (TTFT)   : {} ms (사용자 대기 시간)\n" +
-                             " 🎯 Total Pipeline Time          : {} ms (스트리밍 완료 시간)\n" +
+                             " Time To First Token (TTFT)      : {} ms (사용자 대기 시간)\n" +
+                             " Total Pipeline Time             : {} ms (스트리밍 완료 시간)\n" +
                              "==========================================================",
                              routerLatency, retrievalLatencyMs, chatLatencyMs, ttftMs, totalPipelineLatencyMs);
                 }
@@ -559,7 +559,7 @@ public class AiServiceImpl implements AiService {
     }
         // String strictRules = """
         //         ---
-        //         ## 🚨 STRICT RULES (CRITICAL) 🚨
+        //         ## STRICT RULES (CRITICAL)
                 
         //         1. **Single Output:** Do not repeat greetings or generate multiple answers. Output only ONE complete response from start to finish.
         //         2. **Ignore Irrelevant Departments:** If the 'Target Department' in [Document N] is different from the user's department, IGNORE that document completely.
@@ -570,16 +570,16 @@ public class AiServiceImpl implements AiService {
         //         4. **CONDITIONAL GOOGLE SEARCH (IMPORTANT):** If the provided documents ([Document N]) contain the answer, you MUST rely ONLY on the documents. DO NOT use the Google Search Tool unless the documents completely lack essential factual data (like total graduation credits). Trust the database first to save time!
         //         5. **Official Standards First:** Ignore the 'Required Credits' in the [User Profile] as it is user-input. Always rely on official university standards.
                 
-        //         ## 📝 CITATION RULES (<cite> Tag) - ⭐ABSOLUTELY MANDATORY⭐
+        //         ## CITATION RULES (<cite> Tag) - ABSOLUTELY MANDATORY
         //         - **Document Priority:** You MUST use the information provided in `[문서 N]` (or [Document N]) as your highest priority. Do not override document data with Google Search unless the document is missing the specific detail requested.
         //         - You MUST append `<cite>N</cite>` at the end of ANY sentence that uses information from `[문서 N]`.
         //         - **Even if you only referenced a single document**, you MUST include the `<cite>` tag for it. Do not skip the tag just because there is only one source.
-        //         - 🚨 **NO FAKE CITATIONS (CRITICAL):** You can ONLY cite the exact document numbers 'N' explicitly labeled as `[문서 N]` in the prompt. If the prompt only gives you `[문서 1]` and `[문서 2]`, the ONLY permitted tags are `<cite>1</cite>` and `<cite>2</cite>`. NEVER invent numbers like `<cite>3</cite>` or `<cite>10</cite>`.
-        //         - 🚨 **GOOGLE SEARCH CITE BAN:** Information retrieved from the Google Search Tool is NOT a document. NEVER append ANY `<cite>` tag for information found via Google Search.
+        //         - **NO FAKE CITATIONS (CRITICAL):** You can ONLY cite the exact document numbers 'N' explicitly labeled as `[문서 N]` in the prompt. If the prompt only gives you `[문서 1]` and `[문서 2]`, the ONLY permitted tags are `<cite>1</cite>` and `<cite>2</cite>`. NEVER invent numbers like `<cite>3</cite>` or `<cite>10</cite>`.
+        //         - **GOOGLE SEARCH CITE BAN:** Information retrieved from the Google Search Tool is NOT a document. NEVER append ANY `<cite>` tag for information found via Google Search.
         //         - **Example:** 공과대학은 OOO학점을 이수해야 해. (No tag because it's from Google) 전산분야는 O학점이 필수야<cite>1</cite>. (Tag because it's from [문서 1])
         //         - **CRITICAL:** DO NOT skip the `<cite>` tag if you used `[문서 N]`.
                 
-        //         ## 💬 CONVERSATION CLOSING TEMPLATE (Korean)
+        //         ## CONVERSATION CLOSING TEMPLATE (Korean)
         //         Always naturally append suggestions related to user's question:
         //         1) Follow-up suggestion: "OOO에 대해서도 더 알아볼까?" (단, 위 Progressive Disclosure 규칙에 따라 이미 질문을 던진 상태라면, 이 문장은 생략하고 자연스럽게 합쳐서 하나만 질문해.)
         //         2) Profile update suggestion: IF the user's profile credits differ from the official rules you found, you MUST EXPLICITLY state the numerical difference before suggesting the update.
@@ -710,7 +710,7 @@ public class AiServiceImpl implements AiService {
                      dbSearchLatencyMs, totalEmbedTime.get(), totalDbQueryTime.get(), processLatencyMs, reRankingLatencyMs);
         }
 
-        // 👇 리랭크된 개별 청크들을 문서(Source) 단위로 병합하여 반환
+        // 리랭크된 개별 청크들을 문서(Source) 단위로 병합하여 반환
         return bindMetadataToChunks(rerankedCandidates);
     }
 
@@ -720,7 +720,7 @@ public class AiServiceImpl implements AiService {
         long startTime = System.currentTimeMillis();
 
         if (log.isDebugEnabled()) {
-            log.debug("🔍 [Vertex Re-ranker] 순위 후보 문서 {}건 | query='{}'", candidates.size(), standaloneQuery);
+            log.debug("[Vertex Re-ranker] 순위 후보 문서 {}건 | query='{}'", candidates.size(), standaloneQuery);
             for (int i = 0; i < candidates.size(); i++) {
                 ChunkSearchResult candidate = candidates.get(i);
                 log.debug("  {}. {} | distance={} | keywordScore={} | snippet={}",
@@ -816,7 +816,7 @@ public class AiServiceImpl implements AiService {
 
             if (rankResponse == null || rankResponse.records() == null || rankResponse.records().isEmpty()) {
                  if (log.isDebugEnabled()) {
-                     log.debug("🚫 Ranking API returned empty records.");
+                     log.debug("Ranking API returned empty records.");
                  }
                  return Collections.emptyList();
             }
@@ -846,7 +846,7 @@ public class AiServiceImpl implements AiService {
                             finalReranked.add(c);
                             
                             if (log.isDebugEnabled()) {
-                                log.debug("🎯 [Re-ranker Pick] Source: {}, ChunkIndex: {}, Score: {}", sourceKey, c.getChunkIndex(), rankedRecord.score());
+                                log.debug("[Re-ranker Pick] Source: {}, ChunkIndex: {}, Score: {}", sourceKey, c.getChunkIndex(), rankedRecord.score());
                             }
                         });
             }
@@ -878,7 +878,7 @@ public class AiServiceImpl implements AiService {
         Map<Long, Post> postMap = postIds.isEmpty() ? Collections.emptyMap() : postRepository.findAllByIdWithBoard(postIds).stream().collect(Collectors.toMap(Post::getId, p -> p));
         Map<Long, Petition> petitionMap = petitionIds.isEmpty() ? Collections.emptyMap() : petitionRepository.findAllById(petitionIds).stream().collect(Collectors.toMap(Petition::getId, p -> p));
 
-        // 👇 [Phase 2] N+1 방지를 위한 Batch 윈도우 청크 조회
+        // [Phase 2] N+1 방지를 위한 Batch 윈도우 청크 조회
         long batchStartTime = System.currentTimeMillis();
         Map<String, Map<Integer, String>> windowChunksMap = new HashMap<>(); // Key: sourceType-sourceId, Value: Map<chunkIndex, content>
 
@@ -921,7 +921,7 @@ public class AiServiceImpl implements AiService {
             log.debug("⏱️ [Sliding Window Batch Fetch] 윈도우 청크 일괄 조회 완료 | 소요시간: {} ms", (System.currentTimeMillis() - batchStartTime));
         }
 
-        // 👇 [Phase 3] 제목 기준 중복 제거를 위한 임시 맵
+        // [Phase 3] 제목 기준 중복 제거를 위한 임시 맵
         Map<String, AiSourceDto> uniqueTitleMap = new java.util.LinkedHashMap<>();
 
         for (Map.Entry<String, List<ChunkSearchResult>> entry : groupedChunks.entrySet()) {
@@ -986,7 +986,7 @@ public class AiServiceImpl implements AiService {
                     .metaInfo(metaInfo)
                     .build();
             
-            // 👇 [Phase 3] 제목 기준으로 중복 문서 병합 (토큰 절약 및 컨텍스트 최적화)
+            // [Phase 3] 제목 기준으로 중복 문서 병합 (토큰 절약 및 컨텍스트 최적화)
             // Record 클래스의 접근자(Accessor) 메서드를 올바르게 호출
             String titleKey = dto.title();
             if (uniqueTitleMap.containsKey(titleKey)) {
@@ -1403,7 +1403,7 @@ public class AiServiceImpl implements AiService {
 
     private RetrievedContext fetchSpecificContext(Long noticeId, Long postId, Long petitionId) {
         List<AiSourceDto> sources = new ArrayList<>();
-        // 👇 [수정] 텍스트 결합은 combineContexts에서 일괄 처리하므로, 여기서는 소스 객체만 담아서 보냅니다.
+        // 텍스트 결합은 combineContexts에서 하므로 여기서는 소스 객체만 넘긴다
         if (noticeId != null) {
             noticeRepository.findById(noticeId).ifPresent(notice -> sources.add(AiSourceDto.from(notice, true)));
         }
