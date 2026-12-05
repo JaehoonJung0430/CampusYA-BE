@@ -99,7 +99,7 @@ public class LlmRouter {
             long parseLatency = System.currentTimeMillis() - parseStart;
 
             if (log.isDebugEnabled()) {
-                log.debug("⏱️ [LlmRouter Latency 분리 측정] Gemini API Network: {} ms | JSON Parsing Overhead: {} ms", apiCallLatency, parseLatency);
+                log.debug("[LlmRouter Latency 분리 측정] Gemini API Network: {} ms | JSON Parsing Overhead: {} ms", apiCallLatency, parseLatency);
                 
                 log.debug("[LlmRouter] 라우팅 결과:\n - 검색필요(needsSearch): {}\n - 대상(intents): {}\n - Vector검색어: {}\n - GIN키워드: {}", 
                         routingResponse.needsSearch(), routingResponse.intents(), routingResponse.searchQueries(), routingResponse.keywords());

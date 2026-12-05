@@ -737,7 +737,7 @@ public class AiServiceImpl implements AiService {
             
             // Meta Fetch 시작 로깅
             if (log.isDebugEnabled()) {
-                log.debug("⏳ [Re-ranker DB Meta Fetch] JPA 연관관계(Notice, Post) 쿼리 실행 시작 (N+1 의심 구간)");
+                log.debug("[Re-ranker DB Meta Fetch] JPA 연관관계(Notice, Post) 쿼리 실행 시작 (N+1 의심 구간)");
             }
             long metaFetchStart = System.currentTimeMillis();
             
@@ -753,7 +753,7 @@ public class AiServiceImpl implements AiService {
 
             // Meta Fetch 소요시간 단독 로깅
             if (log.isDebugEnabled()) {
-                log.debug("⏱️ [Re-ranker DB Meta Fetch] 완료 | 소요시간: {} ms", metaFetchLatencyMs);
+                log.debug("[Re-ranker DB Meta Fetch] 완료 | 소요시간: {} ms", metaFetchLatencyMs);
             }
 
             long textMappingStart = System.currentTimeMillis();
@@ -918,7 +918,7 @@ public class AiServiceImpl implements AiService {
         }
         
         if (log.isDebugEnabled()) {
-            log.debug("⏱️ [Sliding Window Batch Fetch] 윈도우 청크 일괄 조회 완료 | 소요시간: {} ms", (System.currentTimeMillis() - batchStartTime));
+            log.debug("[Sliding Window Batch Fetch] 윈도우 청크 일괄 조회 완료 | 소요시간: {} ms", (System.currentTimeMillis() - batchStartTime));
         }
 
         // [Phase 3] 제목 기준 중복 제거를 위한 임시 맵

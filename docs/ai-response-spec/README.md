@@ -1,181 +1,111 @@
-# CampusYA AI 응답 로직 기술 스펙
+# AI 채팅 응답 구조
 
-**Version**: 2.2 (2026-04-21)  
-**Status**: Production  
-**Audience**: 엔지니어, PM, 데이터 과학자
+AI 채팅 한 번이 어떤 단계를 거쳐 답을 만드는지 정리한 문서다. 진입점은 `AiServiceImpl.streamChat`이고, 숫자는 모두 현재 코드 기준이다.
 
-> 2026-04 시점 설계 문서다. 이후 코드는 gemini-2.5-flash / gemini-2.5-flash-lite로 바뀌었고, 후보 재정렬은 LLM 대신 Vertex AI Ranking API로 한다. 모델 이름과 재정렬 부분은 코드(`AiServiceImpl`, `VertexRankingClient`, `application.yml`)를 기준으로 본다.
+## 흐름
 
----
-
-## 문서 구조
-
-이 디렉토리는 CampusYA의 AI 응답 시스템 전체 아키텍처를 상세하게 문서화합니다.
-
-### 각 문서의 목적과 읽는 순서
-
-| # | 문서 | 대상 | 주요 내용 |
-|---|------|------|---------|
-| **00** | [Overview](00_Overview.md) | 모두 | 시스템 전체 개요, 핵심 개념, 데이터 흐름 |
-| **01** | [Pipeline Architecture](01_Pipeline-Architecture.md) | 엔지니어, PM | 5단계 파이프라인, 각 단계 역할 및 상호작용 |
-| **02** | [Models & Configs](02_Models-And-Configs.md) | 엔지니어, 데이터 과학자 | 사용 모델, 하이퍼파라미터, 설정값, 튜닝 포인트 |
-| **03** | [Prompting Strategy](03_Prompting-Strategy.md) | 엔지니어, 콘텐츠팀 | 각 프롬프트 설계, 페르소나, 지침, 예시 |
-| **04** | [Retrieval & Ranking](04_Retrieval-And-Ranking.md) | 엔지니어, 데이터 과학자 | 벡터 검색, 임베딩, 재순위 로직, 알고리즘 |
-| **05** | [Context Injection](05_Context-Injection.md) | 엔지니어 | 사용자 맥락, 대화 이력, 메타데이터, 정규화 |
-| **06** | [Evaluation & Logging](06_Evaluation-And-Logging.md) | 엔지니어, 분석가 | 평가 메커니즘, 로깅 스키마, 메트릭 |
-
----
-
-## 빠른 이해를 위한 지도
-
-### 처음 배우는 사람
-1. [Overview](00_Overview.md) 완독 (5분)
-2. [Pipeline Architecture](01_Pipeline-Architecture.md)의 **"파이프라인 흐름도"** 섹션 (10분)
-3. 실제 코드: `/src/main/java/com/campusya/service/impl/AiServiceImpl.java` (streamChat 메서드)
-
-### 성능 최적화를 담당하는 사람
-1. [Models & Configs](02_Models-And-Configs.md) 읽기
-2. [Retrieval & Ranking](04_Retrieval-And-Ranking.md)의 **"튜닝 가능한 파라미터"** 섹션
-3. [Evaluation & Logging](06_Evaluation-And-Logging.md)의 **"메트릭 해석"** 섹션
-
-### 프롬프트 개선을 담당하는 사람
-1. [Prompting Strategy](03_Prompting-Strategy.md) 완독
-2. [Context Injection](05_Context-Injection.md) 읽기
-3. 실제 코드: `buildFinalPrompt()` 메서드 (AiServiceImpl.java)
-
----
-
-## 주요 특징 요약
-
-| 구성요소 | 상세 |
-|---------|------|
-| **메인 모델** | `gemini-2.0-flash` 또는 설정값 (application.yml) |
-| **임베딩 모델** | `gemini-embedding-001` (768차원) |
-| **라우팅 모델** | `gemini-2.0-flash-lite` (temperature=0.0) |
-| **재순위 모델** | `gemini-2.0-flash-lite` (temperature=0.0) |
-| **아키텍처** | Agentic RAG (검색 쿼리 생성 + 벡터 검색 + LLM 재순위) |
-| **컨텍스트 소스** | 사용자 맥락(학업정보) + 대화이력 + 검색결과 |
-| **응답 방식** | SSE 스트리밍 (실시간) |
-| **출처 추적** | Citation 태그 `<cite>번호</cite>` |
-
----
-
-## 시스템 메트릭
-
-### 응답 파이프라인 레이턴시 (평균)
 ```
-라우팅 단계:        150-300ms
-검색 단계:          200-500ms  
-재순위 단계:        300-600ms
-생성 단계(스트리밍): 2-5초
-─────────────────────
-총 합계:            2.7-6.4초
+질문
+ → 1. 라우팅        gemini-2.5-flash-lite가 검색 필요 여부, 검색 대상, 검색어, 키워드를 JSON으로 반환
+ → 2. 검색          검색어마다 임베딩 → pgvector + pg_trgm 하이브리드 검색 (공지 8, 게시글 8, 청원 4)
+ → 3. 재정렬        Vertex AI Ranking API로 상위 8개, 점수 0.4 미만 제외, 최대 4개 문서
+ → 4. 컨텍스트 조립  앞뒤 청크를 붙이고 문서 단위로 묶어 [문서 N] 번호 부여
+ → 5. 생성          gemini-2.5-flash, SSE 스트리밍
 ```
 
-### Token 사용량 (평균 한 번의 응답)
-- Router prompt: 1.2K tokens
-- Main chat: 2.5K-4K tokens
-- Re-ranking: 1K-2K tokens
-- **합계**: 4.7K-7K tokens
+응답은 SSE 이벤트로 나간다.
 
----
+| 이벤트 | 내용 |
+|---|---|
+| `progress` | 검색 단계(`SEARCHING`, `FILTERING`)와 키워드, 후보 수 |
+| `sources` | 답에 쓰인 문서 목록. 프론트는 `<cite>N</cite>`를 이 순서로 ①②③에 대응시킨다 |
+| `message` | 답변 텍스트 조각 |
+| `metadata` | 채팅방 ID, 저장된 메시지 ID |
 
-## 개발/운영 작업
+## 1. 라우팅
 
-### 모델 업그레이드
-→ [Models & Configs](02_Models-And-Configs.md)의 **"모델 변경"** 섹션
+`LlmRouter`가 질문, 최근 대화, 현재 날짜와 학기, 사용자 소속과 학업 정보, 사용자가 보고 있던 문서를 넣고 다음 값을 받는다. 응답은 스키마를 지정한 JSON이고 temperature는 0이다.
 
-### 프롬프트 개선
-→ [Prompting Strategy](03_Prompting-Strategy.md)의 **"프롬프트 버전 관리"** 섹션
+| 필드 | 의미 |
+|---|---|
+| `needsSearch` | 검색이 필요한지. 인사나 잡담이면 false |
+| `intents` | 검색 대상: `NOTICE`, `POST`, `PETITION` |
+| `searchQueries` | 대화 맥락을 반영해 다시 쓴 벡터 검색어 (여러 개 가능) |
+| `keywords` | 키워드 일치 검색에 쓸 단어 |
+| `strategy` | `ACCURACY`, `RECENCY`, `POPULAR` |
 
-### 성능 튜닝
-→ [Models & Configs](02_Models-And-Configs.md)의 **"하이퍼파라미터 튜닝 가이드"** 섹션
+라우터 호출이 실패하면 검색 없이 일반 대화로 처리한다. 요청에 `forceSearch`가 있으면 라우터를 건너뛰고 세 대상을 모두 검색한다.
 
-### 검색 품질 개선
-→ [Retrieval & Ranking](04_Retrieval-And-Ranking.md)의 **"검색 품질 평가"** 섹션
+## 2. 검색
 
-### 로그 분석 및 모니터링
-→ [Evaluation & Logging](06_Evaluation-And-Logging.md)
+문서는 저장할 때 청크로 나눠 `document_chunk` 테이블에 임베딩과 함께 넣는다. 임베딩 모델은 gemini-embedding-001이고 768차원이다.
 
----
+| 대상 | 청크 생성 시점 | 청크 크기 |
+|---|---|---|
+| 공지 | 크롤러가 수집할 때 | 800자 |
+| 청원 | 작성할 때 | 800자 |
+| 게시글 | 좋아요 10개 또는 스크랩 5개를 넘었을 때 | 400~800자 |
+
+검색어마다 임베딩을 만들어 병렬로 `DocumentChunkRepository.findByHybridSearch`를 호출한다. 대상별로 벡터 거리 순 100개를 뽑은 뒤 점수를 다시 매긴다. 점수는 낮을수록 좋다.
+
+```
+점수 = 벡터 거리 × 0.7 − 키워드 유사도 합 × 0.5 − 인기 보정
+```
+
+- 키워드 유사도: 키워드마다 본문과 제목의 `word_similarity` 중 큰 값
+- 인기 보정: 공지 스크랩 × 0.01, 게시글 좋아요 × 0.001 + 스크랩 × 0.005, 청원 서명 × 0.004
+
+대상별 상위 개수는 공지 8, 게시글 8, 청원 4다. 공지는 본인 캠퍼스와 같은 학교의 공통 캠퍼스 것만, 게시글과 청원은 본인 캠퍼스 것만 검색한다. 여러 검색어에서 같은 청크가 나오면 하나만 남긴다.
+
+## 3. 재정렬
+
+후보 청크 앞에 출처 정보(공지: 대상 학과, 카테고리, 조회수 / 게시글: 게시판, 좋아요 / 청원: 상태, 서명 수)를 붙여 Vertex AI Ranking API에 보낸다. 쿼리는 라우터가 만든 첫 번째 검색어다.
+
+- 상위 8개를 받고 점수 0.4 미만은 버린다.
+- 서로 다른 문서는 최대 4개까지만 남긴다.
+- API가 실패하면 하이브리드 검색 상위 3개를 쓴다.
+
+## 4. 컨텍스트 조립
+
+- 고른 청크의 앞뒤 청크를 한 번의 쿼리로 가져와 붙인다.
+- 같은 문서의 청크는 하나로 묶고, 제목이 같은 문서는 본문을 한 번만 넣는다.
+- 사용자가 특정 공지, 게시글, 청원 화면에서 채팅을 열었다면 그 문서를 맨 앞에 둔다.
+- 최종 순서대로 `[문서 1]`, `[문서 2]`... 번호를 붙인다. 이 번호가 `sources` 이벤트 순서와 같다.
+
+## 5. 생성
+
+시스템 프롬프트(`buildSystemInstructionText`)에는 다음이 들어간다.
+
+- 캐릭터 이름과 말투 (기본: 캠비, 반말). 학교 선배가 후배에게 답하는 설정
+- 사용자 학교, 캠퍼스, 학업 정보 (`getUserAcademicContext`)
+- `[문서 N]` 컨텍스트와 인용 규칙: 제공된 번호만 `<cite>N</cite>`로 인용
+- 대화 이력: 최근 메시지 4개. AI 답변은 300자에서 자른다
+
+검색 결과가 하나도 없으면 Google Search grounding 도구를 켜고, 이때 얻은 정보에는 `<cite>`를 붙이지 않는다. 설정은 `maxOutputTokens` 4096, temperature 0.7이다.
+
+첫 질문이면 gemini-2.5-flash-lite로 채팅방 제목을 따로 만든다.
+
+## 로그와 평가
+
+`ai_generation_log`에 단계별 기록을 남긴다.
+
+| task_type | 모델 | 기록 |
+|---|---|---|
+| `ROUTER` | gemini-2.5-flash-lite | 지연 시간, 토큰 수 |
+| `RE_RANKING_API` | vertex-ranking | 지연 시간 |
+| `CHAT` | gemini-2.5-flash | 프롬프트 버전, 검색 전략, 사용한 출처, 지연 시간 |
+| `PETITION_SUMMARY` | gemini-2.5-flash-lite | 청원 서명 의견 요약 |
+
+사용자는 답변마다 좋아요/싫어요를 누르거나 취소할 수 있고(`/ai/messages/{id}/evaluations`). 출처 클릭·펼치기 같은 상호작용은 `/ai/messages/{id}/interactions`로 기록한다. 잘못된 답은 신고 사유를 3단계로 골라 신고한다.
+
+로그 레벨을 DEBUG로 두면 라우팅 결과, 단계별 지연 시간(TTFT 포함), 재정렬 후보와 점수, 최종 프롬프트가 출력된다.
 
 ## 관련 코드
 
-### 주요 파일들
-```
-src/main/java/com/campusya/
-├── service/impl/
-│   └── AiServiceImpl.java           # 메인 구현 (streamChat, smartRetrieve 등)
-├── util/
-│   └── LlmRouter.java              # 라우팅 로직
-├── repository/ai/
-│   ├── AiChatMessageRepository.java
-│   ├── DocumentChunkRepository.java # 벡터 DB 쿼리
-│   └── AiGenerationLogRepository.java
-└── dto/ai/
-    ├── AiStreamRequestDto.java
-    └── AiRoutingResponse.java
-```
-
-### 설정 파일
-```
-src/main/resources/
-├── application.yml                 # 모델명, 디버그 플래그
-└── templates/
-    └── auth-email.html
-```
-
----
-
-## 의존성 및 외부 서비스
-
-| 서비스 | 역할 | 설정 |
-|--------|------|------|
-| Google Gemini API | LLM, 임베딩, 라우팅 | API Key (application.yml) |
-| Vector DB | 문서 청크 저장 및 검색 | PostgreSQL + pgvector |
-| Spring Data JPA | ORM | - |
-| Jackson | JSON 직렬화/역직렬화 | - |
-
----
-
-## 중요 노트
-
-### 환각(Hallucination) 방지
-- Router가 생성한 검색 쿼리를 **정확히 따름**
-- Citation 규칙: 제공된 청크에 없는 번호는 **절대 사용 금지**
-- [Prompting Strategy](03_Prompting-Strategy.md)의 **"Citation 규칙"** 참고
-
-### 성능
-- Token 사용량이 높으면 비용 증가
-- 재순위 단계가 병목이 될 수 있음
-- [Models & Configs](02_Models-And-Configs.md)의 **"최적화 전략"** 참고
-
-### 사용자 데이터 보호
-- 학업 정보(GPA, 강의 이력)는 민감 정보
-- 로그에 직접 기록하지 않음
-- [Evaluation & Logging](06_Evaluation-And-Logging.md)의 **"데이터 보호"** 참고
-
----
-
-## 버전 히스토리
-
-| 버전 | 일자 | 변경사항 |
-|------|------|---------|
-| v2.2 | 2026-04-21 | Agentic Router + Re-ranking 도입, SSE 스트리밍 |
-| v2.1 | 2026-03-15 | 평가(Evaluation) 메커니즘 추가 |
-| v2.0 | 2026-02-01 | RAG 파이프라인 도입, V1 Deprecate |
-| v1.0 | 2025-10-01 | 초기 배포 |
-
----
-
-## 문의 및 개선 사항
-
-이 문서에 대한 의견, 오류 수정, 개선 제안은:
-- Slack: #ai-engineering
-- GitHub Issues: `docs/ai-response-spec` 태그
-- 코드 리뷰 시 피드백
-
----
-
-**마지막 수정**: 2026-04-21  
-**담당자**: AI Engineering Team
+| 파일 | 역할 |
+|---|---|
+| `service/impl/AiServiceImpl.java` | 전체 파이프라인, 프롬프트, 컨텍스트 조립 |
+| `util/LlmRouter.java` | 라우팅 |
+| `util/VertexRankingClient.java` | Ranking API 호출 |
+| `repository/ai/DocumentChunkRepository.java` | 청크 저장, 하이브리드 검색 쿼리 |
+| `controller/AiController.java` | API와 프론트용 SSE 처리 안내 (Swagger) |

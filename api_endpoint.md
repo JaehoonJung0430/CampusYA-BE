@@ -1,86 +1,196 @@
-## 1️⃣ 회원가입 (Multi-step)
+# API 목록
 
-| 화면/기능 | 엔드포인트 | Method | 요청(Request) | 응답(Response) | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 학교 검색 | `/schools?query=hongik` | GET | query: 학교명 일부 | [{school_id, name}] | Drop-down용, 입력 시 필터링 |
-| 캠퍼스 조회 | `/schools/{school_id}/campuses` | GET | - | [{campus_id, name}] | 선택한 학교의 캠퍼스 목록 |
-| 이메일 인증번호 발송 | `/auth/email/send` | POST | {email, campus_id} | {success: true} | 인증번호 이메일 발송, 이미 가입된 이메일이면 에러 |
-| 이메일 인증 확인 | `/auth/email/verify` | POST | {email, code} | {verified: true/false} | 코드 일치 여부 확인 |
-| 프로필/비밀번호 설정 | `/auth/register/profile` | POST | {nickname, password, password_confirm, profile_image_url?} | {success: true} | 닉네임 UNIQUE 확인, 비밀번호 조건 확인 |
-| 추가 정보 입력 | `/auth/register/info` | POST | {user_type, department_id, entrance_year, grade, enrollment_status} | {success: true, token, refresh_token} | 완료 시 로그인 상태, JWT 반환 |
+컨트롤러 코드에서 뽑은 엔드포인트 목록이다. 요청·응답 형식은 서버를 띄운 뒤 Swagger UI(`/swagger-ui/index.html`)에서 본다.
 
----
+- 인증이 필요한 API는 `Authorization: Bearer <accessToken>` 헤더를 쓴다.
+- `/v2/campuses/{campusId}/...`는 로그인 없이 볼 수 있는 공개용이다. 상세 조회처럼 "비활성화"로 표시된 것은 정책상 막아 두었다.
+- `[관리자]`, `[학생회]`가 붙은 API는 해당 권한이 있어야 한다.
 
-## 2️⃣ 로그인/세션
+## 인증
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 로그인 | `/auth/login` | POST | {email, password} | {token, refresh_token, user_info} | JWT 발급 |
-| 토큰 재발급 | `/auth/refresh` | POST | {refresh_token} | {token, refresh_token} | Refresh token 기반 재발급 |
-| 로그아웃 | `/auth/logout` | POST | {refresh_token} | {success: true} | Refresh token 만료 처리 |
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/auth/social/login` | 소셜 로그인 (구글, 카카오, 애플) |
+| POST | `/auth/email/send` | 회원가입 1단계: 학교 이메일 인증번호 발송 |
+| POST | `/auth/email/verify` | 회원가입 2단계: 이메일 인증번호 확인 |
+| POST | `/auth/register/profile` | 회원가입 3단계: 프로필 설정 |
+| POST | `/auth/register/info` | 회원가입 4단계: 추가 정보 입력 (최종) |
+| POST | `/auth/login` | 일반 이메일 로그인 |
+| POST | `/auth/logout` | 로그아웃 |
+| POST | `/auth/refresh` | 토큰 재발급 |
+| POST | `/auth/password/send-code` | 비밀번호 찾기 1단계: 인증번호 발송 |
+| POST | `/auth/password/verify-code` | 비밀번호 찾기 2단계: 인증번호 확인 |
+| POST | `/auth/password/reset` | 비밀번호 찾기 3단계: 새 비밀번호 재설정 |
 
----
+## 학교, 캠퍼스, 학과
 
-## 3️⃣ 홈 화면
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/schools` | 학교 이름 검색 |
+| GET | `/schools/{schoolId}/campuses` | 캠퍼스 목록 조회 |
+| GET | `/campuses/{campusId}/departments` | 학과 목록 조회 |
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 홈 데이터 조회 | `/home` | GET | JWT Header | {school, campus, nickname, profile_image, mascot_image, ai_greeting, boards:[{board_id, name, latest_post}], notices:[{notice_id, title, created_at}]} | 로그인 시 홈 화면 데이터 |
-| 공지사항 최신 5개 | `/notices/latest?limit=5` | GET | JWT Header | [{notice_id, title, created_at}] | 홈 화면용 |
+## 약관
 
----
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/terms` | 활성화된 약관 목록 조회 (카테고리별) |
 
-## 4️⃣ 유저 페이지
+## 내 정보
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 유저 조회 | `/users/me` | GET | JWT Header | {nickname, profile_image_url, email, user_type, department, entrance_year, grade, enrollment_status} | 유저 상세 정보 |
-| 유저 정보 수정 | `/users/me` | PATCH | {nickname?, profile_image_url?, user_type?, department_id?, entrance_year?, grade?, enrollment_status?} | {success: true} | 이메일/학교명 제외 수정 가능 |
-| 계정 탈퇴 | `/users/me` | DELETE | JWT Header | {success: true} | 논리 삭제 + 탈퇴 처리 |
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/users/me` | 내 정보 조회 (마이페이지) |
+| PATCH | `/users/me` | 내 정보 수정 |
+| DELETE | `/users/me` | 회원 탈퇴 (논리 삭제) |
+| GET | `/users/me/posts` | 내가 쓴 게시글 목록 조회 |
+| GET | `/users/me/comments` | 내가 쓴 댓글 목록 조회 |
+| GET | `/users/me/liked-posts` | 내가 좋아요 한 게시글 목록 |
+| GET | `/users/me/liked-comments` | 내가 좋아요 한 댓글 목록 |
+| PATCH | `/users/me/profile-image` | 프로필 이미지 업로드/변경 |
+| PATCH | `/users/me/student-id` | 내 학생증 이미지 등록/수정 |
+| PATCH | `/users/me/password` | 비밀번호 변경 |
+| GET | `/users/me/scrapped-notices` | 내가 스크랩한 공지사항 목록 |
+| GET | `/users/me/scrapped-posts` | 내가 스크랩한 게시글 목록 |
+| GET | `/users/me/petitions` | 내가 작성한 청원 목록 |
+| GET | `/users/me/signed-petitions` | 내가 동의한 청원 목록 |
+| PATCH | `/users/me/character` | 내 메인 캐릭터 변경 |
+| PATCH | `/users/me/terms/{termId}` | 선택 약관 동의/철회 토글 |
+| GET | `/users/me/terms` | 내 약관 동의 상태 조회 |
 
----
+## 학업 정보
 
-## 5️⃣ AI 화면
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/users/me/academics` | 학기 및 성적/스펙 전체 조회 |
+| POST | `/users/me/academics/semesters/{semesterId}/courses` | 과목 추가 (성적 입력) |
+| PATCH | `/users/me/academics/courses/{courseId}` | 과목 수정 |
+| DELETE | `/users/me/academics/courses/{courseId}` | 과목 삭제 |
+| POST | `/users/me/academics/specs` | 스펙 추가 |
+| DELETE | `/users/me/academics/specs/{specId}` | 스펙 삭제 |
+| DELETE | `/users/me/academics/semesters/{semesterId}/reset` | 학기별 수업 정보 초기화 |
+| PATCH | `/users/me/academics/requirements` | 졸업 요구 학점 수정 |
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| AI 질문 | `/ai/ask` | POST | {question} | {answer, ai_history_id, created_at} | 질문에 대한 AI 답변 |
-| AI 히스토리 조회 | `/ai/history` | GET | JWT Header | [{ai_history_id, question, answer, created_at}] | 최근 대화 기록, 스크롤 가능 |
-| AI 답변 신고 | `/reports` | POST | {target_type: 'AI_RESPONSE', target_id: ai_history_id, reason_id, description?} | {success: true} | 신고 |
+## AI 채팅
 
----
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/ai/chat-rooms` | 내 채팅방 목록 조회 |
+| GET | `/ai/chat-rooms/source` | 연결된 채팅방 존재 여부 확인 |
+| POST | `/ai/v2/chat/stream` | AI에게 질문 (SSE 스트리밍). 이벤트 형식은 [docs/ai-response-spec](docs/ai-response-spec/README.md) 참고 |
+| GET | `/ai/chat-rooms/{roomId}/messages` | 채팅 내역 조회 |
+| POST | `/ai/messages/{messageId}/evaluations` | AI 답변 평가 |
+| DELETE | `/ai/messages/{messageId}/evaluations` | AI 답변 평가 취소 |
+| POST | `/ai/messages/{messageId}/interactions` | AI 인터랙션 로깅 (출처 클릭 등) |
+| GET | `/ai/random-greeting` | 랜덤 인사말/캐릭터 조회 |
+| GET | `/ai/chat-rooms/{roomId}` | 채팅방 상세 정보 조회 (헤더용) |
+| PATCH | `/ai/chat-rooms/{roomId}/pin` | 채팅방 핀 토글 |
+| PATCH | `/ai/chat-rooms/{roomId}/title` | 채팅방 제목 수정 |
+| GET | `/ai/top-questions` | 캠퍼스별 AI 추천 질문 TOP 3 조회 |
 
-## 6️⃣ 커뮤니티
+## 캐릭터
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 게시판 목록 | `/boards` | GET | JWT Header | [{board_id, name, latest_post}] | 홈/커뮤니티용 |
-| 게시판 글 목록 | `/boards/{board_id}/posts` | GET | {search?, sort?, page?, limit?} | [{post_id, title, content, like_count, comment_count, is_anonymous, created_at, user_info}] | 최신순 기본 |
-| 글 작성 | `/boards/{board_id}/posts` | POST | {title, content, is_anonymous} | {post_id, success: true} | 작성 완료 후 post_id 반환 |
-| 글 상세 조회 | `/posts/{post_id}` | GET | - | {post_id, title, content, like_count, comment_count, is_anonymous, is_edited, created_at, updated_at, user_info, comments[]} | 댓글 포함 |
-| 글 수정/삭제 | `/posts/{post_id}` | PATCH | {title?, content?, is_anonymous?, is_deleted?} | {success: true} | 작성자만 가능 |
-| 글 좋아요 | `/posts/{post_id}/like` | POST | - | {success: true, like_count} | 좋아요 추가/제거 |
-| 댓글 작성 | `/posts/{post_id}/comments` | POST | {content, is_anonymous} | {comment_id, success: true} |  |
-| 댓글 삭제 | `/comments/{comment_id}` | PATCH | {is_deleted?} | {success: true} | 작성자만 가능 |
-| 댓글 좋아요 | `/comments/{comment_id}/like` | POST | - | {success: true, like_count} | 좋아요 추가/제거 |
-| 댓글 신고 | `/reports` | POST | {target_type:'COMMENT', target_id: comment_id, reason_id, description?} | {success:true} |  |
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/characters/campus/{campusId}` | 캠퍼스별 캐릭터 목록 조회 |
 
----
+## 게시판
 
-## 7️⃣ 공지사항
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/boards` | 게시판 목록 조회 및 필터링 |
+| GET | `/boards/{boardId}` | 게시판 상세 조회 (글쓰기 양식 조회) |
+| POST | `/boards/{boardId}/pin` | 게시판 핀(고정) 토글 |
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 공지 목록 | `/notices` | GET | {search?, page?, limit?} | [{notice_id, title, content_preview, created_at}] | 최신순 |
-| 공지 상세 | `/notices/{notice_id}` | GET | - | {title, content, created_at} |  |
+## 게시글
 
----
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/boards/{boardId}/posts` | 게시판별 게시글 목록 조회 |
+| GET | `/posts` | 전체 게시글 목록 조회 (통합 검색) |
+| GET | `/posts/{postId}` | 게시글 상세 조회 |
+| POST | `/boards/{boardId}/posts` | 게시글 작성 (이미지 포함) |
+| PATCH | `/posts/{postId}` | 게시글 수정 |
+| DELETE | `/posts/{postId}` | 게시글 삭제 |
+| GET | `/posts/hot` | 인기글 목록 조회 |
+| POST | `/posts/{postId}/scrap` | 게시글 스크랩 토글 |
 
-## 8️⃣ 신고/신고사유
+## 댓글
 
-| 기능 | 엔드포인트 | Method | 요청 | 응답 | 설명 |
-| --- | --- | --- | --- | --- | --- |
-| 신고사유 목록 | `/report-reasons?target_type=POST` | GET | target_type | [{reason_id, reason_name, description}] | Drop-down용 |
-| 신고 등록 | `/reports` | POST | {target_type, target_id, reason_id, description?} | {success: true} | 글, 댓글, AI 답변, 유저 신고 |
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/posts/{postId}/comments` | 댓글/대댓글 작성 |
+| PATCH | `/comments/{commentId}` | 댓글/대댓글 수정 |
+| DELETE | `/comments/{commentId}` | 댓글/대댓글 삭제 (논리 삭제) |
 
----
+## 좋아요
+
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/posts/{postId}/like` | 게시글 좋아요 토글 |
+| POST | `/comments/{commentId}/like` | 댓글 좋아요 토글 |
+
+## 공지
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/notices/departments` | 공지사항 학과 필터 목록 조회 |
+| GET | `/notices/categories` | 공지사항 카테고리 목록 조회 |
+| GET | `/notices` | 공지사항 목록 조회 (다중 카테고리 필터링) |
+| GET | `/notices/{noticeId}` | 공지사항 상세 조회 |
+| POST | `/notices/{noticeId}/scrap` | 공지사항 스크랩 토글 |
+
+## 청원
+
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/petitions` | 청원 생성 (이미지 포함) |
+| GET | `/petitions` | 청원 목록 조회 및 검색 |
+| GET | `/petitions/{petitionId}` | 청원 상세 조회 |
+| POST | `/petitions/{petitionId}/signatures` | 청원 동의 (서명) |
+| GET | `/petitions/{petitionId}/signatures` | 청원 서명 목록 조회 (페이징) |
+| POST | `/petitions/{petitionId}/answer` | [관리자/학생회] 청원 공식 답변 등록 |
+| PATCH | `/petitions/{petitionId}/answer` | [관리자/학생회] 청원 공식 답변 수정 |
+| PATCH | `/petitions/{petitionId}/status` | [관리자] 청원 상태 변경 |
+| POST | `/petitions/{petitionId}/export` | [관리자/학생회] 청원 데이터 리포트 추출 (비동기) |
+| GET | `/petitions/exports/{exportId}/reissue` | [관리자] 과거 청원 추출(Export) 내역 비밀번호 및 링크 재발급 |
+
+## 신고
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/reports/reasons` | 신고 사유 목록 조회 |
+| POST | `/reports` | 신고 접수 |
+
+## V2 게시판
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/v2/campuses/{campusId}/boards` | 게시판 목록 조회 및 필터링 |
+| GET | `/v2/campuses/{campusId}/boards/{boardId}` | 게시판 상세 조회 (비활성화) |
+
+## V2 게시글
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/v2/campuses/{campusId}/boards/{boardId}/posts` | 게시판별 게시글 목록 조회 |
+| GET | `/v2/campuses/{campusId}/posts` | 전체 게시글 목록 조회 (통합 검색) |
+| GET | `/v2/campuses/{campusId}/posts/hot` | 인기글 목록 조회 |
+| GET | `/v2/campuses/{campusId}/posts/{postId}` | 게시글 상세 조회 (비활성화) |
+
+## V2 공지
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/v2/campuses/{campusId}/notices/departments` | 공지사항 학과 필터 목록 조회 |
+| GET | `/v2/campuses/{campusId}/notices/categories` | 공지사항 카테고리 목록 조회 |
+| GET | `/v2/campuses/{campusId}/notices` | 공지사항 목록 조회 (다중 카테고리 필터링) |
+| GET | `/v2/campuses/{campusId}/notices/{noticeId}` | 공지사항 상세 조회 |
+
+## V2 청원
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/v2/campuses/{campusId}/petitions` | 청원 목록 조회 및 검색 |
+| GET | `/v2/campuses/{campusId}/petitions/{petitionId}` | 청원 상세 조회 (비활성화) |
+| GET | `/v2/campuses/{campusId}/petitions/{petitionId}/signatures` | 청원 서명 목록 조회 (비활성화) |
